@@ -45,7 +45,7 @@ Example:
 
 AppAuth uses the system browser and Authorization Code + PKCE. Authentication state is encrypted with AES-GCM using a Keystore-protected key. AppAuth manages token refresh state.
 
-Backend integration is not end-to-end yet: Django currently exposes DRF SessionAuthentication only, and no OAuth2/OIDC authorization server has been selected or deployed. The Android client is configurable for a standards-compliant provider, but working login requires a provider, registered public client, redirect URI, issuer, and backend token-validation configuration. The Compose login shell is not proof of server authentication.
+Backend bearer integration is implemented for Authentik: Django validates RS256 JWT access tokens against the configured issuer, audience, and JWKS, then resolves the issuer/subject pair to an explicitly linked SUPA user. Bearer authentication is performed before tenant middleware binds PostgreSQL RLS context. The Android client is configured through the OIDC discovery URL and public client ID; deployment still requires an Authentik provider, exact redirect URI, environment configuration, and explicit account linking. See `docs/security/authentik-setup.md`.
 
 ## Tenant selection
 
