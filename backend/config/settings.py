@@ -1,0 +1,36 @@
+import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "unsafe-local-development-key-change-me")
+DEBUG = os.getenv("DJANGO_DEBUG", "false").lower() == "true"
+ALLOWED_HOSTS = os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(",")
+INSTALLED_APPS = [
+    "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
+    "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
+    "rest_framework", "platform_core",
+]
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware", "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware", "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware", "django.contrib.messages.middleware.MessageMiddleware",
+    "platform_core.middleware.TenantContextMiddleware",
+]
+ROOT_URLCONF = "config.urls"
+TEMPLATES = [{"BACKEND":"django.template.backends.django.DjangoTemplates","DIRS":[BASE_DIR/"templates"],"APP_DIRS":True,"OPTIONS":{"context_processors":["django.template.context_processors.request","django.contrib.auth.context_processors.auth","django.contrib.messages.context_processors.messages"]}}]
+WSGI_APPLICATION = "config.wsgi.application"
+ASGI_APPLICATION = "config.asgi.application"
+ENGINE = os.getenv("DJANGO_DB_ENGINE", "django.db.backends.sqlite3")
+if ENGINE.endswith("sqlite3"):
+    DATABASES = {"default":{"ENGINE":ENGINE,"NAME":os.getenv("DJANGO_DB_NAME",str(BASE_DIR/"db.sqlite3"))}}
+else:
+    DATABASES = {"default":{"ENGINE":ENGINE,"NAME":os.getenv("POSTGRES_DB","supa"),"USER":os.getenv("POSTGRES_USER","supa"),"PASSWORD":os.getenv("POSTGRES_PASSWORD",""),"HOST":os.getenv("POSTGRES_HOST","localhost"),"PORT":os.getenv("POSTGRES_PORT","5432"),"CONN_MAX_AGE":int(os.getenv("DB_CONN_MAX_AGE","60"))}}
+AUTH_USER_MODEL = "platform_core.User"
+AUTH_PASSWORD_VALIDATORS = [{"NAME":"django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},{"NAME":"django.contrib.auth.password_validation.MinimumLengthValidator"}]
+LANGUAGE_CODE="id"
+TIME_ZONE="Asia/Jakarta"
+USE_I18N=True
+USE_TZ=True
+STATIC_URL="static/"
+DEFAULT_AUTO_FIELD="django.db.models.BigAutoField"
+REST_FRAMEWORK={"DEFAULT_AUTHENTICATION_CLASSES":["rest_framework.authentication.SessionAuthentication"],"DEFAULT_PERMISSION_CLASSES":["rest_framework.permissions.IsAuthenticated"],"DEFAULT_RENDERER_CLASSES":["rest_framework.renderers.JSONRenderer"]}
