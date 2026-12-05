@@ -1,0 +1,25 @@
+[project]
+name = "supa-backend"
+version = "0.1.0"
+description = "SUPA modular multi-tenant platform backend"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "Django>=5.2,<5.3",
+  "djangorestframework>=3.16,<3.17",
+  "psycopg[binary]>=3.2,<4",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3,<9",
+  "pytest-django>=4.11,<5",
+  "ruff>=0.11,<1",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["backend"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
