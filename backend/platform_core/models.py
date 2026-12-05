@@ -225,3 +225,29 @@ class InboxMessage(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=("tenant", "source", "message_id"), name="uq_inbox_tenant_source_message")]
         indexes = [models.Index(fields=("tenant", "received_at"), name="ix_inbox_tenant_received")]
+
+
+
+class ExternalIdentity(models.Model):
+    """Explicit link from an OIDC issuer/subject pair to a SUPA global user."""
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="external_identities"
+    )
+    issuer = models.URLField(max_length=500)
+    subject = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("issuer", "subject"),
+                name="uq_external_identity_issuer_subject",
+            )
+        ]
+        indexes = [
+            models.Index(fields=("user", "issuer"), name="ix_external_identity_user_issuer")
+        ]
+
+    def __str__(self):
+        return f"{self.issuer} :: {self.subject}"
