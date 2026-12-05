@@ -1,8 +1,10 @@
 # Domain Boundaries and Initial Capability Map
 
-## Important qualification
+## Confirmed product domain
 
-SUPA's exact business vertical and detailed workflows have not yet been confirmed. This document defines platform-level boundaries and a provisional capability map, not a frozen product backlog. Do not create detailed business entities or workflows from these names alone.
+The owner has confirmed that SUPA is intended for **oyster mushroom cultivation (budidaya jamur tiram)**. The product requirements baseline is documented in [Product Requirements Specification](../product-requirements.md), with a more detailed provisional vocabulary and cultivation lifecycle in [Oyster Mushroom Cultivation Domain](../domain/oyster-mushroom-cultivation.md).
+
+This confirms the industry, not every operational rule. Cultivation stages, recipes, baglog sourcing/production model, environmental metrics, grading, costing, and sales channels still require validation. Do not treat typical cultivation practices as universal tenant requirements.
 
 ## Platform core (not a tenant business module)
 
@@ -14,21 +16,20 @@ SUPA's exact business vertical and detailed workflows have not yet been confirme
 - Event/outbox/inbox infrastructure.
 - Device registry and integration security primitives where shared.
 
-## Candidate business capability areas
+## Initial oyster mushroom cultivation capability map
 
-These are candidates to validate with the owner:
-- **Operations/production:** operational plans, work orders, execution, quality, and traceability.
-- **Inventory:** item catalog, stock ledger, locations, adjustments, and reservations.
-- **Purchasing:** suppliers, purchase requests/orders, receipts, and supplier invoices.
-- **Sales:** customers, quotations/orders, fulfillment, and sales documents.
-- **Finance:** cash/bank transactions, receivables/payables, journals, and reporting; accounting policy requires explicit definition.
-- **People/HR:** employee records, schedules, attendance, leave, and payroll; privacy and jurisdiction-specific rules require review.
-- **CRM:** customer/supplier relationship records and communication history.
-- **Warehouse:** storage locations, transfers, picking, packing, and stock counts.
+- **Cultivation:** traceable batches, configurable stages, activities, observations, harvest, quality, and loss records.
+- **Kumbung / environment:** cultivation-room registry, room assignments, environmental readings, alerts, and safe automation workflows.
+- **Baglog production (conditional):** internal manufacturing records for tenants that produce their own baglog; purchased baglog must also be supported unless the product owner narrows scope.
+- **Inventory / warehouse:** materials, baglog and harvested/processed product stock, locations, movements, counts, and adjustments.
+- **Purchasing:** supplier relationships, requests/orders, receipts, and supplier documents.
+- **Sales:** customer relationships, quotations/orders, fulfillment, delivery, and sales documents.
+- **Finance:** cash/bank records, receivables/payables, costing, and reporting; accounting policy requires explicit definition.
+- **People / attendance:** employee records, schedules, attendance reconciliation, leave, and payroll only when approved.
+- **IoT operations:** device lifecycle, telemetry, alerts, commands, and firmware/configuration operations.
 - **Reporting:** tenant-authorized operational and financial views.
-- **IoT management:** device registry views, telemetry dashboards, alerts, and authorized command workflows.
 
-A candidate can later be split, combined, renamed, or omitted. Module boundaries should follow cohesive business ownership and change patterns, not merely menu categories.
+These are capability boundaries, not a final module installation list. A capability can be split, combined, renamed, or deferred after workflow validation. Module boundaries should follow cohesive business ownership and change patterns, not merely menu categories.
 
 ## Shared concepts
 
