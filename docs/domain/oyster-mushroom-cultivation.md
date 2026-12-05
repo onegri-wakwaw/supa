@@ -1,6 +1,6 @@
 # Oyster Mushroom Cultivation Domain Baseline
 
-**Status:** Initial domain map based on owner-confirmed industry; operational details remain provisional  
+**Status:** Industry and flexible operating models confirmed by owner; detailed operational rules remain provisional  
 **Related specification:** [Product Requirements Specification](../product-requirements.md)
 
 ## 1. Domain scope
@@ -9,7 +9,28 @@ SUPA serves businesses involved in cultivating oyster mushrooms (`jamur tiram`).
 
 This document intentionally avoids prescribing a single biological process. Cultivation methods, stage names, recipes, environmental thresholds, and harvest criteria vary by operator and must be validated before they become mandatory workflows.
 
-## 2. Suggested domain vocabulary
+## 2. Confirmed operating model flexibility
+
+SUPA must support all of these models, including combinations within one tenant:
+
+- **Baglog manufacturer:** manufactures baglog for sale to other growers.
+- **Cultivation operator:** purchases ready baglog and manages incubation/cultivation through harvest.
+- **Integrated operator:** manufactures baglog and cultivates mushrooms.
+- **Hybrid operator:** produces a portion of its baglog internally and purchases the balance.
+
+These are capability configurations rather than exclusive tenant categories. Do not encode a tenant-wide enum that forces exactly one business model. Prefer independently enabled capabilities and explicit source/provenance on baglog lots.
+
+### Domain consequences
+
+- Internal baglog production output and purchased baglog receipts must remain distinguishable.
+- Both sources must be representable as traceable baglog lots that can enter the cultivation workflow.
+- Cultivation must not depend on the internal baglog manufacturing module.
+- Baglog manufacturing must be usable without the cultivation module.
+- Hybrid sourcing must allow multiple supply sources for the same tenant and period.
+- Inventory movements must reflect actual production output or actual receipt, not a planned quantity.
+- Inter-module references must use public contracts/events, not direct writes into another module's tables.
+
+## 3. Suggested domain vocabulary
 
 | Concept | Working meaning | Important boundary |
 |---|---|---|
@@ -32,7 +53,7 @@ This document intentionally avoids prescribing a single biological process. Cult
 
 Names are provisional and may be refined with domain stakeholders.
 
-## 3. Candidate cultivation lifecycle
+## 4. Candidate cultivation lifecycle
 
 A typical cultivation business may need to represent some or all of these conceptual phases:
 
@@ -58,7 +79,7 @@ Do not encode the entire cultivation process as one mutable status field. Prefer
 
 This preserves history when process definitions change.
 
-## 4. Baglog production versus purchased baglog
+## 5. Baglog production versus purchased baglog
 
 SUPA should be able to support both business models unless the owner narrows the scope:
 
@@ -67,7 +88,7 @@ SUPA should be able to support both business models unless the owner narrows the
 
 The two paths should converge on a traceable cultivation input/lot contract without forcing every tenant to operate a baglog manufacturing facility. Detailed internal manufacturing stages, equipment, overhead allocation, and costing require separate confirmation.
 
-## 5. Kumbung and environmental monitoring
+## 6. Kumbung and environmental monitoring
 
 A kumbung is a tenant-owned operational location. The model may later include capacity, physical zones/racks, responsible staff, equipment, and attached devices. Avoid assuming a fixed rack or baglog-position hierarchy until required by actual operations.
 
@@ -83,7 +104,7 @@ Temperature and relative humidity are likely initial metrics, but final sensor s
 
 For actuator control, the controller must preserve safe local behavior if cloud connectivity is lost. Cloud commands require scope validation, expiry, audit, acknowledgement, and resulting-state confirmation. Do not treat command delivery as proof that an actuator changed state.
 
-## 6. Harvest and product traceability
+## 7. Harvest and product traceability
 
 A harvest event should be independently recorded and linked to its source batch and, where tracked, source cultivation unit and kumbung. Candidate fields:
 - harvested-at time;
@@ -96,7 +117,7 @@ A harvest event should be independently recorded and linked to its source batch 
 
 The product catalog and grade taxonomy should be tenant-configurable. If the business sells fresh and processed products, distinguish raw harvest lots from processed inventory and finished goods rather than overwriting the original harvest record.
 
-## 7. Inventory and costing relationships
+## 8. Inventory and costing relationships
 
 Cultivation operations may consume raw materials, packaging, cleaning supplies, and other inventory. Model planned requirements separately from actual stock movements. A plan or recipe must not decrement stock automatically unless a confirmed execution event authorizes the issue.
 
@@ -110,7 +131,7 @@ Actual consumption should be traceable to:
 
 Costing policy (for example valuation method, overhead allocation, work-in-progress treatment, and loss accounting) is not defined by this domain map and requires explicit product/accounting decisions.
 
-## 8. Candidate domain module ownership
+## 9. Candidate domain module ownership
 
 | Capability | Likely owner | Public contract examples |
 |---|---|---|
@@ -127,7 +148,7 @@ Costing policy (for example valuation method, overhead allocation, work-in-progr
 
 These are ownership proposals. Avoid shared-table writes across modules. Cross-module use should occur through documented application services, events, or public APIs.
 
-## 9. Critical invariants
+## 10. Critical invariants
 
 1. A batch and its records belong to exactly one tenant.
 2. A batch's history remains readable after stage definitions or recipes are revised.
@@ -140,10 +161,10 @@ These are ownership proposals. Avoid shared-table writes across modules. Cross-m
 9. Cross-tenant access is never granted because two tenants share a supplier, customer, employee name, or device vendor.
 10. A tenant's configured process is versioned and changes do not rewrite past execution records.
 
-## 10. Domain questions requiring owner validation
+## 11. Domain questions requiring owner validation
 
-- Does the product serve only growers, or also baglog manufacturers, aggregators, and distributors?
-- Is baglog made internally, purchased, or both?
+- Are aggregators and distributors also in scope, beyond baglog manufacturers and cultivation operators?
+- Which internal baglog manufacturing stages, quality checks, and equipment must be modeled first?
 - What is the smallest unit that must be traceable: batch, rack, baglog, or a configurable combination?
 - Which stages are mandatory, optional, repeatable, or tenant-defined?
 - Which activities and measurements must be captured at each stage?
@@ -155,7 +176,7 @@ These are ownership proposals. Avoid shared-table writes across modules. Cross-m
 - What inventory valuation and production costing policies are required?
 - What are the expected operational volumes and offline conditions?
 
-## 11. Implementation guidance
+## 12. Implementation guidance
 
 For the first vertical slice, prefer a small, testable path:
 1. tenant-owned site/kumbung registry;
