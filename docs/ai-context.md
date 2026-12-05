@@ -83,7 +83,17 @@ Tenant entitlement changes must not trigger arbitrary migrations or code install
 - Server entitlements influence navigation; hiding a menu is not authorization.
 - Offline writes use stable client-generated IDs and idempotency keys. Conflict policy is explicit per resource.
 
-## 8. Oyster mushroom domain baseline
+## 8. Confirmed business operating models
+
+The owner has explicitly confirmed that SUPA must support all of these, including combinations within one tenant:
+- baglog manufacturer selling baglog;
+- cultivation operator purchasing ready baglog;
+- integrated baglog manufacturing and cultivation;
+- hybrid operation that manufactures some baglog and purchases the rest.
+
+Treat these as independently usable capabilities, not mutually exclusive tenant types. Baglog production and cultivation must not have a hard dependency on one another. Baglog lots from internal production and external purchase must preserve provenance and converge on a traceable input contract for cultivation. Do not assume every tenant uses every capability.
+
+## 9. Oyster mushroom domain baseline
 
 The initial capability map includes cultivation batches/stages/activities, kumbung/environment, optional internal baglog production, inventory/warehouse, purchasing, sales, finance, people/attendance, IoT operations, and reporting.
 
@@ -96,7 +106,7 @@ Do not assume:
 
 Version process definitions and preserve the version used by historical batch records. Separate plans from actual stock movements and actual production/harvest records.
 
-## 9. Hardware model
+## 10. Hardware model
 
 ### ESP32 / IoT
 - MQTT over TLS with unique device credentials and topic ACLs.
@@ -112,7 +122,7 @@ Version process definitions and preserve the version used by historical batch re
 - Map device enrollment identifiers to employees within the owning tenant.
 - Do not collect biometric templates unless a confirmed requirement and legal/security review make them necessary.
 
-## 10. Engineering priorities
+## 11. Engineering priorities
 
 1. Tenant isolation and privilege boundaries.
 2. Correct cultivation/domain ownership and module boundaries.
@@ -122,13 +132,13 @@ Version process definitions and preserve the version used by historical batch re
 6. Maintainability and developer experience.
 7. Performance and scale based on observed workload.
 
-## 11. Open decisions
+## 12. Open decisions
 
-Consult the Product Requirements and domain documents for the complete list. Major open items include cultivation stages/transitions, baglog sourcing vs internal production, tracking granularity, recipes and input costing, kumbung structure/capacity, environmental metrics and sensor accuracy, harvest grading, fresh vs processed products, inventory valuation, accounting/payroll scope, hardware vendors/models, offline workflows, and expected scale.
+Consult the Product Requirements and domain documents for the complete list. Major open items include cultivation stages/transitions, detailed baglog manufacturing stages and quality rules, tracking granularity, recipes and input costing, kumbung structure/capacity, environmental metrics and sensor accuracy, harvest grading, fresh vs processed products, inventory valuation, accounting/payroll scope, hardware vendors/models, offline workflows, and expected scale.
 
 Do not invent answers. Record confirmed changes in the relevant specification and, when architectural, an ADR.
 
-## 12. How to use this context
+## 13. How to use this context
 
 Before a task:
 1. Identify the relevant milestone and module.
