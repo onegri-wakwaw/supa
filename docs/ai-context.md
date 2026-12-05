@@ -93,6 +93,8 @@ The owner has explicitly confirmed that SUPA must support all of these, includin
 
 Treat these as independently usable capabilities, not mutually exclusive tenant types. Baglog production and cultivation must not have a hard dependency on one another. Baglog lots from internal production and external purchase must preserve provenance and converge on a traceable input contract for cultivation. Do not assume every tenant uses every capability.
 
+The confirmed internal baglog manufacturing workflow has four high-level phases: **Mixing**, **Logging (compaction)**, **Sterilization**, and **Inoculation & Incubation**. Inoculation and incubation are distinct recorded stages grouped in the fourth phase. Each tenant configures its own target incubation duration; never hard-code a universal incubation period. Preserve process/configuration versions and actual timestamps so historical production remains interpretable. Detailed measurements, machine parameters, quality criteria, and costing are still open for validation.
+
 ## 9. Oyster mushroom domain baseline
 
 The initial capability map includes cultivation batches/stages/activities, kumbung/environment, optional internal baglog production, inventory/warehouse, purchasing, sales, finance, people/attendance, IoT operations, and reporting.
@@ -134,7 +136,7 @@ Version process definitions and preserve the version used by historical batch re
 
 ## 12. Open decisions
 
-Consult the Product Requirements and domain documents for the complete list. Major open items include cultivation stages/transitions, detailed baglog manufacturing stages and quality rules, tracking granularity, recipes and input costing, kumbung structure/capacity, environmental metrics and sensor accuracy, harvest grading, fresh vs processed products, inventory valuation, accounting/payroll scope, hardware vendors/models, offline workflows, and expected scale.
+Consult the Product Requirements and domain documents for the complete list. Major open items include cultivation stages/transitions, detailed baglog-stage measurements, machine parameters, quality rules, and costing within the confirmed four-phase workflow, tracking granularity, recipes and input costing, kumbung structure/capacity, environmental metrics and sensor accuracy, harvest grading, fresh vs processed products, inventory valuation, accounting/payroll scope, hardware vendors/models, offline workflows, and expected scale.
 
 Do not invent answers. Record confirmed changes in the relevant specification and, when architectural, an ADR.
 
