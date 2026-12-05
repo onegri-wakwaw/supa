@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-quality:
+    name: Backend quality and platform tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install backend and development dependencies
+        run: python -m pip install --upgrade pip && python -m pip install "Django>=5.2,<5.3" "djangorestframework>=3.16,<3.17" "drf-spectacular>=0.28,<1" "psycopg[binary]>=3.2,<4" "pytest>=8.3,<9" "pytest-django>=4.11,<5" "ruff>=0.11,<1"
+      - name: Lint
+        run: ruff check backend
+      - name: Compile
+        run: python -m compileall -q backend
+      - name: Django system checks
+        run: python backend/manage.py check
+      - name: Migration drift check
+        run: python backend/manage.py makemigrations --check --dry-run
+      - name: Apply migrations
+        run: python backend/manage.py migrate --noinput
+      - name: Platform core and web application tests
+        run: pytest -c backend/pytest.ini backend/platform_core/tests backend/webapp/test_webapp.py
+
+  postgres-rls:
+    name: PostgreSQL RLS integration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: supa
+          POSTGRES_USER: supa_admin
+          POSTGRES_PASSWORD: ci-admin-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U supa_admin -d supa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DJANGO_DB_ENGINE: django.db.backends.postgresql
+      POSTGRES_DB: supa
+      POSTGRES_USER: supa_admin
+      POSTGRES_PASSWORD: ci-admin-password
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: 5432
+      SUPA_RUNTIME_DB_PASSWORD: ci-runtime-password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install PostgreSQL test dependencies
+        run: python -m pip install "Django>=5.2,<5.3" "djangorestframework>=3.16,<3.17" "drf-spectacular>=0.28,<1" "psycopg[binary]>=3.2,<4"
+      - name: Django system checks
+        run: python backend/manage.py check
+      - name: Apply PostgreSQL migrations and RLS policies
+        run: python backend/manage.py migrate --noinput
+      - name: Verify restricted runtime role and tenant isolation
+        run: python backend/scripts/check_postgres_rls.py
+
+  infrastructure-config:
+    name: Infrastructure configuration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
+
+  android:
+    name: Android native build and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Run Android unit tests and assemble debug APK
+        working-directory: android
+        run: gradle testDebugUnitTest assembleDebug --no-daemon

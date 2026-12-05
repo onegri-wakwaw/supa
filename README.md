@@ -1,23 +1,32 @@
 # SUPA
 
-Foundation scaffold for a modular, multi-tenant platform built around Django, native Android (Kotlin), ESP32 IoT devices, and attendance-device integrations.
+SUPA is an architecture-first modular, multi-tenant platform foundation. The initial architecture combines a Django modular monolith, a native Kotlin Android client, ESP32/MQTT IoT integration, and vendor-neutral attendance device adapters.
 
-## Project status
+## Start here
 
-This repository is at the architecture-foundation stage. The initial scaffold deliberately establishes boundaries, contracts, documentation, and local development conventions without prematurely implementing business workflows.
+**For every AI agent and contributor: read [AGENTS.md](AGENTS.md) first, then [docs/ai-context.md](docs/ai-context.md).** These documents explain the project intent, confirmed decisions, constraints, open questions, and expected working practices.
 
-## Architecture direction
+## Project documentation
 
-- **Backend:** Django modular monolith, with independently bounded business modules.
-- **Tenancy:** shared PostgreSQL database with explicit tenant context and row-level security (RLS).
-- **API:** versioned REST API with OpenAPI contracts.
-- **Android:** native Kotlin application; Jetpack Compose UI.
-- **IoT:** ESP32 devices communicating through MQTT.
-- **Attendance hardware:** adapter/gateway boundary for vendor-specific devices.
-- **Operations:** container-first local development; observable and testable foundations.
+- [Authoritative AI project context](docs/ai-context.md)
+- [Documentation index](docs/README.md)
+- [Architecture overview](docs/architecture/overview.md)
+- [Architecture decisions (ADRs)](docs/architecture/decisions.md)
+- [Tenancy and identity](docs/architecture/tenancy-and-identity.md)
+- [Module system](docs/architecture/module-system.md)
+- [Domain boundaries](docs/architecture/domain-boundaries.md)
+- [API and Android architecture](docs/architecture/api-and-mobile.md)
+- [IoT and attendance contracts](docs/architecture/integration-contracts.md)
+- [Security baseline](docs/architecture/security-baseline.md)
+- [Testing strategy](docs/architecture/testing-and-quality.md)
+- [Operations and deployment](docs/architecture/operations-and-deployment.md)
+- [Detailed roadmap and milestone gates](docs/roadmap-and-milestones.md)
+- [Local development](docs/development.md)
 
-## Development
+## Current status
 
-See [docs/README.md](docs/README.md) for the architecture documentation map and [docs/architecture/overview.md](docs/architecture/overview.md) for the initial system boundaries.
+This repository is in the foundation stage. Documentation and local development scaffolding are being established before the implementation of platform core and business workflows. Candidate business capabilities are not final until confirmed by the project owner.
 
-The active scaffold is developed on `feat/architecture-foundation`. The default branch is kept to the repository bootstrap commit until the foundation is reviewed.
+## Development branch
+
+The current foundation work is on `feat/architecture-foundation`. Keep changes reviewable and do not merge to `main` without review and explicit readiness.
