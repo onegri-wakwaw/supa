@@ -46,14 +46,23 @@ Product and architecture implications:
 - Inventory, purchasing, production, cultivation, sales, and costing integrations must be optional and entitlement-aware.
 - Tenant configuration must not imply that a capability is active merely because another capability references its output.
 
-The owner has confirmed a four-phase internal baglog production workflow, with five separately recorded operational stages:
+The owner has confirmed a four-phase internal baglog production workflow, with each phase recording only its own applicable material consumption:
 
-1. **Mixing** — record the recipe/profile version, ingredient quantities, and actual material consumption.
-2. **Logging (compaction)** — record baglog filling and compaction output, including quantities and relevant exceptions.
-3. **Sterilization** — record the sterilization run and its operational results.
-4. **Inoculation and incubation** — record inoculation as a distinct activity, then track incubation as a distinct stage within this phase. Each tenant configures its own target incubation duration; SUPA must not impose one universal duration.
+1. **Mixing**
+   - A production run may contain multiple separately identifiable mixing batches.
+   - Each batch records the raw materials used in the Mixing phase.
+   - Tenants can define versioned recipe/preset templates for Mixing. Selecting a preset pre-fills the planned ingredient quantities; the operator can review and record actual consumption. A preset is a convenience and planning input, not proof that stock was consumed.
+2. **Logging (compaction)**
+   - Logging follows Mixing and has its own phase-specific material usage and optional recipe/preset templates, separate from Mixing.
+   - Record the actual number of baglogs produced at this phase (**Real Baglog Quantity**), with rejects or other quantity adjustments traceable where applicable.
+3. **Sterilization**
+   - Sterilize baglogs produced by Logging, preserving the source batch/lot relationship.
+   - For this phase, fuel is the only material-consumption category recorded by the production workflow. Record fuel type and actual quantity; other machine/process observations are operational data, not material consumption.
+4. **Inoculation and incubation**
+   - **Inoculation:** process sterilized baglogs and record spawn/seed input. Depending on the spawn used, one inoculation batch may produce one variety or be split into two varieties. Preserve the quantity allocated to each variety and its source lineage.
+   - **Incubation:** receive the inoculated baglog lots, record their incubation start and progress, and apply the tenant-configured target duration. Incubation is the basis for calculating stock of baglogs ready for fruiting/harvest; only eligible completed lots should contribute to that ready stock.
 
-The four phases are the high-level production grouping. Inoculation and incubation remain distinct records/stages even though they belong to one phase. Detailed fields, equipment parameters, quality checkpoints, costing formulas, and rules for failed/reworked output remain open for later validation. Production process definitions and tenant incubation settings must be versioned so historical batches retain the configuration used at execution time.
+The four phases are the high-level production grouping. Inoculation and incubation remain distinct operational stages within phase four. Production runs, phase batches, material usage, quantity transformations, variety splits, and incubation lots must retain traceable parent-child relationships. Recipe and incubation configuration versions must be preserved so later edits do not rewrite historical execution. Detailed machine parameters, quality checkpoints, eligibility criteria, costing formulas, and rules for failed/reworked output remain open for validation.
 
 ## 4. Target organizations and operating scale
 
@@ -171,8 +180,11 @@ Priority labels: **P0** = required foundation or first usable vertical slice; **
 - P0: The system can record timestamped activities and observations against a batch or location.
 - P0: Important status changes record actor, timestamp, previous state, and new state.
 - P1: Configurable cultivation stages, recipes/parameters, and validation rules.
-- P1: Internal baglog production is recorded across four phases: Mixing; Logging (compaction); Sterilization; and Inoculation & Incubation. The final phase contains separately timestamped inoculation and incubation records.
-- P1: Each tenant can configure its target incubation duration; actual start/end, elapsed duration, status, and any early/late completion or exception are traceable against the configuration version used.
+- P1: Internal baglog production supports multiple Mixing batches in one production run, each with phase-specific material consumption and versioned recipe/preset templates that prefill planned ingredient quantities.
+- P1: Logging has its own phase-specific material consumption and records Real Baglog Quantity; it must not reuse Mixing material recipes or consumption records.
+- P1: Sterilization consumes only fuel as a production material category and processes traceable Logging output.
+- P1: Inoculation records spawn input and supports one or two variety outputs, with quantities and source lineage preserved.
+- P1: Incubation receives inoculated lots, uses tenant-configured incubation duration, and determines eligible ready-for-fruiting/harvest baglog stock.
 - P1: Harvest, quality, rejection, and loss records linked to their source batch.
 - P1: Batch history and traceability views.
 
