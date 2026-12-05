@@ -4,15 +4,22 @@
 
 1. [Repository contribution contract](../AGENTS.md)
 2. [Authoritative SUPA project context](ai-context.md)
-3. [Architecture decisions](architecture/decisions.md)
-4. [Detailed roadmap and milestone exit criteria](roadmap-and-milestones.md)
+3. [Product Requirements Specification](product-requirements.md)
+4. [Oyster Mushroom Cultivation Domain](domain/oyster-mushroom-cultivation.md)
+5. [Architecture decisions](architecture/decisions.md)
+6. [Detailed roadmap and milestone exit criteria](roadmap-and-milestones.md)
 
-## Architecture and product boundaries
+## Product and domain
+
+- [Product Requirements Specification](product-requirements.md) — goals, actors, functional/non-functional requirements, journeys, acceptance criteria, open decisions.
+- [Oyster Mushroom Cultivation Domain](domain/oyster-mushroom-cultivation.md) — vocabulary, candidate lifecycle, baglog paths, kumbung, harvest, invariants.
+
+## Architecture
 
 - [System architecture overview](architecture/overview.md)
 - [Tenancy and identity](architecture/tenancy-and-identity.md)
 - [Independent module system and lifecycle](architecture/module-system.md)
-- [Platform core and candidate domain boundaries](architecture/domain-boundaries.md)
+- [Platform core and cultivation domain boundaries](architecture/domain-boundaries.md)
 - [API and native Android architecture](architecture/api-and-mobile.md)
 - [MQTT, ESP32, attendance, and realtime contracts](architecture/integration-contracts.md)
 - [Security baseline](architecture/security-baseline.md)
@@ -29,6 +36,7 @@
 
 - `AGENTS.md` defines how agents and contributors must work in this repository.
 - `ai-context.md` is the compact authoritative summary of confirmed project intent and open questions.
+- Product/domain documents define user outcomes and validated business requirements; provisional workflows remain explicitly provisional.
 - Architecture documents define technical boundaries and constraints.
 - `decisions.md` records accepted decisions and open decision points.
 - Roadmap documents define sequence and exit criteria, not permission to invent unspecified product requirements.
