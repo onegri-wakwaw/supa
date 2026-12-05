@@ -60,9 +60,11 @@ The owner has confirmed a four-phase internal baglog production workflow, with e
    - For this phase, fuel is the only material-consumption category recorded by the production workflow. Record fuel type and actual quantity; other machine/process observations are operational data, not material consumption.
 4. **Inoculation and incubation**
    - **Inoculation:** process sterilized baglogs and record spawn/seed input. Depending on the spawn used, one inoculation batch may produce one variety or be split into two varieties. Preserve the quantity allocated to each variety and its source lineage.
-   - **Incubation:** receive the inoculated baglog lots, record their incubation start and progress, and apply the tenant-configured target duration. Incubation is the basis for calculating stock of baglogs ready for fruiting/harvest; only eligible completed lots should contribute to that ready stock.
+   - **Incubation:** receive the inoculated baglog lots, record their incubation start and progress, and apply the tenant-configured target duration. Completion of incubation does not automatically make baglog available for cultivation or sale.
+   - **Post-incubation sorting and inspection:** after incubation, operators physically sort and count the baglogs, recording the inspected total and quantities classified as good/pass and bad/fail. The quantities must reconcile; any discrepancy or adjustment must be traceable. Tenants may record defect/rejection reasons using configurable categories.
+   - **Disposition:** only good/pass quantities confirmed by sorting become eligible stock for allocation/transfer to a kumbung or sale to a customer. Bad/fail quantities remain separately recorded as rejected/non-usable output and must not enter ready-to-use or saleable stock. Actual stock movements are posted only when the relevant Inventory capability is enabled and the disposition is confirmed.
 
-The four phases are the high-level production grouping. Inoculation and incubation remain distinct operational stages within phase four. Production runs, phase batches, material usage, quantity transformations, variety splits, and incubation lots must retain traceable parent-child relationships. Recipe and incubation configuration versions must be preserved so later edits do not rewrite historical execution. Detailed machine parameters, quality checkpoints, eligibility criteria, costing formulas, and rules for failed/reworked output remain open for validation.
+The four phases are the high-level production grouping. Inoculation, incubation, and post-incubation sorting/inspection remain distinct recorded stages/activities within phase four. Production runs, phase batches, material usage, quantity transformations, variety splits, incubation lots, inspection results, and subsequent dispositions must retain traceable parent-child relationships. Recipe and incubation configuration versions must be preserved so later edits do not rewrite historical execution. Detailed machine parameters, configurable quality criteria/rejection reasons, costing formulas, and rules for failed/reworked output remain open for validation.
 
 ## 4. Target organizations and operating scale
 
@@ -184,7 +186,10 @@ Priority labels: **P0** = required foundation or first usable vertical slice; **
 - P1: Logging has its own phase-specific material consumption and records Real Baglog Quantity; it must not reuse Mixing material recipes or consumption records.
 - P1: Sterilization consumes only fuel as a production material category and processes traceable Logging output.
 - P1: Inoculation records spawn input and supports one or two variety outputs, with quantities and source lineage preserved.
-- P1: Incubation receives inoculated lots, uses tenant-configured incubation duration, and determines eligible ready-for-fruiting/harvest baglog stock.
+- P1: Incubation receives inoculated lots and uses tenant-configured incubation duration; incubation completion alone does not release stock for use or sale.
+- P1: After incubation, operators sort and count baglogs, recording inspected total, good/pass quantity, bad/fail quantity, and traceable discrepancies/adjustments.
+- P1: Only confirmed good/pass quantities become eligible for transfer/allocation to a kumbung or sale; bad/fail quantities remain excluded from usable and saleable stock.
+- P1: Tenant-configurable defect/rejection reason categories are supported; actual inventory movements require confirmed disposition and the Inventory capability.
 - P1: Harvest, quality, rejection, and loss records linked to their source batch.
 - P1: Batch history and traceability views.
 
