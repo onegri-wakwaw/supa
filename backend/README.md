@@ -47,4 +47,4 @@ SQLite is the lightweight default for local development. Set `DJANGO_DB_ENGINE=d
 - OpenAPI schema: `/api/schema/`
 - Swagger UI: `/api/docs/`
 
-Authentication currently uses Django sessions for the web client and DRF session authentication for the API. OAuth2/OIDC Authorization Code with PKCE and MFA remain future authentication work, particularly for the native Android client.
+Authentication uses Django sessions for the server-rendered web client and Authentik OIDC bearer tokens for native/API clients. The API validates RS256 signatures against the configured JWKS, exact issuer, audience, expiry, issued-at time, and explicit issuer/subject-to-SUPA-user mapping. Bearer authentication runs before tenant middleware binds transaction-local PostgreSQL RLS context. Configure the provider using `docs/security/authentik-setup.md`. Web-browser OIDC SSO and provider-wide logout remain separate follow-up work.
