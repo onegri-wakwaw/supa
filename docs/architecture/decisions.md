@@ -16,11 +16,13 @@ These decisions establish the starting point. Material changes require a documen
 | ADR-010 | Transaction price snapshots | Historical documents remain correct when catalog prices change. |
 | ADR-011 | Oyster mushroom cultivation is the confirmed product domain | Product requirements and domain models are grounded in oyster mushroom cultivation. |
 | ADR-012 | Support baglog manufacturing, cultivation, integrated, and hybrid operating models | Tenant capabilities remain independently usable; no single exclusive business-model type or hard dependency between baglog production and cultivation. |
+| ADR-013 | Baglog manufacturing uses four production phases | Record Mixing, Logging (compaction), Sterilization, and Inoculation & Incubation as four high-level phases; inoculation and incubation remain distinct operational stages, and target incubation duration is tenant-configurable. |
 
 ## Confirmed product decisions
 
 - SUPA serves the oyster mushroom cultivation industry.
 - SUPA supports baglog manufacturers, cultivation operators purchasing baglog, integrated operators, and hybrid operators. These are capability combinations, not mutually exclusive tenant classifications.
+- Internal baglog production is grouped into four phases: Mixing; Logging (compaction); Sterilization; and Inoculation & Incubation. Inoculation and incubation are separately recorded stages; incubation duration is configured per tenant.
 
 ## Open decisions
 - Exact Django, Python, and PostgreSQL versions and dependency policy.
