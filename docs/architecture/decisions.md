@@ -19,6 +19,7 @@ These decisions establish the starting point. Material changes require a documen
 | ADR-013 | Baglog manufacturing uses four production phases | Record Mixing, Logging (compaction), Sterilization, and Inoculation & Incubation as four high-level phases; inoculation and incubation remain distinct operational stages, and target incubation duration is tenant-configurable. |
 | ADR-014 | Phase-scoped baglog production, recipe presets, and traceable lot transformations | Mixing and Logging have independent material-consumption scopes and recipe presets; Logging records Real Baglog Quantity; Sterilization records fuel-only material consumption; Inoculation can split output into one or two variety lots; incubation duration is tenant-configured. |
 | ADR-015 | Post-incubation sorting is required before baglog stock release | Operators sort and count completed-incubation baglogs, recording good/pass and bad/fail quantities. Only confirmed good/pass quantity is eligible for kumbung allocation/transfer or customer sale; bad/fail quantity is excluded from usable and saleable stock. |
+| ADR-016 | Server-driven web UI without a Node.js frontend toolchain | Desktop web uses Django Templates with HTMX for server interactions and Alpine.js for lightweight browser interactions. Bootstrap 5.3 is the CSS foundation, with a SUPA-owned design system layered above it. JavaScript may run in the browser; Node.js is not a required application or build-tool foundation. |
 
 ## Confirmed product decisions
 
@@ -28,10 +29,10 @@ These decisions establish the starting point. Material changes require a documen
 - Mixing can contain multiple batches in one production run. Mixing and Logging have separate material-consumption scopes and recipe presets; presets prefill planned use, not actual stock movement. Logging records Real Baglog Quantity. Sterilization material consumption is fuel only. Inoculation may produce one or two variety-specific lots. Incubation determines eligible ready-for-fruiting/harvest baglog stock.
 
 ## Open decisions
+
 - Exact Django, Python, and PostgreSQL versions and dependency policy.
 - Authentication provider strategy and MFA requirements.
 - MQTT broker choice, deployment topology, and certificate lifecycle.
 - Attendance vendor/device models and gateway environment.
 - Whether telemetry volume warrants TimescaleDB or partitioning.
-- Web frontend technology and design system.
 - Tenant retention, residency, and backup policies.

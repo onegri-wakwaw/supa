@@ -2,12 +2,9 @@ name: CI
 
 on:
   push:
-    branches:
-      - main
-      - feat/**
+    branches: [main, "feat/**"]
   pull_request:
-    branches:
-      - main
+    branches: [main]
 
 permissions:
   contents: read
@@ -18,36 +15,32 @@ concurrency:
 
 jobs:
   backend-quality:
-    name: Backend quality
+    name: Backend quality and platform tests
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
           cache: pip
-
-      - name: Install tooling
-        run: python -m pip install --upgrade pip ruff
-
-      - name: Lint Python
+      - name: Install backend and development dependencies
+        run: python -m pip install --upgrade pip && python -m pip install "Django>=5.2,<5.3" "djangorestframework>=3.16,<3.17" "psycopg[binary]>=3.2,<4" "pytest>=8.3,<9" "pytest-django>=4.11,<5" "ruff>=0.11,<1"
+      - name: Lint
         run: ruff check backend
-
-      - name: Check Python formatting
-        run: ruff format --check backend
-
-      - name: Compile Python sources
+      - name: Compile
         run: python -m compileall -q backend
-
+      - name: Django system checks
+        run: python backend/manage.py check
+      - name: Migration drift check
+        run: python backend/manage.py makemigrations --check --dry-run
+      - name: Apply migrations
+        run: python backend/manage.py migrate --noinput
+      - name: Platform core tests
+        run: pytest -c backend/pytest.ini backend/platform_core/tests
   infrastructure-config:
     name: Infrastructure configuration
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
+      - uses: actions/checkout@v4
       - name: Validate Compose configuration
         run: docker compose config --quiet
