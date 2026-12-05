@@ -107,12 +107,12 @@ Internal production is organized into four phases. Each phase owns its own activ
 4. **Inoculation and incubation**
    - **Inoculation:** process sterilized baglogs and record spawn/bibit input. Depending on the spawn used, output may remain one variety or be split into two varieties. Record each variety output and its quantity as child lots linked to the sterilized source lot and inoculation activity. Do not assume every inoculation produces two varieties.
    - **Incubation:** receive the inoculated lot(s), record incubation start, location, progress, completion, and exceptions. The tenant configures its target incubation duration; retain the configuration version applied to each lot.
-   - **Post-incubation sorting and inspection:** once incubation is complete, operators physically sort and count the baglogs. Record the inspected total and quantities classified as good/pass and bad/fail. These quantities must reconcile to the inspected quantity; differences and corrections must be auditable. Defect/rejection reasons should use tenant-configurable categories.
+   - **Post-incubation sorting and inspection:** once incubation is complete, operators physically sort and count the baglogs. Record the inspected total and quantities classified as good/pass and bad/fail. These quantities must reconcile to the inspected quantity; differences and corrections must be auditable. Record quantities only; do not require defect/rejection reasons or reason categories.
    - **Disposition:** incubation completion alone does not release baglogs as usable or saleable stock. Only the confirmed good/pass quantity is eligible to be allocated/transferred to a kumbung for cultivation or made available for sale to a customer. Bad/fail quantity is recorded separately as rejected/non-usable output and excluded from both usable and saleable stock. If Inventory is enabled, post stock movements only on confirmed disposition; otherwise preserve the production/quality disposition record without implying an inventory ledger movement.
 
 The four phases are a stable high-level grouping confirmed by the product owner. Inoculation, incubation, and post-incubation sorting/inspection are distinct recorded stages/activities within phase four. The data model must preserve parent-child lineage across production runs, Mixing batches, Logging output, Sterilization runs, variety-specific inoculation output, incubation lots, inspection results, and subsequent disposition. Recipe and incubation configuration versions must not rewrite historical execution records.
 
-Still to validate: detailed fields and units for each phase, machine/process parameters, the actual good/bad quality criteria and defect categories, costing/overhead formulas, and handling of failed, rejected, reworked, or partially processed quantities.
+Still to validate: detailed fields and units for each phase, machine/process parameters, the actual good/bad quality criteria (classification is quantity-only; no reason categories are required), costing/overhead formulas, and handling of failed, rejected, reworked, or partially processed quantities.
 
 ## 6. Kumbung and environmental monitoring
 
@@ -190,7 +190,7 @@ These are ownership proposals. Avoid shared-table writes across modules. Cross-m
 ## 11. Domain questions requiring owner validation
 
 - Are aggregators and distributors also in scope, beyond baglog manufacturers and cultivation operators?
-- Which detailed measurements and machine parameters are required within the four confirmed baglog production phases, and what tenant-configurable criteria/reason categories define good versus bad baglog during post-incubation sorting?
+- Which detailed measurements and machine parameters are required within the four confirmed baglog production phases, and what operational criteria are used to classify good versus bad baglog during post-incubation sorting? The system records the resulting quantities only, not rejection reasons.
 - What are the exact material catalogs/units and recipe fields permitted in Mixing versus Logging?
 - What spawn/variety allocation rules and quantity reconciliation rules apply when Inoculation splits output into two varieties?
 - What is the smallest unit that must be traceable: batch, rack, baglog, or a configurable combination?
@@ -199,7 +199,7 @@ These are ownership proposals. Avoid shared-table writes across modules. Cross-m
 - What are the real-world rules for incubation, transfer, fruiting, harvest cycles, and batch closure?
 - How is kumbung capacity measured and maintained?
 - Which environmental metrics, sensor models, accuracy, calibration, and sampling frequency are required?
-- What are the grading standards, packaging units, shelf-life rules, and rejection reasons?
+- What are the grading standards, packaging units, shelf-life rules, ?
 - Are processed products in scope?
 - What inventory valuation and production costing policies are required?
 - What are the expected operational volumes and offline conditions?
