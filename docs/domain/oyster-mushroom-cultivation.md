@@ -86,7 +86,29 @@ SUPA should be able to support both business models unless the owner narrows the
 - **Purchased baglog:** tenant receives baglog from an external supplier and records supplier, quantity, receipt, lot/batch reference, and relevant quality information.
 - **Internally produced baglog:** tenant records production inputs, recipe/profile version, production activities, output quantity, rejected quantity, and cost evidence.
 
-The two paths should converge on a traceable cultivation input/lot contract without forcing every tenant to operate a baglog manufacturing facility. Detailed internal manufacturing stages, equipment, overhead allocation, and costing require separate confirmation.
+The two paths should converge on a traceable cultivation input/lot contract without forcing every tenant to operate a baglog manufacturing facility.
+
+### Confirmed internal baglog production workflow
+
+Internal production is organized into four phases, with the operational stages recorded individually:
+
+1. **Mixing**
+   - Record the recipe/profile version used.
+   - Record planned and actual quantities for each ingredient, with explicit units.
+   - Link actual material consumption to the production batch and inventory movements when the inventory capability is enabled.
+2. **Logging (compaction)**
+   - Record baglog filling and compaction as the next production stage.
+   - Capture quantities processed, accepted output, rejects, and relevant exceptions when those measures are configured.
+3. **Sterilization**
+   - Record each sterilization run against the production batch, including configured process observations and outcome.
+   - Specific machine parameters, validation ranges, and required quality checks remain tenant/domain decisions.
+4. **Inoculation and incubation**
+   - Record inoculation as a distinct timestamped activity, including the relevant spawn/input lot and quantity where tracked.
+   - Track incubation separately after inoculation, while keeping both stages grouped under the fourth high-level phase.
+   - Each tenant configures its target incubation duration. Preserve the configuration/version applied to the batch, actual incubation start and completion timestamps, elapsed duration, status, and deviations or exceptions as applicable.
+   - Do not hard-code one universal incubation duration or assume that all tenants use the same incubation conditions.
+
+The four phases are a stable high-level grouping confirmed by the product owner. The underlying process definition should remain versioned and extensible for tenant-specific measurements, optional checkpoints, repeated work, rework, and quality controls. The exact data fields, machine parameters, acceptance criteria, overhead allocation, costing, and handling of failed/rejected batches remain open for validation.
 
 ## 6. Kumbung and environmental monitoring
 
@@ -164,10 +186,10 @@ These are ownership proposals. Avoid shared-table writes across modules. Cross-m
 ## 11. Domain questions requiring owner validation
 
 - Are aggregators and distributors also in scope, beyond baglog manufacturers and cultivation operators?
-- Which internal baglog manufacturing stages, quality checks, and equipment must be modeled first?
+- Which detailed measurements, machine parameters, quality checks, acceptance criteria, and costing rules are required within the four confirmed baglog production phases?
 - What is the smallest unit that must be traceable: batch, rack, baglog, or a configurable combination?
 - Which stages are mandatory, optional, repeatable, or tenant-defined?
-- Which activities and measurements must be captured at each stage?
+- Which additional activities and measurements must be captured within each confirmed baglog production stage?
 - What are the real-world rules for incubation, transfer, fruiting, harvest cycles, and batch closure?
 - How is kumbung capacity measured and maintained?
 - Which environmental metrics, sensor models, accuracy, calibration, and sampling frequency are required?
