@@ -8,11 +8,13 @@ This roadmap is intentionally staged. A milestone is complete only when its exit
 
 ## M1 — Platform core and module engine
 **Scope:** Django project; configuration separation; global user identity; tenant registry; membership; platform-vs-tenant permissions; tenant context; module manifest/catalog; available/installed/enabled lifecycle; entitlement-aware API/navigation.  
-**Exit criteria:** authenticated user can belong to multiple tenants; tenant context is server-validated; platform-only operations are denied to tenant admins; modules can be catalogued and enabled/disabled without tenant-triggered migrations; tests cover lifecycle and authorization.
+**Exit criteria:** authenticated user can belong to multiple tenants; tenant context is server-validated; platform-only operations are denied to tenant admins; modules can be catalogued and enabled/disabled without tenant-triggered migrations; tests cover lifecycle and authorization.  
+**Implementation:** see [M1 implementation](milestones/m1-platform-core.md). CI passed on M1 branch head.
 
 ## M2 — Persistence and integration foundation
-**Scope:** PostgreSQL schema conventions; RLS policies; runtime DB role; audit; idempotency; transactional outbox/inbox; API errors/pagination/OpenAPI.  
-**Exit criteria:** cross-tenant ORM and raw SQL tests pass with restricted role; missing context fails closed; event retry does not duplicate effects.
+**Scope:** PostgreSQL schema conventions; RLS policies; restricted runtime DB role; append-only audit; tenant-scoped idempotency; transactional outbox/inbox; API error/pagination/OpenAPI contracts.  
+**Exit criteria:** cross-tenant ORM and raw SQL tests pass with restricted role; missing context fails closed; outbox and inbox persistence is duplicate-safe; migration and PostgreSQL integration checks pass.  
+**Implementation:** see [M2 implementation](milestones/m2-persistence-integration.md).
 
 ## M3 — Web application foundation
 **Scope:** authentication shell, tenant switching, permission-aware navigation, module settings framework, accessible responsive behavior.  

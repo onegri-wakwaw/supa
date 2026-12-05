@@ -1,0 +1,279 @@
+import os
+import sys
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+import psycopg
+from psycopg import errors, sql
+
+
+def check_orm_rls(*, tenant_a, tenant_b, user_id, platform_admin_id, module_key):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+
+    import django
+
+    django.setup()
+
+    from django.db import connection, transaction
+
+    from platform_core.models import AuditEvent, Membership, TenantModuleEntitlement, User
+    from platform_core.services import set_module_entitlement
+
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SET ROLE supa_runtime")
+
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.tenant_id', '', true)")
+                cursor.execute("SELECT set_config('app.user_id', %s, true)", [str(user_id)])
+            assert Membership.objects.count() == 2
+            assert Membership.objects.filter(user_id=user_id).count() == 2
+            assert AuditEvent.objects.count() == 0
+
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.tenant_id', %s, true)", [str(tenant_a)])
+                cursor.execute("SELECT set_config('app.user_id', %s, true)", [str(user_id)])
+            assert Membership.objects.count() == 2
+            assert Membership.objects.filter(user_id=user_id).count() == 1
+            assert Membership.objects.filter(tenant_id=tenant_b).count() == 0
+            assert TenantModuleEntitlement.objects.count() == 1
+            assert AuditEvent.objects.count() == 1
+
+            platform_actor = User.objects.get(pk=platform_admin_id)
+            entitlement = set_module_entitlement(
+                tenant_id=tenant_b,
+                module_key=module_key,
+                enabled=False,
+                actor=platform_actor,
+            )
+            assert entitlement.status == "disabled"
+            assert TenantModuleEntitlement.objects.count() == 1
+    finally:
+        with connection.cursor() as cursor:
+            cursor.execute("RESET ROLE")
+        connection.close()
+
+
+def main():
+    connection_kwargs = {
+        "dbname": os.environ["POSTGRES_DB"],
+        "user": os.environ["POSTGRES_USER"],
+        "password": os.environ["POSTGRES_PASSWORD"],
+        "host": os.getenv("POSTGRES_HOST", "127.0.0.1"),
+        "port": os.getenv("POSTGRES_PORT", "5432"),
+    }
+    runtime_password = os.environ["SUPA_RUNTIME_DB_PASSWORD"]
+
+    with psycopg.connect(**connection_kwargs, autocommit=True) as admin:
+        admin.execute(
+            sql.SQL(
+                "CREATE ROLE supa_runtime LOGIN PASSWORD {} NOSUPERUSER NOCREATEDB "
+                "NOCREATEROLE NOINHERIT NOBYPASSRLS"
+            ).format(sql.Literal(runtime_password))
+        )
+        admin.execute("GRANT CONNECT ON DATABASE supa TO supa_runtime")
+        admin.execute("GRANT USAGE ON SCHEMA public TO supa_runtime")
+        admin.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO supa_runtime")
+        admin.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO supa_runtime")
+
+        tenant_a, tenant_b = uuid.uuid4(), uuid.uuid4()
+        now = datetime.now(UTC)
+        user_email = f"m2-rls-{uuid.uuid4().hex}@example.test"
+        module_key = f"m2-rls-{uuid.uuid4().hex[:16]}"
+
+        admin.execute(
+            "INSERT INTO platform_core_tenant (id, name, slug, status, created_at, updated_at) "
+            "VALUES (%s, %s, %s, 'active', %s, %s), (%s, %s, %s, 'active', %s, %s)",
+            (
+                tenant_a, "RLS Tenant A", f"rls-a-{tenant_a.hex[:12]}", now, now,
+                tenant_b, "RLS Tenant B", f"rls-b-{tenant_b.hex[:12]}", now, now,
+            ),
+        )
+        user_id = admin.execute(
+            "INSERT INTO platform_core_user "
+            "(password, is_superuser, first_name, last_name, is_staff, is_active, date_joined, email) "
+            "VALUES ('!', false, '', '', false, true, %s, %s) RETURNING id",
+            (now, user_email),
+        ).fetchone()[0]
+        other_user_id = admin.execute(
+            "INSERT INTO platform_core_user "
+            "(password, is_superuser, first_name, last_name, is_staff, is_active, date_joined, email) "
+            "VALUES ('!', false, '', '', false, true, %s, %s) RETURNING id",
+            (now, f"other-{uuid.uuid4().hex}@example.test"),
+        ).fetchone()[0]
+        platform_admin_id = admin.execute(
+            "INSERT INTO platform_core_user "
+            "(password, is_superuser, first_name, last_name, is_staff, is_active, date_joined, email) "
+            "VALUES ('!', false, '', '', false, true, %s, %s) RETURNING id",
+            (now, f"platform-{uuid.uuid4().hex}@example.test"),
+        ).fetchone()[0]
+        admin.execute(
+            "INSERT INTO platform_core_userplatformrole (role, granted_at, granted_by_id, user_id) "
+            "VALUES ('platform_admin', %s, NULL, %s)",
+            (now, platform_admin_id),
+        )
+        admin.execute(
+            "INSERT INTO platform_core_membership "
+            "(id, role, status, created_at, updated_at, tenant_id, user_id) "
+            "VALUES (%s, 'member', 'active', %s, %s, %s, %s), "
+            "(%s, 'member', 'active', %s, %s, %s, %s), "
+            "(%s, 'member', 'active', %s, %s, %s, %s)",
+            (
+                uuid.uuid4(), now, now, tenant_a, user_id,
+                uuid.uuid4(), now, now, tenant_b, user_id,
+                uuid.uuid4(), now, now, tenant_a, other_user_id,
+            ),
+        )
+        admin.execute(
+            "INSERT INTO platform_core_modulemanifest "
+            "(key, name, description, version, minimum_platform_version, status, manifest, installed_at, created_at, updated_at) "
+            "VALUES (%s, 'RLS test module', '', '1.0.0', '', 'installed', '{}'::jsonb, %s, %s, %s)",
+            (module_key, now, now, now),
+        )
+        module_id = admin.execute(
+            "SELECT id FROM platform_core_modulemanifest WHERE key = %s", (module_key,)
+        ).fetchone()[0]
+        admin.execute(
+            "INSERT INTO platform_core_tenantmoduleentitlement "
+            "(status, granted_at, updated_at, granted_by_id, module_id, tenant_id) "
+            "VALUES ('enabled', %s, %s, NULL, %s, %s), ('enabled', %s, %s, NULL, %s, %s)",
+            (now, now, module_id, tenant_a, now, now, module_id, tenant_b),
+        )
+        audit_a, audit_b = uuid.uuid4(), uuid.uuid4()
+        admin.execute(
+            "INSERT INTO platform_core_auditevent "
+            "(id, action, resource_type, resource_id, metadata, correlation_id, ip_address, user_agent, occurred_at, actor_id, tenant_id) "
+            "VALUES (%s, 'test.created', '', '', '{}'::jsonb, NULL, NULL, '', %s, NULL, %s), "
+            "(%s, 'test.created', '', '', '{}'::jsonb, NULL, NULL, '', %s, NULL, %s)",
+            (audit_a, now, tenant_a, audit_b, now, tenant_b),
+        )
+        admin.execute(
+            "INSERT INTO platform_core_idempotencyrecord "
+            "(id, key, request_hash, state, response_status, response_body, created_at, expires_at, tenant_id) "
+            "VALUES (%s, 'same-key', 'hash-a', 'processing', NULL, NULL, %s, %s, %s), "
+            "(%s, 'same-key', 'hash-b', 'processing', NULL, NULL, %s, %s, %s)",
+            (uuid.uuid4(), now, now, tenant_a, uuid.uuid4(), now, now, tenant_b),
+        )
+        admin.execute(
+            "INSERT INTO platform_core_outboxevent "
+            "(id, event_type, schema_version, payload, correlation_id, occurred_at, available_at, published_at, attempts, last_error, tenant_id, claim_token, claimed_until) "
+            "VALUES (%s, 'test.event', 1, '{}'::jsonb, NULL, %s, %s, NULL, 0, '', %s, NULL, NULL), "
+            "(%s, 'test.event', 1, '{}'::jsonb, NULL, %s, %s, NULL, 0, '', %s, NULL, NULL)",
+            (uuid.uuid4(), now, now, tenant_a, uuid.uuid4(), now, now, tenant_b),
+        )
+        admin.execute(
+            "INSERT INTO platform_core_inboxmessage "
+            "(id, source, message_id, payload, received_at, processed_at, processing_error, tenant_id) "
+            "VALUES (%s, 'test-source', 'message-a', '{}'::jsonb, %s, NULL, '', %s), "
+            "(%s, 'test-source', 'message-b', '{}'::jsonb, %s, NULL, '', %s)",
+            (uuid.uuid4(), now, tenant_a, uuid.uuid4(), now, tenant_b),
+        )
+
+        admin.execute("SET ROLE supa_runtime")
+        role_flags = admin.execute(
+            "SELECT rolsuper, rolbypassrls, rolcreatedb, rolcreaterole "
+            "FROM pg_roles WHERE rolname = 'supa_runtime'"
+        ).fetchone()
+        assert role_flags == (False, False, False, False), role_flags
+        protected_tables = [
+            "platform_core_membership",
+            "platform_core_tenantmoduleentitlement",
+            "platform_core_auditevent",
+            "platform_core_idempotencyrecord",
+            "platform_core_outboxevent",
+            "platform_core_inboxmessage",
+        ]
+        owned_tables = admin.execute(
+            "SELECT count(*) FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = 'public' AND c.relname = ANY(%s) "
+            "AND pg_get_userbyid(c.relowner) = 'supa_runtime'",
+            (protected_tables,),
+        ).fetchone()[0]
+        assert owned_tables == 0, owned_tables
+
+        with admin.transaction():
+            admin.execute("SELECT set_config('app.tenant_id', '', true)")
+            admin.execute("SELECT set_config('app.user_id', %s, true)", (str(user_id),))
+            assert admin.execute(
+                "SELECT count(*) FROM platform_core_membership WHERE user_id = %s", (user_id,)
+            ).fetchone()[0] == 2
+            assert admin.execute("SELECT count(*) FROM platform_core_auditevent").fetchone()[0] == 0
+
+        with admin.transaction():
+            admin.execute("SELECT set_config('app.tenant_id', %s, true)", (str(tenant_a),))
+            admin.execute("SELECT set_config('app.user_id', %s, true)", (str(user_id),))
+            checks = {
+                "membership": "SELECT count(*) FROM platform_core_membership",
+                "entitlement": "SELECT count(*) FROM platform_core_tenantmoduleentitlement",
+                "audit": "SELECT count(*) FROM platform_core_auditevent",
+                "idempotency": "SELECT count(*) FROM platform_core_idempotencyrecord",
+                "outbox": "SELECT count(*) FROM platform_core_outboxevent",
+                "inbox": "SELECT count(*) FROM platform_core_inboxmessage",
+            }
+            for name, query in checks.items():
+                actual = admin.execute(query).fetchone()[0]
+                expected = 2 if name == "membership" else 1
+                assert actual == expected, f"{name}: expected {expected}, got {actual}"
+            assert admin.execute(
+                "SELECT count(*) FROM platform_core_membership WHERE tenant_id = %s", (tenant_b,)
+            ).fetchone()[0] == 0
+            admin.execute("SELECT set_config('app.is_platform_admin', 'true', true)")
+            assert admin.execute(
+                "SELECT count(*) FROM platform_core_auditevent WHERE tenant_id = %s", (tenant_b,)
+            ).fetchone()[0] == 0
+
+            try:
+                with admin.transaction():
+                    admin.execute(
+                        "INSERT INTO platform_core_auditevent "
+                        "(id, action, metadata, occurred_at, tenant_id) "
+                        "VALUES (%s, 'cross-tenant.write', '{}'::jsonb, %s, %s)",
+                        (uuid.uuid4(), now, tenant_b),
+                    )
+            except errors.InsufficientPrivilege:
+                pass
+            else:
+                raise AssertionError("Cross-tenant INSERT unexpectedly succeeded")
+
+            try:
+                with admin.transaction():
+                    admin.execute(
+                        "UPDATE platform_core_auditevent SET action = 'tampered' WHERE id = %s",
+                        (audit_a,),
+                    )
+            except errors.RaiseException:
+                pass
+            else:
+                raise AssertionError("Audit event UPDATE unexpectedly succeeded")
+
+            try:
+                with admin.transaction():
+                    admin.execute(
+                        "DELETE FROM platform_core_auditevent WHERE id = %s",
+                        (audit_a,),
+                    )
+            except errors.RaiseException:
+                pass
+            else:
+                raise AssertionError("Audit event DELETE unexpectedly succeeded")
+
+        with admin.transaction():
+            admin.execute("SELECT set_config('app.tenant_id', '', true)")
+            admin.execute("SELECT set_config('app.user_id', '', true)")
+            assert admin.execute("SELECT count(*) FROM platform_core_membership").fetchone()[0] == 0
+            assert admin.execute("SELECT count(*) FROM platform_core_auditevent").fetchone()[0] == 0
+
+    check_orm_rls(
+        tenant_a=tenant_a, tenant_b=tenant_b, user_id=user_id,
+        platform_admin_id=platform_admin_id, module_key=module_key,
+    )
+    print("PostgreSQL RLS integration checks passed.")
+
+
+if __name__ == "__main__":
+    main()
