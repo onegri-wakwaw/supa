@@ -18,7 +18,7 @@ This roadmap is intentionally staged. A milestone is complete only when its exit
 
 ## M3 — Web application foundation
 **Scope:** authentication shell, tenant switching, permission-aware navigation, module settings framework, accessible responsive behavior.  
-**Exit criteria:** server-authorized tenant switching and route protection; menu visibility reflects entitlement but API remains authoritative.
+**Exit criteria:** server-authorized tenant switching and route protection; menu visibility reflects entitlement but API remains authoritative; login/logout and tenant session lifecycle work; module settings/navigation are manifest-driven; desktop/mobile layouts are keyboard-usable and responsive; CI covers webapp views.
 
 ## M4 — Native Android foundation
 **Scope:** Kotlin/Compose app, PKCE auth, secure session lifecycle, tenant switching, local DB, offline mutation queue.  

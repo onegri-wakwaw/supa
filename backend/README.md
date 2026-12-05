@@ -2,9 +2,27 @@
 
 Django modular-monolith application.
 
-## M1 platform core
+## M1 — Platform core
 
-The executable Django project establishes global email-based human identity, tenant registry and multi-tenant membership, separate platform roles and tenant roles, server-validated tenant selection through `X-Tenant-Slug`, and platform-controlled module catalog installation and tenant entitlements.
+The executable Django project establishes global email-based human identity, tenant registry and multi-tenant membership, separate platform roles and tenant roles, server-validated tenant selection, and platform-controlled module catalog installation and tenant entitlements.
+
+## M2 — Persistence and integration
+
+PostgreSQL RLS, a restricted runtime role, tenant-scoped audit/idempotency/outbox/inbox persistence, API error envelopes, pagination, and OpenAPI contracts.
+
+## M3 — Server-rendered web application
+
+The web client is built with Django Templates and Django authentication/session handling. Bootstrap 5.3 CSS provides the base styles; the SUPA design system is layered in the app's own static stylesheet. There is no Node.js frontend toolchain or JavaScript build step.
+
+- `/` redirects to login or the active workspace.
+- `/app/login/` and `/app/logout/` provide session authentication.
+- `/app/tenants/switch/` lists only active tenant memberships (or active tenants for a platform administrator) and persists a server-validated selection.
+- `/app/` is the workspace dashboard.
+- `/app/settings/` displays settings registered by enabled module manifests.
+- `/app/platform/` is restricted to platform administrators.
+- `/api/v1/` remains the JSON API; API tenant selection continues to use the validated `X-Tenant-Slug` header rather than silently inheriting a browser session.
+
+Module manifest navigation entries use `navigation: [{label, url_name, roles}]`; settings entries use `settings: [{label, description, url_name}]`. URL names are resolved through Django's URL resolver. A hidden menu item is not authorization: every module view/API must independently enforce tenant context, module entitlement, and role/permission requirements.
 
 ## Local setup
 
@@ -19,12 +37,14 @@ python backend/manage.py createsuperuser
 python backend/manage.py runserver
 ```
 
-SQLite is the lightweight default for local platform-core development. Set `DJANGO_DB_ENGINE=django.db.backends.postgresql` and the `POSTGRES_*` variables to use PostgreSQL. PostgreSQL RLS and restricted runtime-role enforcement are M2 gates; M1 tenant context is application-level only.
+SQLite is the lightweight default for local development. Set `DJANGO_DB_ENGINE=django.db.backends.postgresql` and the `POSTGRES_*` variables to use PostgreSQL. For a PostgreSQL deployment, run migrations with the trusted owner/migration account and run the application using the restricted runtime role configured for M2.
 
 ## API
 
 - `GET /api/v1/me/`
 - `GET /api/v1/tenants/`
 - `GET /api/v1/tenant/modules/` with an authorized `X-Tenant-Slug` header
+- OpenAPI schema: `/api/schema/`
+- Swagger UI: `/api/docs/`
 
-Authentication currently uses Django session authentication. OAuth2/OIDC/PKCE is not silently approximated here and remains a later API/mobile authentication decision.
+Authentication currently uses Django sessions for the web client and DRF session authentication for the API. OAuth2/OIDC Authorization Code with PKCE and MFA remain future authentication work, particularly for the native Android client.
