@@ -15,16 +15,30 @@ All asynchronous contracts should define, where applicable:
 
 Never trust tenant IDs or device IDs in a payload without checking them against authenticated principal and registry state.
 
+## M2 persistence primitives
+
+- **Audit event:** append-only record of actor, tenant, action, resource reference, metadata, timestamp, request IP/user-agent where available, and correlation ID. PostgreSQL rejects UPDATE and DELETE.
+- **Idempotency record:** tenant-scoped key plus canonical request hash and stored response. Repeating the same key and payload reuses the original result; reusing the key with a different payload is a validation conflict. Expired keys may be claimed again.
+- **Transactional outbox:** event rows are inserted in the same database transaction as the business change. A worker later claims due rows using row locks with `SKIP LOCKED`; publication and retry policy are worker responsibilities.
+- **Inbox:** inbound message identity is unique by source and message ID. Duplicate delivery returns the already persisted message instead of creating a second effect.
+
+Delivery is at least once. The outbox/inbox pattern does not claim exactly-once transport. Consumers must make state changes idempotent and preserve correlation/causation metadata.
+
+## API conventions
+
+- API version prefix: `/api/v1/`.
+- Errors use `{"error":{"code":"...","detail":"...","fields":null}}`; validation errors populate `fields`.
+- List responses use page-number pagination with `count`, `next`, `previous`, and `results`. Default page size is 50; clients may request up to 200.
+- OpenAPI schema: `/api/schema/`.
+- Swagger UI: `/api/docs/`.
+- Tenant context remains a selector only. The server validates membership and binds the database context before tenant-scoped queries.
+
 ## MQTT topic conventions
 
 Initial topic shape:
 `platform/{tenant_id}/devices/{device_id}/{message_type}`
 
 Message types include telemetry, heartbeat, status, command, command acknowledgement, and configuration. Broker ACLs must bind a device credential to only its own tenant/device topics. Wildcard access should be denied unless explicitly required and reviewed.
-
-## Delivery semantics
-
-Assume at-least-once delivery and possible duplicate, delayed, or out-of-order messages. QoS does not create exactly-once business processing. Persist message identity and processing result to make consumers idempotent. Define retention and replay behavior.
 
 ## Telemetry
 

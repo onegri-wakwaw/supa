@@ -24,7 +24,7 @@ jobs:
           python-version: "3.13"
           cache: pip
       - name: Install backend and development dependencies
-        run: python -m pip install --upgrade pip && python -m pip install "Django>=5.2,<5.3" "djangorestframework>=3.16,<3.17" "psycopg[binary]>=3.2,<4" "pytest>=8.3,<9" "pytest-django>=4.11,<5" "ruff>=0.11,<1"
+        run: python -m pip install --upgrade pip && python -m pip install "Django>=5.2,<5.3" "djangorestframework>=3.16,<3.17" "drf-spectacular>=0.28,<1" "psycopg[binary]>=3.2,<4" "pytest>=8.3,<9" "pytest-django>=4.11,<5" "ruff>=0.11,<1"
       - name: Lint
         run: ruff check backend
       - name: Compile
@@ -37,6 +37,46 @@ jobs:
         run: python backend/manage.py migrate --noinput
       - name: Platform core tests
         run: pytest -c backend/pytest.ini backend/platform_core/tests
+
+  postgres-rls:
+    name: PostgreSQL RLS integration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: supa
+          POSTGRES_USER: supa_admin
+          POSTGRES_PASSWORD: ci-admin-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U supa_admin -d supa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DJANGO_DB_ENGINE: django.db.backends.postgresql
+      POSTGRES_DB: supa
+      POSTGRES_USER: supa_admin
+      POSTGRES_PASSWORD: ci-admin-password
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: 5432
+      SUPA_RUNTIME_DB_PASSWORD: ci-runtime-password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install PostgreSQL test dependencies
+        run: python -m pip install "Django>=5.2,<5.3" "djangorestframework>=3.16,<3.17" "drf-spectacular>=0.28,<1" "psycopg[binary]>=3.2,<4"
+      - name: Django system checks
+        run: python backend/manage.py check
+      - name: Apply PostgreSQL migrations and RLS policies
+        run: python backend/manage.py migrate --noinput
+      - name: Verify restricted runtime role and tenant isolation
+        run: python backend/scripts/check_postgres_rls.py
+
   infrastructure-config:
     name: Infrastructure configuration
     runs-on: ubuntu-latest
