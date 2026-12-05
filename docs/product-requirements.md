@@ -46,7 +46,14 @@ Product and architecture implications:
 - Inventory, purchasing, production, cultivation, sales, and costing integrations must be optional and entitlement-aware.
 - Tenant configuration must not imply that a capability is active merely because another capability references its output.
 
-The exact manufacturing stages, cost allocation, quality checks, and commercial workflows remain open until validated.
+The owner has confirmed a four-phase internal baglog production workflow, with five separately recorded operational stages:
+
+1. **Mixing** — record the recipe/profile version, ingredient quantities, and actual material consumption.
+2. **Logging (compaction)** — record baglog filling and compaction output, including quantities and relevant exceptions.
+3. **Sterilization** — record the sterilization run and its operational results.
+4. **Inoculation and incubation** — record inoculation as a distinct activity, then track incubation as a distinct stage within this phase. Each tenant configures its own target incubation duration; SUPA must not impose one universal duration.
+
+The four phases are the high-level production grouping. Inoculation and incubation remain distinct records/stages even though they belong to one phase. Detailed fields, equipment parameters, quality checkpoints, costing formulas, and rules for failed/reworked output remain open for later validation. Production process definitions and tenant incubation settings must be versioned so historical batches retain the configuration used at execution time.
 
 ## 4. Target organizations and operating scale
 
@@ -164,6 +171,8 @@ Priority labels: **P0** = required foundation or first usable vertical slice; **
 - P0: The system can record timestamped activities and observations against a batch or location.
 - P0: Important status changes record actor, timestamp, previous state, and new state.
 - P1: Configurable cultivation stages, recipes/parameters, and validation rules.
+- P1: Internal baglog production is recorded across four phases: Mixing; Logging (compaction); Sterilization; and Inoculation & Incubation. The final phase contains separately timestamped inoculation and incubation records.
+- P1: Each tenant can configure its target incubation duration; actual start/end, elapsed duration, status, and any early/late completion or exception are traceable against the configuration version used.
 - P1: Harvest, quality, rejection, and loss records linked to their source batch.
 - P1: Batch history and traceability views.
 
@@ -261,7 +270,7 @@ The foundation is acceptable when:
 The owner and domain stakeholders must validate:
 1. Is SUPA for a single farm operator, a SaaS serving many independent growers, or both? Current architecture assumes SaaS multi-tenant.
 2. Which cultivation stages and transitions are actually used, and which are configurable?
-3. Which internal baglog manufacturing stages, equipment, quality checks, and costing rules are required? (The product must support internal production, purchasing, and hybrid sourcing.)
+3. Which detailed fields, equipment parameters, quality checks, and costing rules are required within the confirmed four-phase baglog workflow (Mixing; Logging/compaction; Sterilization; Inoculation & Incubation)?
 4. Which cultivation inputs, recipes, and cost calculations must be recorded?
 5. How are kumbung, racks, shelves, and baglog positions represented?
 6. Which environmental metrics are required (for example temperature, relative humidity, CO₂, or others), and what sensor accuracy/calibration is expected?
