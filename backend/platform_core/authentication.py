@@ -5,7 +5,6 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from rest_framework.authentication import BaseAuthentication, get_authorization_header
 from rest_framework.exceptions import AuthenticationFailed
-from rest_framework.permissions import SAFE_METHODS
 from jwt import PyJWKClient
 from jwt.exceptions import PyJWTError
 
@@ -67,7 +66,8 @@ class OIDCBearerAuthentication(BaseAuthentication):
 
     def authenticate(self, request):
         # TenantContextMiddleware verifies bearer tokens before binding PostgreSQL RLS context.
-        cached = getattr(request._request, "_supa_oidc_auth", None)
+        raw_request = getattr(request, "_request", request)
+        cached = getattr(raw_request, "_supa_oidc_auth", None)
         if cached is not None:
             return cached
 
