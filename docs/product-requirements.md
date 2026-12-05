@@ -1,6 +1,6 @@
 # SUPA Product Requirements Specification
 
-**Status:** Initial domain baseline — owner-confirmed industry, workflows require validation  
+**Status:** Initial domain baseline — industry and flexible business model confirmed; detailed workflows require validation  
 **Version:** 0.1.0  
 **Product domain:** Oyster mushroom cultivation (`budidaya jamur tiram`)  
 **Repository:** `onegri-wakwaw/supa`
@@ -26,7 +26,29 @@ SUPA should help a cultivation business:
 
 The product should improve traceability, operational visibility, and decision-making. It must not claim to guarantee biological yield or replace agronomic judgment.
 
-## 3. Target organizations and operating scale
+## 3. Confirmed business operating models
+
+The product owner has confirmed that SUPA must flexibly support all of the following operating models:
+
+1. **Baglog manufacturer:** produces baglog and may sell it to other businesses.
+2. **Cultivation operator:** purchases ready-to-cultivate baglog and manages cultivation through harvest.
+3. **Integrated operator:** manufactures baglog and cultivates mushrooms within the same business.
+4. **Hybrid operator:** manufactures some baglog internally and purchases the remainder from suppliers.
+
+These are supported configurations, not mutually exclusive tenant types. A tenant may operate more than one model, change its operating mix over time, or enable only the capabilities it actually uses.
+
+Product and architecture implications:
+- Baglog manufacturing and mushroom cultivation must be independently usable capabilities with explicit contracts.
+- A tenant must not be forced to install, configure, or use baglog manufacturing to use cultivation.
+- A baglog producer must be able to operate without enabling cultivation management.
+- Purchased and internally produced baglog should converge on a traceable lot/receipt or production-output contract suitable for downstream cultivation.
+- Internal production output and purchased receipts remain distinguishable by provenance.
+- Inventory, purchasing, production, cultivation, sales, and costing integrations must be optional and entitlement-aware.
+- Tenant configuration must not imply that a capability is active merely because another capability references its output.
+
+The exact manufacturing stages, cost allocation, quality checks, and commercial workflows remain open until validated.
+
+## 4. Target organizations and operating scale
 
 Initial target: oyster mushroom cultivation businesses, including small and medium operators. The architecture must not impose a small-farm ceiling: a tenant may eventually operate multiple sites, warehouses, production areas, and many kumbung.
 
@@ -39,7 +61,7 @@ The tenant is the data and authorization boundary. A tenant may have a hierarchy
 
 This hierarchy is a proposed model. The final naming and mandatory levels should be validated with real operating practices. A tenant with one site must not be forced to create artificial organizational layers.
 
-## 4. Users and actors
+## 5. Users and actors
 
 The following are product actor categories, not a final permission matrix:
 
@@ -60,7 +82,7 @@ The following are product actor categories, not a final permission matrix:
 
 A person may hold more than one role. Authorization must be permission-based and tenant-scoped, not inferred from a menu or job title.
 
-## 5. Product principles
+## 6. Product principles
 
 1. **Tenant isolation by default.** No tenant may read or mutate another tenant's data without a specifically designed and audited platform-level workflow.
 2. **Configurable cultivation practice.** Recipes, measurements, stage rules, and quality thresholds may differ by tenant.
@@ -72,7 +94,7 @@ A person may hold more than one role. Authorization must be permission-based and
 8. **Auditable corrections.** Important records are corrected through traceable adjustments or revisions rather than destructive edits.
 9. **Progressive complexity.** A single-site tenant can start simply; multi-site structures remain available without forcing them on every tenant.
 
-## 6. Product capability map
+## 7. Product capability map
 
 The following is the initial candidate module map. The platform core is not a tenant business module.
 
@@ -97,7 +119,7 @@ The following is the initial candidate module map. The platform core is not a te
 
 Modules may be split, combined, renamed, or deferred after workflow validation. A module name does not establish its detailed scope.
 
-## 7. Initial end-to-end business journeys
+## 8. Initial end-to-end business journeys
 
 These journeys describe the likely business lifecycle at a high level. They are not a mandatory universal process sequence.
 
@@ -125,7 +147,7 @@ Sales users record customer orders, agreed quantities, prices, units, discounts,
 ### 7.8 Reconcile workforce and attendance
 Attendance events arrive from supported terminals or authorized manual entry. Raw device events are preserved; normalized attendance records are reconciled against employee identity and tenant schedules. Device PINs or enrollment IDs are not global employee identities.
 
-## 8. Functional requirements
+## 9. Functional requirements
 
 Priority labels: **P0** = required foundation or first usable vertical slice; **P1** = important next capability; **P2** = later/conditional capability. Priorities are planning guidance, not a commitment to ship all candidate modules in the first release.
 
@@ -183,7 +205,7 @@ Priority labels: **P0** = required foundation or first usable vertical slice; **
 - P1: Batch, kumbung, stock, harvest, attendance, and transaction history views as their modules become available.
 - P1: Reports enforce the same tenant and permission boundaries as source records.
 
-## 9. Non-functional requirements
+## 10. Non-functional requirements
 
 - **Security:** tenant isolation, least privilege, secure device identity, TLS, secret rotation, audit, and protected administrative actions.
 - **Reliability:** duplicate-safe integration handling, retry policies, durable background work, and recoverable failures.
@@ -197,7 +219,7 @@ Priority labels: **P0** = required foundation or first usable vertical slice; **
 
 Quantitative SLOs, retention periods, backup objectives, and capacity limits remain to be agreed.
 
-## 10. Data and domain rules
+## 11. Data and domain rules
 
 1. Every tenant-owned record has an explicit tenant owner, directly or through a rigorously enforced parent relationship.
 2. Cross-tenant sharing is never implied by a shared global user, customer, supplier, or device vendor.
@@ -210,7 +232,7 @@ Quantitative SLOs, retention periods, backup objectives, and capacity limits rem
 9. Recipe, stage, and threshold changes must not retroactively rewrite historical records.
 10. Avoid storing biometric templates unless a separately approved, necessary, and legally reviewed use case exists.
 
-## 11. Out of scope until explicitly approved
+## 12. Out of scope until explicitly approved
 
 - A universal agronomic prescription or guaranteed-yield model.
 - A fixed cultivation-stage sequence shared by all tenants.
@@ -221,7 +243,7 @@ Quantitative SLOs, retention periods, backup objectives, and capacity limits rem
 - AI disease diagnosis, yield prediction, or autonomous cultivation decisions.
 - Marketplace, logistics network, or payment gateway integrations.
 
-## 12. Acceptance criteria for the first product foundation
+## 13. Acceptance criteria for the first product foundation
 
 The foundation is acceptable when:
 - a tenant can be represented independently of another tenant;
@@ -234,12 +256,12 @@ The foundation is acceptable when:
 - tenant isolation is tested at service, API, and database RLS layers;
 - unresolved cultivation policies are listed rather than hard-coded as universal rules.
 
-## 13. Open product decisions
+## 14. Open product decisions
 
 The owner and domain stakeholders must validate:
 1. Is SUPA for a single farm operator, a SaaS serving many independent growers, or both? Current architecture assumes SaaS multi-tenant.
 2. Which cultivation stages and transitions are actually used, and which are configurable?
-3. Does the tenant produce its own baglog, buy ready-to-fruit baglog, or support both?
+3. Which internal baglog manufacturing stages, equipment, quality checks, and costing rules are required? (The product must support internal production, purchasing, and hybrid sourcing.)
 4. Which cultivation inputs, recipes, and cost calculations must be recorded?
 5. How are kumbung, racks, shelves, and baglog positions represented?
 6. Which environmental metrics are required (for example temperature, relative humidity, CO₂, or others), and what sensor accuracy/calibration is expected?
@@ -250,7 +272,7 @@ The owner and domain stakeholders must validate:
 11. Which users need offline operation, and for which exact workflows?
 12. What are expected tenant, site, kumbung, device, user, and telemetry volumes?
 
-## 14. Change control
+## 15. Change control
 
 When an answer to an open decision is confirmed:
 - update this specification and the relevant domain/architecture document;
