@@ -3,7 +3,6 @@ from django.http import JsonResponse
 from rest_framework.exceptions import AuthenticationFailed
 
 from .authentication import OIDCBearerAuthentication
-
 from .authorization import active_membership, is_platform_admin
 from .context import reset_current_tenant_id, set_current_tenant_id
 from .models import EntitlementStatus, Tenant, TenantModuleEntitlement, TenantStatus
@@ -23,7 +22,10 @@ class TenantContextMiddleware:
         request.is_platform_admin = False
 
         try:
-            if request.path.startswith("/api/") and request.headers.get("Authorization", "").lower().startswith("bearer "):
+            if (
+                request.path.startswith("/api/")
+                and request.headers.get("Authorization", "").lower().startswith("bearer ")
+            ):
                 try:
                     bearer_auth = OIDCBearerAuthentication().authenticate(request)
                 except AuthenticationFailed as exc:
