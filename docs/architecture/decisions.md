@@ -17,7 +17,8 @@ These decisions establish the starting point. Material changes require a documen
 | ADR-011 | Oyster mushroom cultivation is the confirmed product domain | Product requirements and domain models are grounded in oyster mushroom cultivation. |
 | ADR-012 | Support baglog manufacturing, cultivation, integrated, and hybrid operating models | Tenant capabilities remain independently usable; no single exclusive business-model type or hard dependency between baglog production and cultivation. |
 | ADR-013 | Baglog manufacturing uses four production phases | Record Mixing, Logging (compaction), Sterilization, and Inoculation & Incubation as four high-level phases; inoculation and incubation remain distinct operational stages, and target incubation duration is tenant-configurable. |
-| ADR-014 | Phase-scoped baglog production, recipe presets, and traceable lot transformations | Mixing and Logging have independent material-consumption scopes and recipe presets; Logging records Real Baglog Quantity; Sterilization records fuel-only material consumption; Inoculation can split output into one or two variety lots; Incubation determines eligible ready-for-fruiting/harvest baglog stock. |
+| ADR-014 | Phase-scoped baglog production, recipe presets, and traceable lot transformations | Mixing and Logging have independent material-consumption scopes and recipe presets; Logging records Real Baglog Quantity; Sterilization records fuel-only material consumption; Inoculation can split output into one or two variety lots; incubation duration is tenant-configured. |
+| ADR-015 | Post-incubation sorting is required before baglog stock release | Operators sort and count completed-incubation baglogs, recording good/pass and bad/fail quantities. Only confirmed good/pass quantity is eligible for kumbung allocation/transfer or customer sale; bad/fail quantity is excluded from usable and saleable stock. |
 
 ## Confirmed product decisions
 
