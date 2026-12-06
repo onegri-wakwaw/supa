@@ -151,6 +151,7 @@ static esp_err_t decode_wifi_payload(const uint8_t *input, ssize_t input_len,
         }
     }
 
+    config->sta.ssid_len = (uint8_t)ssid_len;
     if (password_len == 64U) {
         for (size_t i = 0; i < password_len; i++) {
             if (hex_value((char)config->sta.password[i]) < 0) {
@@ -257,7 +258,8 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_event_handler_register(
         NETWORK_PROV_EVENT, ESP_EVENT_ANY_ID, event_handler, NULL));
 
-    esp_netif_create_default_wifi_sta();
+    esp_netif_t *station_netif = esp_netif_create_default_wifi_sta();
+    ESP_ERROR_CHECK(station_netif == NULL ? ESP_FAIL : ESP_OK);
     wifi_init_config_t wifi_init = WIFI_INIT_CONFIG_DEFAULT();
     wifi_init.nvs_enable = 0;
     ESP_ERROR_CHECK(esp_wifi_init(&wifi_init));
