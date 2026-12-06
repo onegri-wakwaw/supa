@@ -1,4 +1,4 @@
-package com.supa.mobile.notifications
+package com.supa.mobile.core.notifications
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -12,9 +12,9 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.supa.mobile.MainActivity
 import com.supa.mobile.R
-import com.supa.mobile.auth.AuthStateStore
-import com.supa.mobile.data.PushDeviceRegistrationDto
-import com.supa.mobile.data.SupaApiClient
+import com.supa.mobile.core.auth.AuthStateStore
+import com.supa.mobile.core.data.PushDeviceRegistrationDto
+import com.supa.mobile.core.data.SupaApiClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
