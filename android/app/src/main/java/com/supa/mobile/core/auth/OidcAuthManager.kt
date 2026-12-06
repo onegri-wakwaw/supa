@@ -1,4 +1,4 @@
-package com.supa.mobile.auth
+package com.supa.mobile.core.auth
 
 import android.app.Activity
 import android.app.PendingIntent
