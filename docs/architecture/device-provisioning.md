@@ -1,6 +1,6 @@
 # Device Certificate Provisioning Architecture
 
-**Status:** Design baseline for M5.2; PKI product and enrollment trust anchor remain open.  
+**Status:** Provisioning design baseline; M5.2.0 validated CN-to-username mapping. PKI product and enrollment trust anchor remain open.  
 **Owner:** Platform Core / Device Registry.
 
 ## Purpose
@@ -49,11 +49,7 @@ This flow is a target design; implementation details are subject to the M5.2.0 p
 
 ## Certificate identity
 
-The certificate must carry an unambiguous, immutable device identity. A URI SAN such as:
-
-`urn:supa:device:{device_id}`
-
-is a candidate representation. The final representation must be chosen only after confirming that the selected Mosquitto authentication integration can expose and validate it reliably. If the broker mechanism only exposes CN as username, define a collision-resistant canonical CN mapping and verify that it cannot be overridden by the MQTT client.
+The M5.2.0 POC tests Mosquitto's `use_identity_as_username true` behavior, which maps the client certificate Common Name (CN) to the broker username. The candidate production CN format is the immutable SUPA device UUID. The test also supplies a forged MQTT CONNECT username and verifies that it does not override the certificate-derived identity. This proves the broker's CN mapping behavior; it does not replace registry verification of certificate serial/fingerprint, credential status, device lifecycle, or active tenant assignment. A URI SAN is not used as the broker username in this mapping path.
 
 Tenant ID should not be the permanent device identity because devices can be released and reassigned. The current tenant is resolved from the registry assignment at authorization time.
 
@@ -106,7 +102,7 @@ The selected mechanism must define and test a maximum revocation propagation tim
 - CA software and root/intermediate CA custody model.
 - Initial bootstrap trust anchor (manufacturing injection, operator-assisted enrollment, or another controlled method).
 - Enrollment transport and one-time authorization delivery.
-- Exact certificate SAN/CN mapping and Mosquitto integration.
+- Production certificate-to-Registry binding and authorization adapter; the POC validated CN UUID mapping with Mosquitto but did not verify the active DeviceCredential serial/fingerprint against the Registry.
 - Certificate lifetime, renewal window, and overlap duration.
-- Revocation distribution method and maximum propagation latency.
+- Revocation distribution method, CRL hot reload, and maximum propagation latency.
 - Hardware-backed key availability across supported ESP32 variants.

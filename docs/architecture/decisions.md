@@ -21,7 +21,7 @@ These decisions establish the starting point. Material changes require a documen
 | ADR-015 | Post-incubation sorting is required before baglog stock release | Operators sort and count completed-incubation baglogs, recording good/pass and bad/fail quantities. Only confirmed good/pass quantity is eligible for kumbung allocation/transfer or customer sale; bad/fail quantity is excluded from usable and saleable stock. |
 | ADR-016 | Server-driven web UI without a Node.js frontend toolchain | Desktop web uses Django Templates and server-side views. Bootstrap 5.3 CSS is the base framework, with a SUPA-owned design system layered above it. HTMX may be introduced for specific partial-page interactions when they provide a clear benefit; no Node.js runtime, package manager, or frontend build tool is required. Browser JavaScript remains optional and progressive. |
 | ADR-017 | PostgreSQL RLS is the database enforcement boundary | Authenticated requests bind tenant and user context with transaction-local settings; tenant tables use ENABLE and FORCE ROW LEVEL SECURITY. RLS has no platform-admin bypass; privileged tenant operations bind the target tenant explicitly. Application runtime uses a non-owner role without superuser or BYPASSRLS. |
-| [ADR-018](ADR-018-self-hosted-mosquitto.md) | Self-hosted Eclipse Mosquitto for device connectivity | Owner-selected self-hosted Mosquitto broker with mandatory mTLS, registry-backed device identity, deny-by-default per-device topic authorization, separate PKI, and a broker-neutral integration boundary. |
+| [ADR-018](adr-018-self-hosted-mosquitto.md) | Self-hosted Eclipse Mosquitto for device connectivity | Owner-selected self-hosted Mosquitto broker with mandatory mTLS, registry-backed device identity, deny-by-default per-device topic authorization, separate PKI, and a broker-neutral integration boundary. |
 
 ## Confirmed product decisions
 
@@ -34,7 +34,7 @@ These decisions establish the starting point. Material changes require a documen
 
 - Exact Django, Python, and PostgreSQL versions and dependency policy.
 - Authentication provider strategy and MFA requirements.
-- PKI implementation, bootstrap trust model, certificate identity mapping, and revocation propagation details for MQTT (see ADR-018 and M5.2).
+- PKI implementation and bootstrap trust model, Registry-backed certificate verification, CRL hot reload, and production revocation propagation for MQTT. M5.2.0 validated certificate CN UUID mapping and the ACL-file plugin; see ADR-018 and the M5.2.0 POC findings.
 - Attendance vendor/device models and gateway environment.
 - Whether telemetry volume warrants TimescaleDB or partitioning.
 - Tenant retention, residency, and backup policies.

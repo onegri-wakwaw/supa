@@ -41,7 +41,8 @@ The following constraints are part of this decision:
 
 - SUPA owns broker upgrades, monitoring, persistence, backup/recovery, network exposure, and incident response.
 - mTLS lifecycle and authorization synchronization require deliberate integration and tests.
-- Dynamic authorization and immediate session invalidation are not assumed to work until demonstrated by a technical POC.
+- M5.2.0 validated CN-derived broker usernames, per-identity ACLs, ACL-file plugin reload, and removal of permissions from an existing subscription. It did not prove Registry event synchronization or forced TCP session termination.
+- CRL rejection was validated for a new connection after broker restart; live CRL reload and production revocation latency remain open.
 - Self-hosting introduces operational responsibilities and availability risks that must be addressed before production scale.
 
 ## Alternatives considered
@@ -58,20 +59,29 @@ Not selected for this milestone. A future broker replacement remains possible be
 
 Rejected. They cannot provide the required per-device attribution, revocation, or tenant isolation.
 
-## Required technical proof of concept
+## M5.2.0 technical proof-of-concept result
 
-M5.2.0 must prove the selected Mosquitto integration before production implementation:
+M5.2.0 is complete. The pinned Mosquitto 2.1.4-alpine harness passed 12 security assertions in CI run #377. See [M5.2.0 POC findings](mqtt-poc-results.md) for the complete evidence and limitations.
+
+The POC validated:
 
 - mTLS certificate-chain validation and rejection of missing, untrusted, expired, and revoked credentials;
-- unambiguous mapping from certificate identity to one immutable SUPA `device_id`;
+- certificate CN-to-broker-username mapping using a UUID-formatted CN candidate (Registry credential/fingerprint binding remains unimplemented);
 - per-device publish/subscribe authorization for the agreed topic matrix;
 - denial of cross-device and cross-tenant topic access;
-- runtime ACL updates and active-session invalidation after credential/device/assignment changes;
-- safe behavior during broker restart and registry/authorization service outage;
-- least-privilege backend service identities;
-- observability without logging private keys or secrets.
+- ACL-file plugin reload and loss of topic permissions for an already-established subscription (actual Registry credential/device/assignment event synchronization remains M5.2.3);
+- broker restart and CRL rejection for new connections; live CRL reload and registry/authorization service outage behavior remain M5.2.3 verification;
+- message-type-limited backend publisher permissions (commands/configuration allowed; telemetry publishing denied).
 
-Mosquitto's CN-to-username behavior and the Dynamic Security plugin are candidates, not pre-approved implementation choices. The POC must test whether the chosen certificate identity field can be extracted and bound safely. A URI SAN must not be assumed to become the broker username without evidence.
+Mosquitto CN-to-username mapping and the ACL-file plugin are validated candidates for the current policy matrix. The canonical CN candidate is the immutable device UUID. Dynamic Security remains an alternative, not selected or exercised in this POC. A URI SAN is not used as the broker username in the validated mapping path.
+
+## Remaining integration decisions
+
+- CA/PKI product, bootstrap trust, certificate profile, renewal, and key custody.
+- Registry-backed certificate serial/fingerprint verification and current assignment/lifecycle binding.
+- Deterministic ACL generation and propagation from Registry events.
+- CRL hot reload, revocation propagation bound, and whether a future requirement needs active-session disconnect.
+- Production topology, HA, backup, recovery, and capacity targets.
 
 ## Out of scope
 

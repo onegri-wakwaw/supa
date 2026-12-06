@@ -1,6 +1,6 @@
 # M5.2 — Device Connectivity & MQTT Infrastructure
 
-**Status:** Planned; implementation has not started.  
+**Status:** M5.2.0 complete (12/12 POC assertions and all five CI jobs passed); M5.2.1 onward has not started.  
 **Depends on:** M5.1 Device Identity & Registry and M2 persistence/integration foundations.
 
 ## Goal
@@ -25,11 +25,15 @@ See [MQTT Broker Architecture](../architecture/mqtt-broker.md) and [Device Certi
 ### M5.2.0 — Architecture and technical proof of concept
 
 - Record the self-hosted Mosquitto decision in ADR-018.
-- Compare Mosquitto built-in certificate identity mapping and Dynamic Security with a custom authorization integration.
-- Demonstrate mTLS, exact certificate-to-device mapping, per-device publish/subscribe ACLs, runtime ACL changes, session invalidation, and fail-closed behavior.
-- Select the PKI/enrollment approach only after documenting trust and operational trade-offs.
+- Run the isolated broker POC in `infrastructure/mqtt/poc/` against a pinned Mosquitto 2.1 image.
+- Demonstrate mandatory mTLS, rejection of missing/untrusted/expired/revoked certificates, CN-to-username mapping, and resistance to CONNECT username spoofing.
+- Demonstrate per-device/per-tenant publish and subscribe isolation, including cross-device denial.
+- Demonstrate CRL rejection for a new connection and ACL reload against an already-established subscription; a stale session may remain connected only if its revoked topic permissions are no longer usable.
+- Evaluate the ACL-file plugin against the current policy needs, record Dynamic Security as an alternative, and document why the chosen candidate is sufficient for this stage.
+- Defer registry outage, real lifecycle-event synchronization, and reassignment enforcement tests to M5.2.3, where the Registry integration exists.
+- Keep CA product and bootstrap trust model open until a separate PKI evaluation.
 
-**Exit:** POC evidence and decisions are reviewed; no production device access is enabled by the POC.
+**Exit — achieved:** the POC is reproducible in CI, all 12 security assertions pass, results and remaining integration gaps are documented, and no production device access is enabled by the POC. Evidence: [CI run #377](https://github.com/onegri-wakwaw/supa/actions/runs/47616130591) and [POC findings](../architecture/mqtt-poc-results.md).
 
 ### M5.2.1 — PKI and device provisioning
 
