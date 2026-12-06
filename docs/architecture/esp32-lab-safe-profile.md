@@ -273,3 +273,15 @@ Network Provisioning component source yang diaudit:
 ## Audit record
 
 This document was prepared on branch `feat/m5.2.1-phase-a-esp32-poc` after syncing to `a22469c43be15d23c056a05a48db5edc6875175e`. Audit actions read repository files and source from the pinned ESP-IDF 5.5.2 container only. No firmware build was run as part of this design, no source/config/CI implementation file was changed, and no hardware access/write, flash, erase, or eFuse operation occurred. CI status and PR #13 were not changed or represented as reviewed.
+
+
+## Implementation status (2026-12-06)
+
+The initial software implementation is in progress on the isolated POC branch. The following scaffolding has been added after Product Owner approval:
+
+- Separate `profiles/lab-safe/sdkconfig.defaults` and `profiles/lab-safe/partitions.csv`; existing production-security defaults and partition CSV remain unchanged.
+- Explicit profile marker `CONFIG_SUPA_PROFILE_LAB_SAFE` and a profile builder/validator with separate build directories and resolved config/partition hashes.
+- Lab-safe selects a separate, deliberately inert `app_main_lab_safe.c` entry point. It does not initialize NVS, BLE, Wi-Fi, provisioning, PKI, or MQTT and does not persist or accept secrets. This prevents accidental reuse of the existing NVS-persisting full provisioning POC.
+- CI is being extended to build and validate both profiles on pinned ESP-IDF 5.5.2 and run host-side profile validation tests.
+
+**Important:** this is only a safe build-profile scaffold, not a functional BLE Security 2 / Wi-Fi provisioning / CSR / certificate / MQTT test flow. The lab-safe artifact must not be flashed or described as hardware-ready. The remaining RAM-only session implementation, log-capture checks, and runtime persistence tests are still required. The production-security profile remains on the original firmware entry point. No hardware write, flash erase, eFuse operation, or production deployment was performed.
