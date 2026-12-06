@@ -31,6 +31,17 @@ class LabSafeFirmwareSourceTests(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertNotIn(token, TEXT)
 
+    def test_ephemeral_p256_key_and_csr_stay_in_ram(self):
+        self.assertIn("mbedtls_ecp_gen_key(MBEDTLS_ECP_DP_SECP256R1", TEXT)
+        self.assertIn("mbedtls_x509write_csr_set_subject_alternative_name", TEXT)
+        self.assertIn("MBEDTLS_MD_SHA256", TEXT)
+        self.assertIn("mbedtls_pk_check_pair", TEXT)
+        self.assertIn("s_device_key_ready", TEXT)
+        self.assertIn("WIFI_CONNECTED", TEXT)
+        self.assertIn("SUPA_CSR_BEGIN", TEXT)
+        self.assertNotIn("mbedtls_pk_write_key_pem", TEXT)
+        self.assertNotIn("nvs_set_", TEXT)
+
     def test_wifi_payload_is_bounded_and_credentials_are_zeroized(self):
         self.assertIn("input_len > 197", TEXT)
         self.assertIn("ssid_hex_len > 64U", TEXT)
