@@ -10,7 +10,7 @@
 
 ## Current implementation status — 2026-12-06
 
-CI run #509 passed all seven jobs, including both explicit ESP-IDF 5.5.2 profiles and 32 host tests per profile: [GitHub Actions run #509](https://github.com/onegri-wakwaw/supa/actions/runs/47677446038).
+CI run #528 passed all seven jobs, including both explicit ESP-IDF 5.5.2 profiles and 42 host tests per profile: [GitHub Actions run #528](https://github.com/onegri-wakwaw/supa/actions/runs/47678606575).
 
 - `production-security` retains the original encrypted-NVS POC path. Its measured bootloader is `0x6ef0` bytes with only `0x110` bytes of headroom; app `0x103600` bytes in a `0x200000` factory partition.
 - `lab-safe` is a distinct profile and entry point. Its measured bootloader is `0x66c0` bytes with `0x940` bytes of headroom; app `0xfd690` bytes in a `0x200000` factory partition.
