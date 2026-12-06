@@ -1,4 +1,4 @@
-package com.supa.mobile.offline
+package com.supa.mobile.core.offline
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
