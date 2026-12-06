@@ -30,6 +30,16 @@ class SUPAUserAdmin(UserAdmin):
     search_fields = ("email",)
 
 
+@admin.register(PushDevice)
+class PushDeviceAdmin(admin.ModelAdmin):
+    list_display = ("user", "platform", "device_id", "is_active", "last_seen_at")
+    list_filter = ("platform", "is_active")
+    search_fields = ("user__email", "device_id")
+    readonly_fields = ("id", "user", "platform", "device_id", "is_active", "created_at", "last_seen_at")
+    fields = readonly_fields
+    ordering = ("-last_seen_at",)
+
+
 admin.site.register((
     Tenant,
     Membership,
@@ -37,5 +47,4 @@ admin.site.register((
     ModuleManifest,
     TenantModuleEntitlement,
     ExternalIdentity,
-    PushDevice,
 ))
