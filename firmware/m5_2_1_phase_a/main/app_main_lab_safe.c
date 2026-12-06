@@ -16,7 +16,7 @@
 #define SEC2_SALT_SIZE 16U
 #define SEC2_VERIFIER_SIZE 384U
 #define SEC2_LINE_SIZE 817U
-#define WIFI_ENDPOINT "supa-wifi-config"
+#define WIFI_ENDPOINT "custom-data"
 #define WIFI_ENDPOINT_READY BIT0
 #define WIFI_ENDPOINT_FAILED BIT1
 #define WIFI_CONNECTED BIT2
