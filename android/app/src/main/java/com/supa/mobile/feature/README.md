@@ -1,5 +1,5 @@
-# Android feature boundary
+# Android features
 
-Feature-owned UI and workflows belong here (for example QR scanning, buyer, supplier, producer, inventory, and production experiences).
+Feature-owned user workflows live under `com.supa.mobile.feature`. The QR scanner is the first extracted feature at `feature/scanner`.
 
-Features depend on core abstractions; core must not depend on feature implementations. Keep the current single Gradle application module until there is a demonstrated reason to extract independently buildable Gradle modules.
+Future buyer, supplier, producer, inventory, and production experiences should live in their own feature packages. Features may depend on core abstractions; core must not depend on feature implementations. Keep authorization and tenant ownership decisions on the backend.
