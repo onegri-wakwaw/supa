@@ -285,3 +285,26 @@ The initial software implementation is in progress on the isolated POC branch. T
 - CI is being extended to build and validate both profiles on pinned ESP-IDF 5.5.2 and run host-side profile validation tests.
 
 **Important:** this is only a safe build-profile scaffold, not a functional BLE Security 2 / Wi-Fi provisioning / CSR / certificate / MQTT test flow. The lab-safe artifact must not be flashed or described as hardware-ready. The remaining RAM-only session implementation, log-capture checks, and runtime persistence tests are still required. The production-security profile remains on the original firmware entry point. No hardware write, flash erase, eFuse operation, or production deployment was performed.
+
+
+## 14. Lab-safe RAM-only BLE/Wi-Fi implementation (software stage)
+
+The Lab-safe entry point now contains a first functional software slice using the pinned `espressif/network_provisioning==1.4.0` component:
+
+- Manager mode is `NETWORK_PROV_MODE_SESSION_ONLY`, using BLE and Security 2. It does **not** call `network_prov_mgr_enable_provisioning()` and therefore does not expose the manager's `prov-config`, `prov-scan`, or `prov-ctrl` Wi-Fi endpoints.
+- The firmware creates a SUPA-specific `supa-wifi-config` endpoint before BLE starts, then registers its handler after `NETWORK_PROV_START`. This follows the component's documented endpoint lifecycle.
+- Security 2 salt/verifier are supplied for this lab session through the physically attached UART. The operator generates unique material using `tools/generate_sec2_lab.py`; the host-side PoP remains in its local mode-0600 file. The firmware does not persist or print the salt, verifier, or PoP. This UART bootstrap is a temporary lab mechanism, not the approved production manufacturing station flow.
+- The custom endpoint accepts only a bounded ASCII payload `v1:<ssid_hex>:<password_hex>`. Hex encoding avoids delimiter ambiguity. The handler validates lengths, decodes into a zero-initialized `wifi_config_t`, sets `ssid_len`, reasserts `WIFI_STORAGE_RAM` immediately before `esp_wifi_set_config()`, and calls `esp_wifi_connect()`. Only one credential submission is accepted per boot.
+- Wi-Fi initialization explicitly sets `wifi_init.nvs_enable = 0`; Lab-safe Kconfig also requires `CONFIG_ESP_WIFI_NVS_ENABLED=n`. The application does not initialize NVS or call any NVS API. NimBLE NVS persistence is disabled in the Lab-safe profile.
+- Credential configuration is protected against concurrent endpoint submissions with a FreeRTOS mutex. Temporary `wifi_config_t` and UART line buffers are zeroized after use. Firmware logs connection state only, never SSID/password.
+- The BLE Security 2 session and Wi-Fi connection remain alive for the lab session. A reboot starts a fresh session and requires a new UART-injected verifier and Wi-Fi configuration.
+
+### Host-side command payload
+
+For a known test SSID/password, encode UTF-8 bytes to lowercase hex and send the ASCII value to endpoint `supa-wifi-config`, e.g. `v1:<hex-ssid>:<hex-password>`. Do not put actual Wi-Fi credentials in shell history, CI logs, issue comments, or chat. A dedicated local BLE client that reads credentials from a mode-0600 file is still required before the physical flow is convenient to operate; this implementation does not yet claim Android integration or a tested client interoperability path.
+
+### Evidence boundary
+
+CI can prove both ESP-IDF profile builds, Kconfig assertions, source-policy tests, and host-side validation. It cannot prove that the BLE Security 2 exchange, UART handling, Wi-Fi RAM storage, or absence of canary credentials in physical flash behaves correctly on the ESP32-WROOM-32U. Those require the separately authorized physical test after the backup is moved to persistent secure storage and the baseline flash/NVS is inspected read-only. No flash, erase, eFuse, or physical-board operation has been performed by this implementation.
+
+Reference implementation/API: Espressif's pinned component example [wifi_prov_ext_protocomm](https://github.com/espressif/idf-extra-components/tree/5c3c76944396a08af71dbadeb66a6ad8000dbf1d/network_provisioning/examples/wifi_prov_ext_protocomm) and [manager.h](https://github.com/espressif/idf-extra-components/blob/5c3c76944396a08af71dbadeb66a6ad8000dbf1d/network_provisioning/include/network_provisioning/manager.h).
