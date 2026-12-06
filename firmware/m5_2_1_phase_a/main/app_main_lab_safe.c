@@ -10,6 +10,14 @@
 #include "freertos/event_groups.h"
 #include "freertos/semphr.h"
 #include "mbedtls/platform_util.h"
+#include "mbedtls/ctr_drbg.h"
+#include "mbedtls/entropy.h"
+#include "mbedtls/ecp.h"
+#include "mbedtls/md.h"
+#include "mbedtls/pk.h"
+#include "mbedtls/x509.h"
+#include "mbedtls/x509_csr.h"
+#include "esp_random.h"
 #include "network_provisioning/manager.h"
 #include "network_provisioning/scheme_ble.h"
 
@@ -29,6 +37,11 @@ static network_prov_security2_params_t s_sec2_params;
 static EventGroupHandle_t s_events;
 static bool s_wifi_config_submitted;
 static SemaphoreHandle_t s_wifi_config_mutex;
+static char s_device_id[37];
+static char s_csr_pem[4096];
+static size_t s_csr_pem_len;
+static mbedtls_pk_context s_device_key;
+static bool s_device_key_ready;
 
 static int hex_value(char c)
 {
@@ -215,6 +228,199 @@ static esp_err_t wifi_config_endpoint(uint32_t session_id, const uint8_t *input,
     return ESP_OK;
 }
 
+
+static esp_err_t generate_ram_device_csr(void)
+{
+    esp_err_t err = ESP_FAIL;
+    int ret;
+    uint8_t uuid[16] = {0};
+    uint8_t csr_digest[32] = {0};
+    uint8_t signature_digest[MBEDTLS_MD_MAX_SIZE] = {0};
+    char subject[48] = {0};
+    char san_uri[96] = {0};
+    char parsed_subject[128] = {0};
+    char digest_hex[65] = {0};
+    mbedtls_entropy_context entropy;
+    mbedtls_ctr_drbg_context rng;
+    mbedtls_x509write_csr request;
+    mbedtls_x509_csr parsed_csr;
+    bool key_initialized = false;
+    bool csr_valid = false;
+
+    if (s_device_key_ready || s_csr_pem_len != 0U) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    esp_fill_random(uuid, sizeof(uuid));
+    uuid[6] = (uint8_t)((uuid[6] & 0x0fU) | 0x40U);
+    uuid[8] = (uint8_t)((uuid[8] & 0x3fU) | 0x80U);
+    const int uuid_len = snprintf(
+        s_device_id, sizeof(s_device_id),
+        "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+        (unsigned)uuid[0], (unsigned)uuid[1], (unsigned)uuid[2], (unsigned)uuid[3],
+        (unsigned)uuid[4], (unsigned)uuid[5], (unsigned)uuid[6], (unsigned)uuid[7],
+        (unsigned)uuid[8], (unsigned)uuid[9], (unsigned)uuid[10], (unsigned)uuid[11],
+        (unsigned)uuid[12], (unsigned)uuid[13], (unsigned)uuid[14], (unsigned)uuid[15]);
+    mbedtls_platform_zeroize(uuid, sizeof(uuid));
+    if (uuid_len != 36) {
+        err = ESP_ERR_INVALID_SIZE;
+        goto cleanup;
+    }
+
+    const int subject_len = snprintf(subject, sizeof(subject), "CN=%s", s_device_id);
+    const int san_len = snprintf(san_uri, sizeof(san_uri),
+                                 "urn:supa:device:%s", s_device_id);
+    if (subject_len < 0 || (size_t)subject_len >= sizeof(subject) ||
+        san_len < 0 || (size_t)san_len >= sizeof(san_uri)) {
+        err = ESP_ERR_INVALID_SIZE;
+        goto cleanup;
+    }
+
+    mbedtls_entropy_init(&entropy);
+    mbedtls_ctr_drbg_init(&rng);
+    mbedtls_pk_init(&s_device_key);
+    key_initialized = true;
+    mbedtls_x509write_csr_init(&request);
+    mbedtls_x509_csr_init(&parsed_csr);
+
+    ret = mbedtls_ctr_drbg_seed(&rng, mbedtls_entropy_func, &entropy,
+                                (const unsigned char *)"supa-m521-lab-ram-key", 21);
+    if (ret != 0) goto cleanup;
+
+    ret = mbedtls_pk_setup(&s_device_key,
+                           mbedtls_pk_info_from_type(MBEDTLS_PK_ECKEY));
+    if (ret != 0) goto cleanup;
+    ret = mbedtls_ecp_gen_key(MBEDTLS_ECP_DP_SECP256R1,
+                              mbedtls_pk_ec(s_device_key),
+                              mbedtls_ctr_drbg_random, &rng);
+    if (ret != 0) goto cleanup;
+
+    mbedtls_x509write_csr_set_md_alg(&request, MBEDTLS_MD_SHA256);
+    mbedtls_x509write_csr_set_key(&request, &s_device_key);
+    ret = mbedtls_x509write_csr_set_subject_name(&request, subject);
+    if (ret != 0) goto cleanup;
+
+    mbedtls_x509_san_list san = {0};
+    san.node.type = MBEDTLS_X509_SAN_UNIFORM_RESOURCE_IDENTIFIER;
+    san.node.san.unstructured_name.p = (unsigned char *)san_uri;
+    san.node.san.unstructured_name.len = (size_t)san_len;
+    ret = mbedtls_x509write_csr_set_subject_alternative_name(&request, &san);
+    if (ret != 0) goto cleanup;
+
+    ret = mbedtls_x509write_csr_pem(&request, (unsigned char *)s_csr_pem,
+                                    sizeof(s_csr_pem),
+                                    mbedtls_ctr_drbg_random, &rng);
+    if (ret != 0) goto cleanup;
+    s_csr_pem_len = strlen(s_csr_pem) + 1U;
+
+    ret = mbedtls_x509_csr_parse(&parsed_csr,
+                                 (const unsigned char *)s_csr_pem, s_csr_pem_len);
+    if (ret != 0) goto cleanup;
+
+    const int parsed_subject_len = mbedtls_x509_dn_gets(
+        parsed_subject, sizeof(parsed_subject), &parsed_csr.subject);
+    if (parsed_subject_len < 0 || strcmp(parsed_subject, subject) != 0 ||
+        mbedtls_pk_get_type(&parsed_csr.pk) != MBEDTLS_PK_ECKEY ||
+        mbedtls_pk_ec(parsed_csr.pk)->MBEDTLS_PRIVATE(grp).id !=
+            MBEDTLS_ECP_DP_SECP256R1) {
+        ret = MBEDTLS_ERR_X509_BAD_INPUT_DATA;
+        goto cleanup;
+    }
+
+    ret = mbedtls_pk_check_pair(&parsed_csr.pk, &s_device_key,
+                                mbedtls_ctr_drbg_random, &rng);
+    if (ret != 0) goto cleanup;
+
+    if (parsed_csr.MBEDTLS_PRIVATE(sig_pk) != MBEDTLS_PK_ECDSA ||
+        parsed_csr.MBEDTLS_PRIVATE(sig_md) != MBEDTLS_MD_SHA256) {
+        ret = MBEDTLS_ERR_X509_BAD_INPUT_DATA;
+        goto cleanup;
+    }
+    const mbedtls_md_info_t *signature_md =
+        mbedtls_md_info_from_type(parsed_csr.MBEDTLS_PRIVATE(sig_md));
+    if (signature_md == NULL ||
+        mbedtls_md_get_size(signature_md) > sizeof(signature_digest)) {
+        ret = MBEDTLS_ERR_X509_BAD_INPUT_DATA;
+        goto cleanup;
+    }
+    ret = mbedtls_md(signature_md, parsed_csr.cri.p, parsed_csr.cri.len,
+                     signature_digest);
+    if (ret != 0) goto cleanup;
+    ret = mbedtls_pk_verify_ext(
+        parsed_csr.MBEDTLS_PRIVATE(sig_pk), parsed_csr.MBEDTLS_PRIVATE(sig_opts),
+        &parsed_csr.pk, parsed_csr.MBEDTLS_PRIVATE(sig_md), signature_digest,
+        mbedtls_md_get_size(signature_md), parsed_csr.MBEDTLS_PRIVATE(sig).p,
+        parsed_csr.MBEDTLS_PRIVATE(sig).len);
+    if (ret != 0) goto cleanup;
+
+    bool san_matches = false;
+    size_t uri_san_count = 0;
+    for (mbedtls_x509_sequence *entry = &parsed_csr.subject_alt_names;
+         entry != NULL; entry = entry->next) {
+        mbedtls_x509_subject_alternative_name san_entry = {0};
+        ret = mbedtls_x509_parse_subject_alt_name(&entry->buf, &san_entry);
+        if (ret != 0) {
+            mbedtls_x509_free_subject_alt_name(&san_entry);
+            goto cleanup;
+        }
+        if (san_entry.type == MBEDTLS_X509_SAN_UNIFORM_RESOURCE_IDENTIFIER) {
+            uri_san_count++;
+            if (san_entry.san.unstructured_name.len == (size_t)san_len &&
+                memcmp(san_entry.san.unstructured_name.p, san_uri,
+                       (size_t)san_len) == 0) {
+                san_matches = true;
+            }
+        }
+        mbedtls_x509_free_subject_alt_name(&san_entry);
+    }
+    if (!san_matches || uri_san_count != 1U) {
+        ret = MBEDTLS_ERR_X509_BAD_INPUT_DATA;
+        goto cleanup;
+    }
+
+    const mbedtls_md_info_t *sha256 = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+    ret = mbedtls_md(sha256, parsed_csr.raw.p, parsed_csr.raw.len, csr_digest);
+    if (ret != 0) goto cleanup;
+
+    for (size_t i = 0; i < sizeof(csr_digest); i++) {
+        (void)snprintf(&digest_hex[i * 2U], 3U, "%02x", csr_digest[i]);
+    }
+
+    s_device_key_ready = true;
+    csr_valid = true;
+    ESP_LOGI(TAG, "RAM-only ephemeral device identity generated; CSR SHA-256=%s",
+             digest_hex);
+    puts("SUPA_CSR_BEGIN");
+    printf("%s", s_csr_pem);
+    puts("SUPA_CSR_END");
+    fflush(stdout);
+    err = ESP_OK;
+
+cleanup:
+    if (!csr_valid) {
+        s_csr_pem_len = 0;
+        mbedtls_platform_zeroize(s_csr_pem, sizeof(s_csr_pem));
+        mbedtls_platform_zeroize(s_device_id, sizeof(s_device_id));
+        if (key_initialized) {
+            mbedtls_pk_free(&s_device_key);
+            mbedtls_platform_zeroize(&s_device_key, sizeof(s_device_key));
+        }
+        s_device_key_ready = false;
+    }
+    mbedtls_x509_csr_free(&parsed_csr);
+    mbedtls_x509write_csr_free(&request);
+    mbedtls_platform_zeroize(&request, sizeof(request));
+    mbedtls_ctr_drbg_free(&rng);
+    mbedtls_entropy_free(&entropy);
+    mbedtls_platform_zeroize(csr_digest, sizeof(csr_digest));
+    mbedtls_platform_zeroize(signature_digest, sizeof(signature_digest));
+    mbedtls_platform_zeroize(subject, sizeof(subject));
+    mbedtls_platform_zeroize(san_uri, sizeof(san_uri));
+    mbedtls_platform_zeroize(parsed_subject, sizeof(parsed_subject));
+    mbedtls_platform_zeroize(digest_hex, sizeof(digest_hex));
+    return err;
+}
+
 static void event_handler(void *arg, esp_event_base_t base,
                           int32_t event_id, void *event_data)
 {
@@ -297,6 +503,21 @@ void app_main(void)
     ESP_LOGI(TAG, "LAB ONLY: session is volatile; reboot starts a fresh enrollment session");
     ESP_LOGI(TAG, "No NVS initialization or application credential persistence is used");
 
+    const EventBits_t connected = xEventGroupWaitBits(
+        s_events, WIFI_CONNECTED, pdFALSE, pdTRUE, portMAX_DELAY);
+    if ((connected & WIFI_CONNECTED) == 0U) {
+        ESP_LOGE(TAG, "Wi-Fi connection event missing; refusing to create device CSR");
+        ESP_ERROR_CHECK(ESP_FAIL);
+    }
+
+    err = generate_ram_device_csr();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "RAM-only P-256 key/CSR generation failed closed (0x%x)",
+                 (unsigned)err);
+        ESP_ERROR_CHECK(err);
+    }
+
+    ESP_LOGI(TAG, "Lab-safe POC reached RAM-only CSR-ready state; no key/CSR was persisted and no issuer call was made");
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
