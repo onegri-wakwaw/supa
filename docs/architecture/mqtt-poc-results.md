@@ -22,6 +22,7 @@ The CI job installs Mosquitto client utilities and executes the same harness on 
 | Tenant/device isolation | Unauthorized cross-tenant publish is not delivered to an authorized subscriber |
 | Device subscribe ACL | Device may subscribe to its own command topic |
 | Cross-device subscription | Device cannot receive another device's command |
+| Backend service least privilege | Platform publisher can send commands but cannot publish telemetry |
 | Certificate revocation | CA-revoked certificate is rejected on a fresh TLS connection after broker restart |
 | Active subscription authorization | ACL removal plus SIGHUP revokes an already-established subscription without requiring a broker restart |
 
