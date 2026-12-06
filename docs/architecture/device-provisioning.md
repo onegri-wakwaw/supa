@@ -1,0 +1,112 @@
+# Device Certificate Provisioning Architecture
+
+**Status:** Design baseline for M5.2; PKI product and enrollment trust anchor remain open.  
+**Owner:** Platform Core / Device Registry.
+
+## Purpose
+
+Define how a physical device obtains, proves, renews, rotates, and revokes its cryptographic identity before it is allowed to connect to SUPA over MQTT.
+
+M5.1 provides the platform device identity, tenant assignment history, credential metadata, lifecycle, and the trusted `DeviceCertificateVerifier` integration boundary. It does not issue certificates or operate a CA.
+
+## Security invariants
+
+1. Every device has a distinct key pair and certificate. Fleet-wide shared private keys are prohibited.
+2. The private key is generated and retained on the device or suitable secure hardware. It is never uploaded to Django, stored in PostgreSQL, written to logs, or committed to source control.
+3. A tenant administrator may register a device but cannot mint or self-approve a trusted certificate.
+4. A certificate is not sufficient for access unless its credential record, device lifecycle, and current assignment are valid.
+5. A certificate identity resolves to one immutable SUPA `device_id`; tenant ownership is resolved from the current active `DeviceAssignment`.
+6. Enrollment, issuance, verification, renewal, rotation, revocation, and activation are auditable.
+7. Any failure to establish trust or current authorization fails closed.
+
+## Actors and responsibilities
+
+| Actor | Responsibility |
+|---|---|
+| Platform Admin / authorized provisioning operator | Approves device enrollment and exceptional recovery according to platform policy |
+| Tenant Admin | Registers and manages descriptive device metadata within its tenant; cannot issue or verify certificates |
+| Device | Generates key pair/CSR, protects private key, requests enrollment, proves possession |
+| Enrollment service | Validates enrollment authorization and issues a bounded enrollment transaction |
+| Certificate Authority | Signs approved CSRs and maintains CA key custody |
+| Device Registry | Stores certificate metadata and device/assignment/lifecycle state |
+| Certificate verifier | Validates chain, identity, validity, policy, and registry binding |
+| Mosquitto integration | Uses verified transport identity and current authorization to admit MQTT sessions |
+
+## Proposed provisioning flow
+
+This flow is a target design; implementation details are subject to the M5.2.0 proof of concept.
+
+1. **Device registration:** an authorized tenant administrator registers a device in the Device Registry. The device enters the existing pending-registration lifecycle.
+2. **Enrollment authorization:** a trusted platform-controlled process approves enrollment and issues a short-lived, single-use enrollment authorization bound to the device identity and intended tenant assignment. Tenant registration alone does not create a trusted certificate.
+3. **Key generation:** the device generates its own key pair locally. Where supported, use a secure element or hardware-backed key storage. The private key never leaves the device.
+4. **CSR submission:** the device submits a certificate signing request and proves possession of the corresponding private key through the authenticated enrollment protocol.
+5. **Policy validation:** the enrollment service verifies the enrollment authorization, device state, active assignment, CSR public-key parameters, requested identity, and anti-replay constraints.
+6. **Certificate issuance:** the CA signs a certificate containing a stable device identity and narrowly scoped client-authentication usage. The certificate must not grant authority based on an unverified tenant value supplied by the device.
+7. **Registry attachment:** the trusted verifier validates the issued certificate and attaches only certificate metadata to the matching `DeviceCredential` record. No private key is stored.
+8. **Activation:** the credential becomes usable only through the existing trusted activation boundary, after the device has an active assignment and the credential is valid and verified.
+9. **MQTT connection:** the device connects to the dedicated mTLS listener. Broker integration maps the verified certificate identity to the device principal and checks current registry authorization.
+10. **Audit:** enrollment, issuance, verification, activation, failure, and subsequent lifecycle changes produce correlated audit events without logging secrets.
+
+## Certificate identity
+
+The certificate must carry an unambiguous, immutable device identity. A URI SAN such as:
+
+`urn:supa:device:{device_id}`
+
+is a candidate representation. The final representation must be chosen only after confirming that the selected Mosquitto authentication integration can expose and validate it reliably. If the broker mechanism only exposes CN as username, define a collision-resistant canonical CN mapping and verify that it cannot be overridden by the MQTT client.
+
+Tenant ID should not be the permanent device identity because devices can be released and reassigned. The current tenant is resolved from the registry assignment at authorization time.
+
+## Certificate profile
+
+The exact profile is an implementation decision, but must constrain:
+- issuer chain to the configured SUPA device trust hierarchy;
+- subject/SAN to the canonical device identity;
+- key usage and extended key usage to the intended client-authentication purpose;
+- validity interval to an owner-approved operational period;
+- public-key algorithm and minimum strength to a supported security baseline;
+- serial number and fingerprint to unique, auditable credential metadata.
+
+Certificates must not include unnecessary personal information or broad privileges. Server certificates and device client certificates use separate identities and profiles.
+
+## Renewal and rotation
+
+- Renew before expiry using an authenticated, policy-controlled flow.
+- Prefer overlap only for a bounded transition window where both credentials are explicitly tracked.
+- Verify the new certificate before switching active use.
+- Revoke the old credential after successful rotation and preserve its history.
+- A failed renewal must not silently extend an expired credential.
+- Device replacement or suspected key compromise requires revocation and reprovisioning, not copying a certificate to another device.
+
+## Revocation and authorization invalidation
+
+Revocation is both a PKI action and an application authorization action.
+
+On credential revocation, device suspension/revocation/retirement, assignment release, or reassignment:
+- update the authoritative registry state and append audit history;
+- update the CA revocation mechanism (CRL/OCSP or the selected equivalent);
+- invalidate broker authorization state;
+- terminate or neutralize existing MQTT sessions as required;
+- reject future connections and message processing using the old credential;
+- ensure reassignment requires a newly provisioned credential before activation.
+
+The selected mechanism must define and test a maximum revocation propagation time. A broker session established before revocation must not retain indefinite publish/subscribe rights.
+
+## Failure and recovery
+
+- Enrollment tokens are short-lived, single-use, scoped to one device, and protected against replay.
+- Unknown, duplicate, expired, or mismatched enrollment requests are rejected and audited.
+- CA unavailability prevents new issuance; it does not cause a fallback to self-signed or anonymous device access.
+- Registry or authorization unavailability fails closed for new sessions and security-sensitive policy refresh.
+- Lost private key means revoke and reprovision; the platform must not recover or reconstruct it.
+- Factory reset and hardware replacement require an explicit recovery/re-enrollment procedure.
+
+## Open decisions
+
+- CA software and root/intermediate CA custody model.
+- Initial bootstrap trust anchor (manufacturing injection, operator-assisted enrollment, or another controlled method).
+- Enrollment transport and one-time authorization delivery.
+- Exact certificate SAN/CN mapping and Mosquitto integration.
+- Certificate lifetime, renewal window, and overlap duration.
+- Revocation distribution method and maximum propagation latency.
+- Hardware-backed key availability across supported ESP32 variants.
