@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-IMAGE="${MQTT_POC_IMAGE:-eclipse-mosquitto:2.1.4}"
+IMAGE="${MQTT_POC_IMAGE:-eclipse-mosquitto:2.1.4-alpine}"
 PORT="${MQTT_POC_PORT:-18883}"
 CONTAINER="supa-mqtt-poc-$RANDOM-$$"
 WORKDIR="$(mktemp -d)"
