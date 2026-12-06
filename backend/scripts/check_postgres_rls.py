@@ -1,14 +1,16 @@
 import os
 import sys
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import psycopg
 from psycopg import errors, sql
 
 
-def check_orm_rls(*, tenant_a, tenant_b, user_id, platform_admin_id, module_key):
+def check_orm_rls(
+    *, tenant_a, tenant_b, user_id, platform_admin_id, module_key, device_a_id, device_b_id
+):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 
@@ -16,10 +18,32 @@ def check_orm_rls(*, tenant_a, tenant_b, user_id, platform_admin_id, module_key)
 
     django.setup()
 
+    from django.core.exceptions import PermissionDenied
     from django.db import connection, transaction
+    from django.utils import timezone
 
-    from platform_core.models import AuditEvent, Membership, TenantModuleEntitlement, User
+    from platform_core.devices.credentials import (
+        activate_device_credential,
+        attach_device_credential,
+        resolve_mtls_device_principal,
+    )
+    from platform_core.devices.models import (
+        Device,
+        DeviceAssignment,
+        DeviceCapability,
+        DeviceCredential,
+        DeviceStatus,
+    )
+    from platform_core.devices.services import (
+        device_row_scope,
+        register_device,
+        release_device_assignment,
+        reassign_device,
+        transition_device_lifecycle,
+    )
+    from platform_core.models import AuditEvent, Membership, Tenant, TenantModuleEntitlement, User
     from platform_core.services import set_module_entitlement
+    from platform_core.tenants.services import tenant_database_scope
 
     try:
         with connection.cursor() as cursor:
@@ -29,19 +53,37 @@ def check_orm_rls(*, tenant_a, tenant_b, user_id, platform_admin_id, module_key)
             with connection.cursor() as cursor:
                 cursor.execute("SELECT set_config('app.tenant_id', '', true)")
                 cursor.execute("SELECT set_config('app.user_id', %s, true)", [str(user_id)])
+                cursor.execute("SELECT set_config('app.device_scope_id', '', true)")
             assert Membership.objects.count() == 2
             assert Membership.objects.filter(user_id=user_id).count() == 2
             assert AuditEvent.objects.count() == 0
+            assert Device.objects.count() == 0
+            assert DeviceAssignment.objects.count() == 0
+            assert DeviceCredential.objects.count() == 0
+            assert DeviceCapability.objects.count() == 0
+            assert DeviceStatus.objects.count() == 0
 
         with transaction.atomic():
             with connection.cursor() as cursor:
                 cursor.execute("SELECT set_config('app.tenant_id', %s, true)", [str(tenant_a)])
                 cursor.execute("SELECT set_config('app.user_id', %s, true)", [str(user_id)])
+                cursor.execute("SELECT set_config('app.device_scope_id', '', true)")
             assert Membership.objects.count() == 2
             assert Membership.objects.filter(user_id=user_id).count() == 1
             assert Membership.objects.filter(tenant_id=tenant_b).count() == 0
             assert TenantModuleEntitlement.objects.count() == 1
             assert AuditEvent.objects.count() == 1
+            assert Device.objects.count() == 1
+            assert Device.objects.filter(pk=device_a_id).count() == 1
+            assert Device.objects.filter(pk=device_b_id).count() == 0
+            assert DeviceAssignment.objects.count() == 1
+            assert DeviceAssignment.objects.filter(device_id=device_b_id).count() == 0
+            assert DeviceCredential.objects.count() == 1
+            assert DeviceCapability.objects.count() == 1
+            assert DeviceStatus.objects.count() == 1
+
+            with device_row_scope(device_b_id):
+                assert Device.objects.filter(pk=device_b_id).count() == 1
 
             platform_actor = User.objects.get(pk=platform_admin_id)
             entitlement = set_module_entitlement(
@@ -52,6 +94,83 @@ def check_orm_rls(*, tenant_a, tenant_b, user_id, platform_admin_id, module_key)
             )
             assert entitlement.status == "disabled"
             assert TenantModuleEntitlement.objects.count() == 1
+
+        tenant_a_record = Tenant.objects.get(pk=tenant_a)
+        tenant_b_record = Tenant.objects.get(pk=tenant_b)
+        tenant_admin = User.objects.get(pk=user_id)
+        with transaction.atomic(), tenant_database_scope(tenant_a):
+            scoped_device = register_device(
+                actor=tenant_admin,
+                tenant=tenant_a_record,
+                device_identifier=f"rls-service-{uuid.uuid4().hex}",
+                device_type="integration_test",
+            )
+            release_device_assignment(
+                actor=tenant_admin,
+                tenant=tenant_a_record,
+                device_id=scoped_device.id,
+            )
+        moved_assignment = reassign_device(
+            actor=platform_actor,
+            device_id=scoped_device.id,
+            previous_tenant_id=tenant_a,
+            new_tenant_id=tenant_b,
+        )
+        with transaction.atomic(), tenant_database_scope(tenant_b):
+            assert DeviceAssignment.objects.filter(
+                pk=moved_assignment.id,
+                device=scoped_device,
+                tenant=tenant_b_record,
+                status="active",
+            ).exists()
+
+        class AcceptCertificate:
+            def verify_device_certificate(self, *, certificate_metadata):
+                return bool(certificate_metadata["certificate_fingerprint"])
+
+        now = timezone.now()
+        credential = attach_device_credential(
+            actor=platform_actor,
+            tenant=tenant_b_record,
+            device_id=scoped_device.id,
+            certificate_serial_number=f"rls-resolver-{uuid.uuid4().hex}",
+            certificate_fingerprint="c" * 64,
+            issuer_reference="ca://supa/rls-integration",
+            valid_from=now - timedelta(minutes=1),
+            expires_at=now + timedelta(days=1),
+        )
+        activate_device_credential(
+            credential_id=credential.id,
+            tenant=tenant_b_record,
+            verifier=AcceptCertificate(),
+            actor=platform_actor,
+        )
+        transition_device_lifecycle(
+            actor=platform_actor,
+            tenant=tenant_b_record,
+            device_id=scoped_device.id,
+            target_status="active",
+        )
+
+        # No caller-owned transaction: the resolver itself must retain the RLS
+        # tenant setting through all scoped ORM reads.
+        assert connection.get_autocommit()
+        assert not connection.in_atomic_block
+        principal = resolve_mtls_device_principal(
+            certificate_fingerprint="c" * 64,
+            requested_tenant_id=tenant_b,
+        )
+        assert principal.device_id == str(scoped_device.id)
+        assert principal.tenant_id == str(tenant_b)
+        try:
+            resolve_mtls_device_principal(
+                certificate_fingerprint="c" * 64,
+                requested_tenant_id=tenant_a,
+            )
+        except PermissionDenied:
+            pass
+        else:
+            raise AssertionError("Cross-tenant mTLS principal resolution unexpectedly succeeded")
     finally:
         with connection.cursor() as cursor:
             cursor.execute("RESET ROLE")
@@ -119,7 +238,7 @@ def main():
         admin.execute(
             "INSERT INTO platform_core_membership "
             "(id, role, status, created_at, updated_at, tenant_id, user_id) "
-            "VALUES (%s, 'member', 'active', %s, %s, %s, %s), "
+            "VALUES (%s, 'tenant_admin', 'active', %s, %s, %s, %s), "
             "(%s, 'member', 'active', %s, %s, %s, %s), "
             "(%s, 'member', 'active', %s, %s, %s, %s)",
             (
@@ -173,6 +292,46 @@ def main():
             (uuid.uuid4(), now, tenant_a, uuid.uuid4(), now, tenant_b),
         )
 
+        device_a_id, device_b_id = uuid.uuid4(), uuid.uuid4()
+        admin.execute(
+            "INSERT INTO platform_core_device "
+            "(id, device_identifier, device_type, manufacturer, model, serial_number, firmware_version, metadata, lifecycle_status, created_at, updated_at) "
+            "VALUES (%s, 'rls-device-a', 'sensor', '', '', '', NULL, '{}'::jsonb, 'pending_registration', %s, %s), "
+            "(%s, 'rls-device-b', 'sensor', '', '', '', NULL, '{}'::jsonb, 'pending_registration', %s, %s)",
+            (device_a_id, now, now, device_b_id, now, now),
+        )
+        admin.execute(
+            "INSERT INTO platform_core_deviceassignment "
+            "(id, assigned_at, released_at, status, assigned_by_id, released_by_id, device_id, tenant_id) "
+            "VALUES (%s, %s, NULL, 'active', NULL, NULL, %s, %s), "
+            "(%s, %s, NULL, 'active', NULL, NULL, %s, %s)",
+            (uuid.uuid4(), now, device_a_id, tenant_a, uuid.uuid4(), now, device_b_id, tenant_b),
+        )
+        admin.execute(
+            "INSERT INTO platform_core_devicecredential "
+            "(id, credential_type, certificate_serial_number, certificate_fingerprint, issuer_reference, valid_from, expires_at, revoked_at, status, external_credential_reference, created_at, device_id) "
+            "VALUES (%s, 'mtls_certificate', 'rls-serial-a', %s, 'test-ca', %s, %s, NULL, 'pending', '', %s, %s), "
+            "(%s, 'mtls_certificate', 'rls-serial-b', %s, 'test-ca', %s, %s, NULL, 'pending', '', %s, %s)",
+            (
+                uuid.uuid4(), "a" * 64, now, now + timedelta(days=1), now, device_a_id,
+                uuid.uuid4(), "b" * 64, now, now + timedelta(days=1), now, device_b_id,
+            ),
+        )
+        admin.execute(
+            "INSERT INTO platform_core_devicecapability "
+            "(id, capability_code, capability_version, configuration, created_at, updated_at, device_id) "
+            "VALUES (%s, 'temperature.read', '1.0', '{}'::jsonb, %s, %s, %s), "
+            "(%s, 'temperature.read', '1.0', '{}'::jsonb, %s, %s, %s)",
+            (uuid.uuid4(), now, now, device_a_id, uuid.uuid4(), now, now, device_b_id),
+        )
+        admin.execute(
+            "INSERT INTO platform_core_devicestatus "
+            "(id, connection_state, last_seen_at, last_heartbeat_at, firmware_version, health_metadata, updated_at, device_id) "
+            "VALUES (%s, 'unknown', NULL, NULL, NULL, '{}'::jsonb, %s, %s), "
+            "(%s, 'unknown', NULL, NULL, NULL, '{}'::jsonb, %s, %s)",
+            (uuid.uuid4(), now, device_a_id, uuid.uuid4(), now, device_b_id),
+        )
+
         admin.execute("SET ROLE supa_runtime")
         role_flags = admin.execute(
             "SELECT rolsuper, rolbypassrls, rolcreatedb, rolcreaterole "
@@ -186,6 +345,11 @@ def main():
             "platform_core_idempotencyrecord",
             "platform_core_outboxevent",
             "platform_core_inboxmessage",
+            "platform_core_device",
+            "platform_core_deviceassignment",
+            "platform_core_devicecredential",
+            "platform_core_devicecapability",
+            "platform_core_devicestatus",
         ]
         owned_tables = admin.execute(
             "SELECT count(*) FROM pg_class c "
@@ -214,6 +378,11 @@ def main():
                 "idempotency": "SELECT count(*) FROM platform_core_idempotencyrecord",
                 "outbox": "SELECT count(*) FROM platform_core_outboxevent",
                 "inbox": "SELECT count(*) FROM platform_core_inboxmessage",
+                "device": "SELECT count(*) FROM platform_core_device",
+                "device_assignment": "SELECT count(*) FROM platform_core_deviceassignment",
+                "device_credential": "SELECT count(*) FROM platform_core_devicecredential",
+                "device_capability": "SELECT count(*) FROM platform_core_devicecapability",
+                "device_status": "SELECT count(*) FROM platform_core_devicestatus",
             }
             for name, query in checks.items():
                 actual = admin.execute(query).fetchone()[0]
@@ -226,6 +395,40 @@ def main():
             assert admin.execute(
                 "SELECT count(*) FROM platform_core_auditevent WHERE tenant_id = %s", (tenant_b,)
             ).fetchone()[0] == 0
+
+            try:
+                with admin.transaction():
+                    admin.execute(
+                        "INSERT INTO platform_core_deviceassignment "
+                        "(id, assigned_at, released_at, status, assigned_by_id, released_by_id, device_id, tenant_id) "
+                        "VALUES (%s, %s, NULL, 'active', NULL, NULL, %s, %s)",
+                        (uuid.uuid4(), now, device_b_id, tenant_a),
+                    )
+            except errors.InsufficientPrivilege:
+                pass
+            else:
+                raise AssertionError("Cross-tenant device assignment INSERT unexpectedly succeeded")
+
+            deleted_assignments = admin.execute(
+                "DELETE FROM platform_core_deviceassignment WHERE device_id = %s",
+                (device_a_id,),
+            ).rowcount
+            assert deleted_assignments == 0, "Assignment history DELETE unexpectedly succeeded"
+            assert admin.execute(
+                "SELECT count(*) FROM platform_core_deviceassignment WHERE device_id = %s",
+                (device_a_id,),
+            ).fetchone()[0] == 1
+
+            try:
+                with admin.transaction():
+                    admin.execute(
+                        "UPDATE platform_core_device SET device_identifier = 'tampered' WHERE id = %s",
+                        (device_a_id,),
+                    )
+            except errors.RaiseException:
+                pass
+            else:
+                raise AssertionError("Device identifier UPDATE unexpectedly succeeded")
 
             try:
                 with admin.transaction():
@@ -267,10 +470,19 @@ def main():
             admin.execute("SELECT set_config('app.user_id', '', true)")
             assert admin.execute("SELECT count(*) FROM platform_core_membership").fetchone()[0] == 0
             assert admin.execute("SELECT count(*) FROM platform_core_auditevent").fetchone()[0] == 0
+            for table in (
+                "platform_core_device",
+                "platform_core_deviceassignment",
+                "platform_core_devicecredential",
+                "platform_core_devicecapability",
+                "platform_core_devicestatus",
+            ):
+                assert admin.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
 
     check_orm_rls(
         tenant_a=tenant_a, tenant_b=tenant_b, user_id=user_id,
         platform_admin_id=platform_admin_id, module_key=module_key,
+        device_a_id=device_a_id, device_b_id=device_b_id,
     )
     print("PostgreSQL RLS integration checks passed.")
 

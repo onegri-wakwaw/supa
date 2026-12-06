@@ -13,7 +13,7 @@ All asynchronous contracts should define, where applicable:
 - idempotency/deduplication key;
 - freshness/expiry semantics.
 
-Never trust tenant IDs or device IDs in a payload without checking them against authenticated principal and registry state.
+Never trust tenant IDs or device IDs in a payload without checking them against authenticated principal and registry state. The M5.1 registry resolves the authenticated device certificate to its current tenant assignment; see [Device Registry](device-registry.md).
 
 ## M2 persistence primitives
 

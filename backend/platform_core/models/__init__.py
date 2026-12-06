@@ -22,6 +22,17 @@ from .modules import (
 from .audit import AuditEvent
 from .events import IdempotencyRecord, IdempotencyState, InboxMessage, OutboxEvent
 from .integrations import PushDevice, PushPlatform
+from ..devices.models import (
+    Device,
+    DeviceAssignment,
+    DeviceAssignmentStatus,
+    DeviceCapability,
+    DeviceConnectionState,
+    DeviceCredential,
+    DeviceCredentialStatus,
+    DeviceLifecycleStatus,
+    DeviceStatus,
+)
 
 # Preserve the import path serialized by the original initial migration.
 UserManager.__module__ = __name__
@@ -49,4 +60,13 @@ __all__ = [
     "InboxMessage",
     "PushPlatform",
     "PushDevice",
+    "DeviceLifecycleStatus",
+    "DeviceAssignmentStatus",
+    "DeviceCredentialStatus",
+    "DeviceConnectionState",
+    "Device",
+    "DeviceAssignment",
+    "DeviceCredential",
+    "DeviceCapability",
+    "DeviceStatus",
 ]

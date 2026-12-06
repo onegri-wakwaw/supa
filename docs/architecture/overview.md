@@ -52,7 +52,7 @@ The Android app registers FCM tokens against the authenticated global user. Toke
 Harvest availability notifications target only buyers with an active relationship and the explicit availability-notification permission. The notification service does not broadcast stock levels to all users.
 
 ## IoT and device integration
-Use an MQTT broker such as EMQX or Mosquitto with TLS and per-device credentials/ACLs. Device identities are separate from human accounts and bound to a tenant and device registry record.
+Use an MQTT broker such as EMQX or Mosquitto with TLS and per-device credentials/ACLs. Device identities are separate from human accounts and bound to a tenant and device registry record. The M5.1 platform-owned registry, lifecycle, credential boundary, and RLS strategy are documented in [Device Registry](device-registry.md).
 
 Suggested topics: platform/{tenant_id}/devices/{device_id}/telemetry, heartbeat, status, command, command_ack, and configuration.
 
