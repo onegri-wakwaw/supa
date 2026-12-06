@@ -1,4 +1,4 @@
-package com.supa.mobile.scanner
+package com.supa.mobile.feature.scanner
 
 import android.Manifest
 import android.content.pm.PackageManager
