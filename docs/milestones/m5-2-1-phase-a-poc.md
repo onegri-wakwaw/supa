@@ -125,12 +125,12 @@ The one-time token is consumed by a signing attempt. If an issuance attempt has 
 
 ## Validation status
 
-- Firmware compile: ESP-IDF 5.5.2, target `esp32`; compile result is software evidence only. Latest updated build output: app `0x102a70` bytes, factory partition `0x200000` bytes; bootloader `0x6ef0` bytes and only `0x110` bytes free.
+- Firmware compile: ESP-IDF 5.5.2, target `esp32`; compile result is software evidence only. Latest updated build output: app `0x103210` bytes, factory partition `0x200000` bytes; bootloader `0x6ef0` bytes and only `0x110` bytes free.
 - Security 2 helper: generated a random per-run PoP, 16-byte salt, and Espressif SRP6a verifier (384 bytes); output permissions and UART input serialization were checked locally. This does not prove UART/NVS runtime or BLE interoperability.
 - CSR code now persists the public request, validates it against its private key and the expected SAN URI, and prints it on UART; this source/build path has **not** run on hardware and no firmware-produced CSR has been issued. The earlier CA software test used a synthetic host CSR only; its chain and key match do not demonstrate firmware enrollment.
 - M5.2.0 broker harness: separate proof and separate CA; run independently using `bash infrastructure/mqtt/poc/run.sh` where Docker, OpenSSL, `mosquitto_pub`, and `mosquitto_sub` are installed.
 - Android, backend enrollment/Registry integration, live MQTT device interoperability, Ruff/Django, and physical hardware acceptance are not demonstrated by these two software POCs.
-- The latest firmware image is `0x102a70` bytes, fitting the `0x200000`-byte factory partition with `0xfd590` bytes (about 49%) free. The `0x6ef0`-byte bootloader leaves only `0x110` bytes (1%) margin; the checked-in build guard enforces a `0x100`-byte minimum. Any build that drops below that margin fails and must be reduced/reworked before acceptance.
+- The latest firmware image is `0x102a70` bytes, fitting the `0x200000`-byte factory partition with `0xfcdf0` bytes (about 49%) free. The `0x6ef0`-byte bootloader leaves only `0x110` bytes (1%) margin; the checked-in build guard enforces a `0x100`-byte minimum. Any build that drops below that margin fails and must be reduced/reworked before acceptance.
 
 ## Next acceptance work
 
@@ -152,7 +152,7 @@ python validate_csr_profile.py --csr captured-device.csr --device-id <synthetic-
 
 The validator may optionally compare against a separately exported PEM **public key** using `--public-key`; never export or provide the device private key.
 
-GitHub Actions builds with the pinned `espressif/idf:v5.5.2` image, checks the bootloader headroom, and runs host-side CSR profile tests. CI does not flash a board or change eFuses. These host-generated CSR tests do not replace testing a CSR captured from the actual ESP32.
+GitHub Actions builds with the pinned `espressif/idf:v5.5.2` image, derives and checks bootloader/application limits from project configuration, and runs host-side CSR, Security 2 helper, generator integration, and size-guard tests. On run #411 (`b7a5d26`), the ESP-IDF job passed: app `0x103210` bytes, factory partition `0x200000` bytes (`0xfcdf0` free); bootloader `0x6ef0` bytes, derived limit `0x7000` (`0x110` free). CI does not flash a board or change eFuses. These host-generated CSR tests do not replace testing a CSR captured from the actual ESP32.
 
 Security 2 BLE wrong-PoP rejection, BLE interoperability, and encrypted-NVS runtime persistence remain untested hardware acceptance gates.
 
@@ -163,3 +163,9 @@ The Security 2 helper and firmware both validate the expected 16-byte salt and e
 These helper tests are not an SRP6a protocol conformance test and do not demonstrate wrong-PoP rejection. Wrong-PoP rejection, BLE Security 2 interoperability, and encrypted-NVS persistence still require physical-device testing.
 
 The size guard now reports both the bootloader and application image, enforces at least `0x100` bytes of bootloader headroom, and verifies the application fits the `0x200000`-byte factory partition. GitHub Actions publishes the measurements in its job summary. The currently reported `0x110` bootloader margin remains effectively at the guard floor.
+
+## Follow-up validation hardening
+
+The bootloader maximum is derived from generated ESP-IDF sdkconfig (CONFIG_PARTITION_TABLE_OFFSET minus CONFIG_BOOTLOADER_OFFSET_IN_FLASH), rather than duplicated as a fixed size constant. The factory application limit is parsed from the configured partitions.csv. Host tests cover size suffix parsing, derived classic-ESP32 limits, and rejection of a different target.
+
+The CI integration test invokes the real pinned Espressif SRP6a generator twice with isolated temporary output paths. It checks unique PoP/salt/verifier values, exact salt/verifier lengths, UART payload serialization, and mode 0600; it captures subprocess output so PoP values are not written to CI logs. This remains a software generator test, not BLE Security 2 interoperability or wrong-PoP rejection.

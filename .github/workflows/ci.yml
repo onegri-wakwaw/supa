@@ -119,7 +119,7 @@ jobs:
         run: |
           . "$IDF_PATH/export.sh"
           python -m pip install "cryptography==44.0.2"
-          python -m unittest -v test_csr_profile.py test_sec2_lab.py
+          python -m unittest -v test_csr_profile.py test_sec2_lab.py test_size_guard.py test_sec2_lab_integration.py
 
   android:
     name: Android native build and unit tests
