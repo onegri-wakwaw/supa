@@ -9,13 +9,14 @@
 ## Boundaries and findings
 
 - Firmware build target is the classic ESP32, compiled with **ESP-IDF 5.5.2** and `espressif/network_provisioning` 1.4.0. ESP-IDF 6.1.1 was not a successful build target for this implementation: the provisioning API/event symbols used here did not match. Do not report it as validated.
-- The firmware fails closed when per-device Security 2 salt/verifier are absent from the `bootstrap` NVS namespace. No QR-label/PoP manufacturing or secure injection workflow is implemented.
-- The Security 2 password is represented by the per-device SRP verifier and is not a native Security 1 PoP field. Any PoP shown to an operator must be unique and supplied through a controlled enrollment workflow; that workflow is not implemented here.
-- After Wi-Fi provisioning, the firmware generates/reloads a P-256 private key and makes a CSR with a synthetic UUID subject. The key is stored as PEM in encrypted NVS; the CSR is only held in RAM, and only its SHA-256 digest is logged. No CSR retrieval endpoint, network submission, CA client, certificate installation, registry attachment, or MQTT client is implemented.
+- For a new, blank lab NVS, firmware asks for a Security 2 salt/verifier line on local UART and stores it in encrypted NVS. Generate a unique pair and random per-device PoP with `tools/generate_sec2_lab.py`; never reuse either output across boards. The UART provisioning path, local files, printed PoP, and generated identity are lab-only—not a production bootstrap, label, or manufacturing process.
+- The Security 2 password is represented by the per-device SRP verifier and is not a native Security 1 PoP field. The PoP is stored in the generator's mode-0600 local JSON file for the operator to enter in a trusted provisioning client; it is not written to the firmware or sent over UART.
+- On first network-connected start, firmware generates a random UUID v4, persists it in encrypted NVS, and uses it as a **synthetic lab identity**. This prevents a shared build-time UUID, but it is not a SUPA Registry assignment. Erasing NVS can create a different identity and does not constitute a production re-enrollment policy.
+- After Wi-Fi provisioning, firmware generates/reloads a P-256 private key and a CSR with CN and SAN URI `urn:supa:device:{synthetic_lab_uuid}`. The CSR is persisted in encrypted NVS, parsed again on every boot, checked against the private key, and its SAN URI is checked against the persisted identity. Its SHA-256 digest is logged; a public PEM block is printed between `SUPA_CSR_BEGIN` and `SUPA_CSR_END` on UART so a lab operator can save it locally. This transfers public CSR data only, never the private key. No CSR retrieval endpoint, network submission, CA client, certificate installation, registry attachment, or MQTT client is implemented.
 - Separately, a disposable step-ca 0.28.4 lab successfully issued a certificate for a host-generated synthetic P-256 CSR. The chain validated against the generated root and the certificate public-key digest matched the locally generated key. This was **not** an issuance from the ESP32 firmware CSR and does not demonstrate end-to-end enrollment.
 - Android provisioning is not integrated. The reviewed Espressif Android `lib-2.4.4` source can log PoP values; do not integrate it until logging is safely disabled or fixed and reviewed.
 - The M5.2.0 Mosquitto harness is independent and uses its own temporary OpenSSL CA. It does not consume this step-ca certificate or validate ESP32 TLS interoperability.
-- No physical board, chip revision, BLE session, eFuse state, secure-boot behavior, encrypted-NVS runtime behavior, or flash-protection claim has been tested.
+- A physical ESP32-D0WD-V3 rev 3.1 board is available, but non-destructive inspection found flash encryption disabled and Secure Boot disabled. It was not flashed and its eFuses were not changed. No BLE session, encrypted-NVS runtime, firmware CSR issuance, secure-boot behavior, or flash-protection acceptance has been tested. Treat the `0x110`-byte bootloader headroom as a release blocker for further firmware growth; rework/trim the bootloader before adding features or claiming a flashable field test.
 
 ## Firmware build
 
@@ -26,9 +27,28 @@ cd firmware/m5_2_1_phase_a
 docker run --rm -u "$(id -u):$(id -g)" \
   -v "$PWD:/project" -w /project \
   espressif/idf:v5.5.2 idf.py build
+python3 tools/check_bootloader_margin.py
 ```
 
-The manifest pins the ESP-IDF and Network Provisioning component; `dependencies.lock` pins the resolved component graph. The build creates ignored local `build/`, `sdkconfig`, and `managed_components/` files. The build does not flash hardware or enroll a device.
+The manifest pins the ESP-IDF and Network Provisioning component; `dependencies.lock` pins the resolved component graph. The build creates ignored local `build/`, `sdkconfig`, and `managed_components/` files. The build does not flash hardware or enroll a device. The explicit guard requires at least `0x100` bytes of remaining ESP32 bootloader space; the current measured margin is only `0x110`, so this build is accepted narrowly and any bootloader growth fails the guard.
+
+### Lab-only bootstrap, CSR retrieval, and issuance
+
+Build dependencies first, then create two new, private local output files (do not check them in):
+
+```bash
+cd firmware/m5_2_1_phase_a
+# Run inside/after ESP-IDF 5.5.2 is activated; both paths must not already exist.
+python3 tools/generate_sec2_lab.py \
+  --output "$(pwd)/one-device.lab.json" \
+  --bootstrap-output "$(pwd)/one-device.lab.txt"
+```
+
+The JSON contains the unique Security 2 PoP plus salt/verifier metadata; the text file contains the UART salt/verifier input. Both are created with mode `0600` and are ignored by Git. The helper uses Espressif's pinned SRP6a implementation and requires ESP-IDF Python dependencies to be active. It intentionally requires fresh output paths. Use one credential set with one device only; protect, then securely dispose of the files after the lab test.
+
+**Do not flash the current firmware on the available board.** The detected ESP32-D0WD-V3 has flash encryption disabled; `sdkconfig.defaults` requires already-enabled flash encryption and encrypted NVS keys depend on it. Flashing this image requires a separately reviewed, authorized procedure that covers irreversible eFuse state, backup/recovery and chip-specific implications. No flash/eFuse operation is part of this change. Consequently the UART bootstrap, BLE Security 2 handshake, runtime UUID, CSR persistence and CSR retrieval still require a properly prepared test device.
+
+For a future approved lab run only: capture UART output with a local serial tool into a private file; answer the one-time UART prompt by pasting the contents of the `*.lab.txt` file, then provision Wi-Fi using a trusted compatible client with username `supa-m521` and the `pop` in the JSON. CSR output is public but identifies the lab device: extract only the lines between `SUPA_CSR_BEGIN` and `SUPA_CSR_END` into a new private `.csr` file. Use a **disposable loopback-only CA** and the CSR itself for the signing test; check CSR signature, SAN URI and issued-certificate public-key match before considering the issuance demonstrated. Do not copy an issuer token, CA key, PoP, private key, or certificate into this repository. Destroy the CA, temporary artifacts, and local credential files afterward. This issuer flow is not implemented by the firmware and is not authorization for production enrollment.
 
 ### Security configuration warning
 
@@ -105,11 +125,12 @@ The one-time token is consumed by a signing attempt. If an issuance attempt has 
 
 ## Validation status
 
-- Firmware compile: ESP-IDF 5.5.2, target `esp32`; compile result is software evidence only.
-- CA software path: synthetic host CSR issued; root/intermediate chain and key match verified with OpenSSL.
+- Firmware compile: ESP-IDF 5.5.2, target `esp32`; compile result is software evidence only. Latest updated build output: app `0x102a70` bytes, factory partition `0x200000` bytes; bootloader `0x6ef0` bytes and only `0x110` bytes free.
+- Security 2 helper: generated a random per-run PoP, 16-byte salt, and Espressif SRP6a verifier (384 bytes); output permissions and UART input serialization were checked locally. This does not prove UART/NVS runtime or BLE interoperability.
+- CSR code now persists the public request, validates it against its private key and the expected SAN URI, and prints it on UART; this source/build path has **not** run on hardware and no firmware-produced CSR has been issued. The earlier CA software test used a synthetic host CSR only; its chain and key match do not demonstrate firmware enrollment.
 - M5.2.0 broker harness: separate proof and separate CA; run independently using `bash infrastructure/mqtt/poc/run.sh` where Docker, OpenSSL, `mosquitto_pub`, and `mosquitto_sub` are installed.
 - Android, backend enrollment/Registry integration, live MQTT device interoperability, Ruff/Django, and physical hardware acceptance are not demonstrated by these two software POCs.
-- The firmware image is 0x100910 bytes, fitting the 0x200000-byte factory partition with 0xff6f0 bytes (50%) free. The 0x6ef0-byte bootloader leaves only 0x110 bytes (1%) margin to the ESP32 bootloader limit; treat this as a POC build warning and review before adding features.
+- The latest firmware image is `0x102a70` bytes, fitting the `0x200000`-byte factory partition with `0xfd590` bytes (about 49%) free. The `0x6ef0`-byte bootloader leaves only `0x110` bytes (1%) margin; the checked-in build guard enforces a `0x100`-byte minimum. Any build that drops below that margin fails and must be reduced/reworked before acceptance.
 
 ## Next acceptance work
 

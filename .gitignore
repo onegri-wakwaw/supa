@@ -38,3 +38,5 @@ Thumbs.db
 firmware/m5_2_1_phase_a/sdkconfig
 firmware/m5_2_1_phase_a/sdkconfig.old
 firmware/m5_2_1_phase_a/managed_components/
+firmware/m5_2_1_phase_a/*.lab.json
+firmware/m5_2_1_phase_a/*.lab.txt
