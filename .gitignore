@@ -33,3 +33,10 @@ Thumbs.db
 .pgdata/
 .redis/
 .mqtt-data/
+
+# ESP-IDF generated configuration and downloaded components for the isolated M5.2.1 POC
+firmware/m5_2_1_phase_a/sdkconfig
+firmware/m5_2_1_phase_a/sdkconfig.old
+firmware/m5_2_1_phase_a/managed_components/
+firmware/m5_2_1_phase_a/*.lab.json
+firmware/m5_2_1_phase_a/*.lab.txt

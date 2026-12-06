@@ -1,0 +1,13 @@
+menu "SUPA M5.2.1 Phase A POC"
+
+config SUPA_PROFILE_LAB_SAFE
+    bool "Build isolated lab-safe profile"
+    default n
+    help
+        Select only for isolated physical lab experiments. This profile does
+        not provide flash encryption, secure boot, or production security.
+
+comment "The production-security profile remains the existing default."
+comment "The lab-safe profile must never be used with production credentials."
+
+endmenu

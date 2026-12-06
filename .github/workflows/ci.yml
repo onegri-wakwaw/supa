@@ -96,6 +96,42 @@ jobs:
       - name: Run isolated mTLS, topic ACL, CRL, and live-reload tests
         run: bash infrastructure/mqtt/poc/run.sh
 
+  esp32-firmware-poc:
+    name: ESP-IDF 5.5.2 ${{ matrix.profile }} firmware profile
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [production-security, lab-safe]
+    container:
+      image: espressif/idf:v5.5.2
+    env:
+      IDF_PATH: /opt/esp/idf
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and validate explicit firmware profile
+        working-directory: firmware/m5_2_1_phase_a
+        run: |
+          . "$IDF_PATH/export.sh"
+          python tools/build_profile.py --profile "${{ matrix.profile }}" build
+          if [ "${{ matrix.profile }}" = "lab-safe" ]; then
+            PARTITIONS="profiles/lab-safe/partitions.csv"
+          else
+            PARTITIONS="partitions.csv"
+          fi
+          python tools/check_bootloader_margin.py \
+            --build-dir "build/${{ matrix.profile }}" \
+            --sdkconfig "build/${{ matrix.profile }}/sdkconfig" \
+            --partition-csv "$PARTITIONS"
+      - name: Run profile and host-side security tests
+        working-directory: firmware/m5_2_1_phase_a/tools
+        run: |
+          . "$IDF_PATH/export.sh"
+          python -m pip install "cryptography==44.0.2"
+          python -m py_compile send_lab_wifi.py validate_lab_certificate.py
+          python -m unittest -v test_csr_profile.py test_sec2_lab.py test_size_guard.py test_sec2_lab_integration.py test_validate_profile.py test_lab_safe_source.py test_send_lab_wifi.py test_validate_lab_certificate.py
+
   android:
     name: Android native build and unit tests
     runs-on: ubuntu-latest
