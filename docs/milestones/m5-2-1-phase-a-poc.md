@@ -241,15 +241,16 @@ docker exec supa-step-ca-lab step ca provisioner update supa-poc \
 # Reload the disposable CA configuration after changing its provisioner template.
 docker kill --signal=SIGHUP supa-step-ca-lab
 
-docker exec supa-step-ca-lab step ca token "$DEVICE_ID" \
-  --ca-url=https://localhost:9000 \
-  --root=/home/step/certs/root_ca.crt \
-  --provisioner=supa-poc \
-  --san="urn:supa:device:$DEVICE_ID" \
-  --cnf-file=/home/step/device.csr \
-  --provisioner-password-file=/home/step/secrets/password \
-  --not-after=15m \
-  --output-file=/home/step/one-time.jwt
+docker exec supa-step-ca-lab sh -c \
+  "umask 077; step ca token '$DEVICE_ID' \
+    --ca-url=https://localhost:9000 \
+    --root=/home/step/certs/root_ca.crt \
+    --provisioner=supa-poc \
+    --san='urn:supa:device:$DEVICE_ID' \
+    --cnf-file=/home/step/device.csr \
+    --provisioner-password-file=/home/step/secrets/password \
+    --not-after=15m \
+    --output-file=/home/step/one-time.jwt"
 
 docker exec supa-step-ca-lab sh -c \
   'TOKEN=$(cat /home/step/one-time.jwt); step ca sign \
@@ -262,6 +263,7 @@ docker exec supa-step-ca-lab sh -c \
 docker cp supa-step-ca-lab:/home/step/device.crt /secure-lab-path/device.crt
 docker cp supa-step-ca-lab:/home/step/certs/intermediate_ca.crt /secure-lab-path/intermediate_ca.crt
 docker cp supa-step-ca-lab:/home/step/certs/root_ca.crt /secure-lab-path/root_ca.crt
+docker exec supa-step-ca-lab rm -f /home/step/one-time.jwt /home/step/device.csr /home/step/device.crt
 
 python3 firmware/m5_2_1_phase_a/tools/validate_lab_certificate.py \
   --csr "$CSR" \
