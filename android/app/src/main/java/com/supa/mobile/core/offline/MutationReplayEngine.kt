@@ -1,4 +1,4 @@
-package com.supa.mobile.offline
+package com.supa.mobile.core.offline
 
 interface MutationStore {
     suspend fun pending(tenantSlug: String): List<PendingMutation>
