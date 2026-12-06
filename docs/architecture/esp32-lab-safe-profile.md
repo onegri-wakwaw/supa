@@ -279,12 +279,12 @@ This document was prepared on branch `feat/m5.2.1-phase-a-esp32-poc` after synci
 
 **Software CI:** passed
 
-The Lab-safe software slice is implemented on the isolated POC branch. CI run #509 passed all seven jobs, including both ESP-IDF 5.5.2 profile builds and 32 host tests per profile: [GitHub Actions run #509](https://github.com/onegri-wakwaw/supa/actions/runs/47677446038).
+The Lab-safe software slice is implemented on the isolated POC branch. CI run #528 passed all seven jobs, including both ESP-IDF 5.5.2 profile builds and 42 host tests per profile: [GitHub Actions run #528](https://github.com/onegri-wakwaw/supa/actions/runs/47678606575).
 
 - The `production-security` profile retains the original encrypted-NVS firmware entry point and existing production-security defaults.
 - The `lab-safe` profile has separate sdkconfig, partition table, build directory, and firmware entry point. It does not initialize NVS or persist application credentials.
 - Lab-safe uses `NETWORK_PROV_MODE_SESSION_ONLY`, Security 2 over BLE, a SUPA `custom-data` endpoint, Wi-Fi storage `WIFI_STORAGE_RAM`, `wifi_init.nvs_enable = 0`, and disabled Wi-Fi/NimBLE NVS persistence.
-- The host client `tools/send_lab_wifi.py` prompts for the PoP and Wi-Fi password without putting them in process arguments; it checks the device's explicit `CONFIG_ACCEPTED` response.
+- The host client `tools/send_lab_wifi.py` prompts for the PoP and Wi-Fi password without putting them in process arguments; it checks the device's explicit `CONFIG_ACCEPTED` response. The firmware then generates and verifies an ephemeral UUIDv4 / P-256 key / CSR in RAM and prints only the public CSR to UART. A disposable step-ca template and host-side certificate validator are also prepared; they have not yet been used with a CSR captured from hardware.
 - Lab-safe build measurement: bootloader `0x66c0`, limit `0x7000`, headroom `0x940`; app `0xfd690`, factory partition `0x200000`, headroom `0x102970`.
 - Production-security build measurement remains: bootloader `0x6ef0`, headroom `0x110`; app `0x103600`, factory partition `0x200000`.
 
