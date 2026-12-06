@@ -27,7 +27,7 @@
 - [Platform core and cultivation domain boundaries](architecture/domain-boundaries.md)
 - [API and native Android architecture](architecture/api-and-mobile.md)
 - [Architecture decisions](architecture/decisions.md)
-- [ADR-018: Self-hosted Mosquitto](architecture/ADR-018-self-hosted-mosquitto.md)
+- [ADR-018: Self-hosted Mosquitto](architecture/adr-018-self-hosted-mosquitto.md)
 - [Device Registry](architecture/device-registry.md)
 - [MQTT broker architecture](architecture/mqtt-broker.md)
 - [Device certificate provisioning](architecture/device-provisioning.md)
