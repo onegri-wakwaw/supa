@@ -4,23 +4,49 @@ All models intentionally retain the existing app label (platform_core).
 The package exports the legacy public model names for backwards compatibility.
 """
 from .identity import ExternalIdentity, User, UserManager
-\nfrom .tenants import Tenant, TenantStatus
+from .tenants import Tenant, TenantStatus
 from .iam import (
-    Membership, MembershipStatus, PlatformRole, TenantRole, UserPlatformRole,
+    Membership,
+    MembershipStatus,
+    PlatformRole,
+    TenantRole,
+    UserPlatformRole,
 )
 from .modules import (
-    EntitlementStatus, ModuleManifest, ModuleStatus, TenantModuleEntitlement,
+    EntitlementStatus,
+    ModuleManifest,
+    ModuleStatus,
+    TenantModuleEntitlement,
     TenantOwnedModel,
 )
 from .audit import AuditEvent
 from .events import IdempotencyRecord, IdempotencyState, InboxMessage, OutboxEvent
 from .integrations import PushDevice, PushPlatform
 
-# Preserve the import path serialized by the original initial migration.\nUserManager.__module__ = __name__\n\n__all__ = [
-    "UserManager", "User", "ExternalIdentity", "Tenant", "TenantStatus",
-    "PlatformRole", "UserPlatformRole", "MembershipStatus", "TenantRole",
-    "Membership", "ModuleStatus", "ModuleManifest", "EntitlementStatus",
-    "TenantModuleEntitlement", "TenantOwnedModel", "AuditEvent",
-    "IdempotencyState", "IdempotencyRecord", "OutboxEvent", "InboxMessage",
-    "PushPlatform", "PushDevice",
+# Preserve the import path serialized by the original initial migration.
+UserManager.__module__ = __name__
+
+__all__ = [
+    "UserManager",
+    "User",
+    "ExternalIdentity",
+    "Tenant",
+    "TenantStatus",
+    "PlatformRole",
+    "UserPlatformRole",
+    "MembershipStatus",
+    "TenantRole",
+    "Membership",
+    "ModuleStatus",
+    "ModuleManifest",
+    "EntitlementStatus",
+    "TenantModuleEntitlement",
+    "TenantOwnedModel",
+    "AuditEvent",
+    "IdempotencyState",
+    "IdempotencyRecord",
+    "OutboxEvent",
+    "InboxMessage",
+    "PushPlatform",
+    "PushDevice",
 ]
