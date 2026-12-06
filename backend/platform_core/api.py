@@ -1,6 +1,7 @@
 import hashlib
 
 from rest_framework import serializers, status
+from rest_framework.generics import ListAPIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -21,7 +22,7 @@ class MeView(APIView):
         return Response(UserSerializer(request.user).data)
 
 
-from rest_framework.generics import ListAPIView\n\n\nclass MyTenantsView(ListAPIView):
+class MyTenantsView(ListAPIView):
     serializer_class = MembershipSerializer
 
     def get_queryset(self):
@@ -58,6 +59,10 @@ class PushDeviceRegistrationSerializer(serializers.Serializer):
     device_id = serializers.CharField(max_length=160, required=False, allow_blank=True, default="")
 
 
+class PushDeviceRevocationSerializer(serializers.Serializer):
+    token = serializers.CharField(max_length=4096, trim_whitespace=True)
+
+
 class PushDeviceRegistrationView(APIView):
     """Register or revoke the current user's push endpoint; tokens are never tenant-owned."""
 
@@ -79,14 +84,10 @@ class PushDeviceRegistrationView(APIView):
                 "is_active": True,
             },
         )
-        return Response(
-            {"id": str(device.id), "active": device.is_active},
-            status=status.HTTP_200_OK,
-        )
+        return Response({"id": str(device.id), "active": device.is_active})
 
     def delete(self, request):
-        serializer = serializers.Serializer(data=request.data)
-        serializer.fields["token"] = serializers.CharField(max_length=4096)
+        serializer = PushDeviceRevocationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         token_hash = hashlib.sha256(serializer.validated_data["token"].encode("utf-8")).hexdigest()
         deleted, _ = PushDevice.objects.filter(
