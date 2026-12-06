@@ -215,6 +215,13 @@ mqtt_sub() {
     --key "$WORKDIR/$cert.key" "$@" -t "$topic"
 }
 
+prepare_acl_permissions() {
+  docker run --rm --user 0:0 \
+    -v "$BROKER_DIR:/mosquitto/poc" \
+    --entrypoint /bin/sh "$IMAGE" \
+    -c 'chown 1883:1883 /mosquitto/poc/aclfile && chmod 0600 /mosquitto/poc/aclfile'
+}
+
 expect_rejected() {
   local label="$1"
   shift
@@ -224,6 +231,7 @@ expect_rejected() {
   pass "$label"
 }
 
+prepare_acl_permissions
 start_broker
 
 # A valid certificate and its CA chain are required.
@@ -241,20 +249,38 @@ expect_rejected "expired client certificate is rejected" \
   --cert "$WORKDIR/expired-device.crt" --key "$WORKDIR/expired-device.key" \
   -t "poc/expired" -m "must-not-connect"
 
-# CN from the certificate is the broker username. MQTT username spoofing is ignored.
+# Verify successful delivery, not just the publisher exit code. The CONNECT
+# username is deliberately forged; the certificate CN must remain authoritative.
+OUT="$WORKDIR/sub-a-own.out"
+mqtt_sub platform-publisher "platform/$TENANT_A/devices/$DEVICE_A/telemetry" -C 1 -W 5 >"$OUT" 2>&1 &
+SUB_PID=$!
+sleep 1
 mqtt_pub device-a "platform/$TENANT_A/devices/$DEVICE_A/telemetry" "device-a-own" \
   -u "$DEVICE_B" -P "ignored-by-mtls"
-pass "mTLS certificate CN maps to device principal and overrides CONNECT username"
+wait "$SUB_PID" || fail "platform subscriber did not receive device A's own telemetry"
+grep -q "device-a-own" "$OUT" || fail "device A's own telemetry was not delivered"
+pass "certificate CN maps to device principal, overrides CONNECT username, and own-topic publish is delivered"
 
-# Device B's own topic is valid, but device A cannot write or subscribe to it.
+OUT="$WORKDIR/sub-b-own.out"
+mqtt_sub platform-publisher "platform/$TENANT_B/devices/$DEVICE_B/telemetry" -C 1 -W 5 >"$OUT" 2>&1 &
+SUB_PID=$!
+sleep 1
 mqtt_pub device-b "platform/$TENANT_B/devices/$DEVICE_B/telemetry" "device-b-own"
+wait "$SUB_PID" || fail "platform subscriber did not receive device B's own telemetry"
+grep -q "device-b-own" "$OUT" || fail "device B's own telemetry was not delivered"
 pass "device B can publish to its own tenant/device topic"
 
-expect_rejected "cross-device/cross-tenant publish is denied" \
-  mosquitto_pub -h 127.0.0.1 -p "$PORT" -V 5 -q 1 \
-  --cafile "$CA_DIR/ca.crt" --cert "$WORKDIR/device-a.crt" \
-  --key "$WORKDIR/device-a.key" -t "platform/$TENANT_B/devices/$DEVICE_B/telemetry" \
-  -m "must-not-publish"
+# QoS 1 PUBACK success alone is not proof of authorization. Assert that a
+# platform subscriber never receives a cross-tenant publish from device A.
+OUT="$WORKDIR/sub-cross-publish.out"
+mqtt_sub platform-publisher "platform/$TENANT_B/devices/$DEVICE_B/telemetry" -C 1 -W 3 >"$OUT" 2>&1 &
+SUB_PID=$!
+sleep 1
+mqtt_pub device-a "platform/$TENANT_B/devices/$DEVICE_B/telemetry" "must-not-publish" || true
+if wait "$SUB_PID"; then
+  fail "cross-device/cross-tenant publish reached the subscriber"
+fi
+pass "cross-device/cross-tenant publish is not delivered"
 
 # A platform service principal may publish a command; only the addressed device may subscribe.
 OUT="$WORKDIR/sub-own.out"
@@ -305,6 +331,7 @@ topic read platform/+/devices/+/heartbeat
 topic read platform/+/devices/+/status
 topic read platform/+/devices/+/command_ack
 EOF
+prepare_acl_permissions
 docker kill --signal HUP "$CONTAINER" >/dev/null
 sleep 1
 mqtt_pub platform-publisher "platform/$TENANT_A/devices/$DEVICE_A/command" "must-not-reach-revoked-device"
