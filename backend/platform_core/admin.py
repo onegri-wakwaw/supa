@@ -1,15 +1,18 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
+
 from .forms import SUPAUserChangeForm, SUPAUserCreationForm
 from .models import (
     ExternalIdentity,
     Membership,
     ModuleManifest,
+    PushDevice,
     Tenant,
     TenantModuleEntitlement,
     User,
     UserPlatformRole,
 )
+
 
 @admin.register(User)
 class SUPAUserAdmin(UserAdmin):
@@ -26,4 +29,13 @@ class SUPAUserAdmin(UserAdmin):
     add_fieldsets = ((None, {"classes": ("wide",), "fields": ("email", "password1", "password2")}),)
     search_fields = ("email",)
 
-admin.site.register((Tenant, Membership, UserPlatformRole, ModuleManifest, TenantModuleEntitlement, ExternalIdentity))
+
+admin.site.register((
+    Tenant,
+    Membership,
+    UserPlatformRole,
+    ModuleManifest,
+    TenantModuleEntitlement,
+    ExternalIdentity,
+    PushDevice,
+))
