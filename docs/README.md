@@ -26,6 +26,11 @@
 - [Independent module system and lifecycle](architecture/module-system.md)
 - [Platform core and cultivation domain boundaries](architecture/domain-boundaries.md)
 - [API and native Android architecture](architecture/api-and-mobile.md)
+- [Architecture decisions](architecture/decisions.md)
+- [ADR-018: Self-hosted Mosquitto](architecture/ADR-018-self-hosted-mosquitto.md)
+- [Device Registry](architecture/device-registry.md)
+- [MQTT broker architecture](architecture/mqtt-broker.md)
+- [Device certificate provisioning](architecture/device-provisioning.md)
 - [MQTT, ESP32, attendance, and realtime contracts](architecture/integration-contracts.md)
 - [Security baseline](architecture/security-baseline.md)
 - [Testing and definition of done](architecture/testing-and-quality.md)
@@ -34,6 +39,7 @@
 ## Delivery and developer workflow
 
 - [Milestone roadmap](roadmap-and-milestones.md)
+- [M5.2 device connectivity plan](milestones/m5-2-device-connectivity.md)
 - [Short roadmap](roadmap.md)
 - [Local development setup](development.md)
 
