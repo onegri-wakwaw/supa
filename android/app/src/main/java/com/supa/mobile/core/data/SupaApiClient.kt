@@ -1,4 +1,4 @@
-package com.supa.mobile.data
+package com.supa.mobile.core.data
 
 import com.supa.mobile.BuildConfig
 import okhttp3.Interceptor
