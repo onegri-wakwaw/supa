@@ -124,7 +124,7 @@ openssl req -new -newkey rsa:2048 -nodes \
 openssl x509 -req -in "$WORKDIR/rogue-device.csr" \
   -CA "$WORKDIR/rogue-ca.crt" -CAkey "$WORKDIR/rogue-ca.key" \
   -CAcreateserial -out "$WORKDIR/rogue-device.crt" -days 30 -sha256 \
-  -extfile <(printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\n') \
+  -extfile <(printf '[default]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\n') \
   >/dev/null 2>&1
 chmod 644 "$WORKDIR/rogue-device.key" "$WORKDIR/rogue-device.crt"
 
