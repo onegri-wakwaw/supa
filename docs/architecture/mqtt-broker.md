@@ -47,7 +47,7 @@ The integration must:
 - reject ambiguous, unknown, expired, revoked, suspended, retired, or unassigned principals;
 - ensure the authenticated identity—not a client-supplied username, payload field, or topic segment—is used for authorization.
 
-The exact certificate identity field and Mosquitto mapping mechanism are not yet selected. Mosquitto's built-in CN-to-username option and the Dynamic Security plugin are candidates for the proof of concept. The POC must demonstrate unambiguous mapping and safe runtime policy updates. Do not assume a URI SAN is automatically exposed as the broker username.
+The M5.2.0 POC uses Mosquitto's TLS client-certificate identity mapping (`use_identity_as_username true`) to derive the broker username from the certificate Common Name (CN). The candidate canonical CN is the immutable SUPA device UUID. This is CN mapping, not URI SAN extraction. The POC exercises per-user topic ACLs using the Mosquitto ACL-file plugin and tests ACL reload against an already-established subscription. The Device Registry must remain the authority that approves the certificate identity and generates the broker ACL; a broker username alone does not prove current tenant assignment. See [M5.2.0 POC results](mqtt-poc-results.md).
 
 ## Authorization and topic policy
 
