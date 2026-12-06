@@ -41,6 +41,7 @@
 
 - [Milestone roadmap](roadmap-and-milestones.md)
 - [M5.2 device connectivity plan](milestones/m5-2-device-connectivity.md)
+- [M5.2.1 Phase A isolated ESP32/PKI software POC](milestones/m5-2-1-phase-a-poc.md)
 - [Short roadmap](roadmap.md)
 - [Local development setup](development.md)
 
