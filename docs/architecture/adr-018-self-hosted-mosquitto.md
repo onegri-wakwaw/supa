@@ -66,13 +66,12 @@ M5.2.0 is complete. The pinned Mosquitto 2.1.4-alpine harness passed 12 security
 The POC validated:
 
 - mTLS certificate-chain validation and rejection of missing, untrusted, expired, and revoked credentials;
-- unambiguous mapping from certificate identity to one immutable SUPA `device_id`;
+- certificate CN-to-broker-username mapping using a UUID-formatted CN candidate (Registry credential/fingerprint binding remains unimplemented);
 - per-device publish/subscribe authorization for the agreed topic matrix;
 - denial of cross-device and cross-tenant topic access;
 - ACL-file plugin reload and loss of topic permissions for an already-established subscription (actual Registry credential/device/assignment event synchronization remains M5.2.3);
 - broker restart and CRL rejection for new connections; live CRL reload and registry/authorization service outage behavior remain M5.2.3 verification;
-- least-privilege backend service identities;
-- observability without logging private keys or secrets.
+- message-type-limited backend publisher permissions (commands/configuration allowed; telemetry publishing denied).
 
 Mosquitto CN-to-username mapping and the ACL-file plugin are validated candidates for the current policy matrix. The canonical CN candidate is the immutable device UUID. Dynamic Security remains an alternative, not selected or exercised in this POC. A URI SAN is not used as the broker username in the validated mapping path.
 
