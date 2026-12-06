@@ -1,4 +1,4 @@
-package com.supa.mobile.data
+package com.supa.mobile.core.data
 
 import android.content.Context
 
