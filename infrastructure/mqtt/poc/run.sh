@@ -6,6 +6,7 @@ PORT="${MQTT_POC_PORT:-18883}"
 CONTAINER="supa-mqtt-poc-$RANDOM-$$"
 WORKDIR="$(mktemp -d)"
 CA_DIR="$WORKDIR/ca"
+BROKER_DIR="$WORKDIR/broker"
 PASS=0
 
 cleanup() {
@@ -33,8 +34,8 @@ for command in docker openssl mosquitto_pub mosquitto_sub; do
   require_command "$command"
 done
 
-mkdir -p "$CA_DIR/newcerts" "$WORKDIR/data"
-chmod 755 "$WORKDIR" "$CA_DIR" "$CA_DIR/newcerts" "$WORKDIR/data"
+mkdir -p "$CA_DIR/newcerts" "$BROKER_DIR"
+chmod 755 "$WORKDIR" "$CA_DIR" "$CA_DIR/newcerts" "$BROKER_DIR"
 : > "$CA_DIR/index.txt"
 printf '1000\n' > "$CA_DIR/serial"
 printf '1000\n' > "$CA_DIR/crlnumber"
@@ -129,8 +130,13 @@ chmod 644 "$WORKDIR/rogue-device.key" "$WORKDIR/rogue-device.crt"
 
 openssl ca -batch -config "$WORKDIR/openssl-ca.cnf" -gencrl \
   -out "$WORKDIR/ca.crl" >/dev/null 2>&1
+cp "$CA_DIR/ca.crt" "$BROKER_DIR/ca.crt"
+cp "$WORKDIR/server.crt" "$BROKER_DIR/server.crt"
+cp "$WORKDIR/server.key" "$BROKER_DIR/server.key"
+cp "$WORKDIR/ca.crl" "$BROKER_DIR/ca.crl"
+chmod 644 "$BROKER_DIR"/*
 
-cat > "$WORKDIR/aclfile" <<EOF
+cat > "$BROKER_DIR/aclfile" <<EOF
 user $DEVICE_A
 topic write platform/$TENANT_A/devices/$DEVICE_A/telemetry
 topic write platform/$TENANT_A/devices/$DEVICE_A/heartbeat
@@ -155,9 +161,9 @@ topic read platform/+/devices/+/heartbeat
 topic read platform/+/devices/+/status
 topic read platform/+/devices/+/command_ack
 EOF
-cp "$WORKDIR/aclfile" "$WORKDIR/aclfile.initial"
+cp "$BROKER_DIR/aclfile" "$BROKER_DIR/aclfile.initial"
 
-cat > "$WORKDIR/mosquitto.conf" <<'EOF'
+cat > "$BROKER_DIR/mosquitto.conf" <<'EOF'
 persistence false
 log_dest stdout
 allow_anonymous false
@@ -179,7 +185,7 @@ start_broker() {
   docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
   docker run -d --name "$CONTAINER" \
     -p "127.0.0.1:$PORT:18883" \
-    -v "$WORKDIR:/mosquitto/poc:ro" \
+    -v "$BROKER_DIR:/mosquitto/poc:ro" \
     "$IMAGE" -c /mosquitto/poc/mosquitto.conf >/dev/null
   for _ in $(seq 1 30); do
     if docker logs "$CONTAINER" 2>&1 | grep -q "running"; then
@@ -275,6 +281,7 @@ openssl ca -batch -config "$WORKDIR/openssl-ca.cnf" \
   -revoke "$WORKDIR/device-b.crt" -crl_reason keyCompromise >/dev/null 2>&1
 openssl ca -batch -config "$WORKDIR/openssl-ca.cnf" -gencrl \
   -out "$WORKDIR/ca.crl" >/dev/null 2>&1
+cp "$WORKDIR/ca.crl" "$BROKER_DIR/ca.crl"
 docker stop "$CONTAINER" >/dev/null
 start_broker
 expect_rejected "revoked certificate is rejected on a new connection" \
@@ -289,7 +296,7 @@ OUT="$WORKDIR/sub-revoked.out"
 mqtt_sub device-a "platform/$TENANT_A/devices/$DEVICE_A/command" -C 1 -W 4 >"$OUT" 2>&1 &
 SUB_PID=$!
 sleep 1
-cat > "$WORKDIR/aclfile" <<EOF
+cat > "$BROKER_DIR/aclfile" <<EOF
 user $PUBLISHER
 topic write platform/+/devices/+/command
 topic write platform/+/devices/+/configuration
