@@ -1,6 +1,6 @@
 # M5.2 — Device Connectivity & MQTT Infrastructure
 
-**Status:** Planned; implementation has not started.  
+**Status:** In progress. M5.2.0 POC evidence is on open, unmerged [PR #11](https://github.com/onegri-wakwaw/supa/pull/11) (head `9b53353c19f8f462d2554acfc7746ab9a3aacad2`) and must not be treated as merged `main` functionality. M5.2.1 is architecture preparation pending Product Owner/Lead Architect decisions.
 **Depends on:** M5.1 Device Identity & Registry and M2 persistence/integration foundations.
 
 ## Goal
@@ -18,28 +18,27 @@ Provide secure, tenant-isolated, observable MQTT connectivity for registered dev
 - Backend: Django modular monolith with separately operated workers where required.
 - Security: deny by default, per-device topic permissions, fail-closed authorization.
 
-See [MQTT Broker Architecture](../architecture/mqtt-broker.md) and [Device Certificate Provisioning](../architecture/device-provisioning.md).
+See [MQTT Broker Architecture](../architecture/mqtt-broker.md), [Device Certificate Provisioning](../architecture/device-provisioning.md), and [M5.2.1 implementation plan](m5-2-1-pki-provisioning.md). The proposed [ADR-019](../architecture/adr/0019-device-pki-trust-boundary.md) is not approved and does not authorize a CA product, production service, or deployment.
 
 ## Submilestones and exit criteria
 
 ### M5.2.0 — Architecture and technical proof of concept
 
-- Record the self-hosted Mosquitto decision in ADR-018.
-- Compare Mosquitto built-in certificate identity mapping and Dynamic Security with a custom authorization integration.
-- Demonstrate mTLS, exact certificate-to-device mapping, per-device publish/subscribe ACLs, runtime ACL changes, session invalidation, and fail-closed behavior.
-- Select the PKI/enrollment approach only after documenting trust and operational trade-offs.
+- ADR-018 records the self-hosted Mosquitto decision.
+- POC on [PR #11](https://github.com/onegri-wakwaw/supa/pull/11), head `9b53353c19f8f462d2554acfc7746ab9a3aacad2`, is open/unmerged and has passed CI. Its [reference findings](https://github.com/onegri-wakwaw/supa/blob/9b53353c19f8f462d2554acfc7746ab9a3aacad2/docs/architecture/mqtt-poc-results.md) are documented on that branch, not yet in `main`.
+- Verified POC claims include mTLS, CN-to-username mapping, per-device/cross-tenant ACL behavior, ACL reload removing permissions from existing subscriptions, and CRL rejection on new connections after broker restart.
+- The POC does not prove production issuance, Registry synchronization, hot CRL reload, or a bounded end-to-end revocation SLA. Do not imply those behaviors exist in `main`.
 
-**Exit:** POC evidence and decisions are reviewed; no production device access is enabled by the POC.
+**Exit evidence:** POC CI passed; PR #11 remains subject to review and is not authorized to merge by this plan. No production device access is enabled by the POC.
 
 ### M5.2.1 — PKI and device provisioning
 
-- Define enrollment authorization and bootstrap trust.
-- Generate private keys on device; submit CSR and proof of possession.
-- Implement certificate issuance/verification integration.
-- Attach certificate metadata through M5.1 trusted services.
-- Implement renewal, rotation, revocation, and audit.
+- Preparation plan: [M5.2.1 implementation and security verification](m5-2-1-pki-provisioning.md).
+- Architecture proposal: [PKI and device provisioning](../architecture/device-provisioning.md); [ADR-019](../architecture/adr/0019-device-pki-trust-boundary.md) remains Proposed pending explicit Lead Architect/Product Owner approval.
+- Do not begin production implementation until CA/PKI, root/intermediate and custody, bootstrap, device key custody, certificate profile/identity, renewal/rotation, revocation/propagation bound, and service-boundary decisions are approved.
+- Preserve M5.1 registry/lifecycle semantics. Tenant registration alone must not authorize issuance; verified certificate metadata must bind to the exact device credential.
 
-**Exit:** a device receives a valid unique certificate without exporting its private key; invalid or unauthorized enrollment is denied.
+**Exit:** a device receives a valid unique certificate without exporting its private key; invalid or unauthorized enrollment is denied; rotation/revocation and fail-closed propagation satisfy approved and tested policies.
 
 ### M5.2.2 — Secure Mosquitto deployment
 
