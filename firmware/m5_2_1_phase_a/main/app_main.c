@@ -43,7 +43,7 @@
 static const char *TAG = "supa_m521_poc";
 static EventGroupHandle_t app_events;
 static uint8_t sec2_salt[SEC2_SALT_SIZE];
-static uint8_t sec2_verifier[SEC2_VERIFIER_MAX_SIZE];
+static uint8_t sec2_verifier[SEC2_VERIFIER_SIZE];
 static network_prov_security2_params_t sec2_params;
 
 static bool is_canonical_uuid(const char *value)
@@ -120,7 +120,7 @@ static esp_err_t bootstrap_sec2_credentials(nvs_handle_t handle,
         memcmp(line, "salt=", 5) != 0 ||
         memcmp(line + 37, " verifier=", 10) != 0 ||
         ((line_len - 47) % 2) != 0 ||
-        (line_len - 47) / 2 > SEC2_VERIFIER_MAX_SIZE) {
+        (line_len - 47) / 2 > SEC2_VERIFIER_SIZE) {
         err = ESP_ERR_INVALID_ARG;
         goto cleanup;
     }
