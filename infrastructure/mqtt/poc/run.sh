@@ -104,6 +104,14 @@ issue_certificate device-a "$DEVICE_A" client_cert
 issue_certificate device-b "$DEVICE_B" client_cert
 issue_certificate platform-publisher "$PUBLISHER" client_cert
 
+openssl req -new -newkey rsa:2048 -nodes \\
+  -keyout "$WORKDIR/expired-device.key" -out "$WORKDIR/expired-device.csr" \\
+  -subj "/CN=$DEVICE_A" >/dev/null 2>&1
+openssl ca -batch -notext -startdate 20250101000000Z -enddate 20250102000000Z \\
+  -config "$WORKDIR/openssl-ca.cnf" -extensions client_cert \\
+  -in "$WORKDIR/expired-device.csr" -out "$WORKDIR/expired-device.crt" >/dev/null 2>&1
+chmod 644 "$WORKDIR/expired-device.key" "$WORKDIR/expired-device.crt"
+
 openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 30 \
   -keyout "$WORKDIR/rogue-ca.key" -out "$WORKDIR/rogue-ca.crt" \
   -subj "/CN=SUPA M5.2 POC Untrusted CA" \
@@ -153,7 +161,7 @@ cat > "$WORKDIR/mosquitto.conf" <<'EOF'
 persistence false
 log_dest stdout
 allow_anonymous false
-acl_file /mosquitto/poc/aclfile
+global_plugin /usr/lib/mosquitto_acl_file.so\nplugin_opt_acl_file /mosquitto/poc/aclfile
 
 listener 18883
 protocol mqtt
@@ -237,6 +245,11 @@ expect_rejected "certificate issued by an untrusted CA is rejected" \
   mosquitto_pub -h 127.0.0.1 -p "$PORT" -V 5 --cafile "$CA_DIR/ca.crt" \
   --cert "$WORKDIR/rogue-device.crt" --key "$WORKDIR/rogue-device.key" \
   -t "poc/untrusted" -m "must-not-connect"
+
+expect_rejected "expired client certificate is rejected" \
+  mosquitto_pub -h 127.0.0.1 -p "$PORT" -V 5 --cafile "$CA_DIR/ca.crt" \
+  --cert "$WORKDIR/expired-device.crt" --key "$WORKDIR/expired-device.key" \
+  -t "poc/expired" -m "must-not-connect"
 
 # CN from the certificate is the broker username. MQTT username spoofing is ignored.
 mqtt_pub device-a "platform/$TENANT_A/devices/$DEVICE_A/telemetry" "device-a-own" \
