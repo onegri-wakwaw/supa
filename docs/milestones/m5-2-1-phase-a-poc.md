@@ -125,12 +125,12 @@ The one-time token is consumed by a signing attempt. If an issuance attempt has 
 
 ## Validation status
 
-- Firmware compile: ESP-IDF 5.5.2, target `esp32`; compile result is software evidence only. Latest updated build output: app `0x103210` bytes, factory partition `0x200000` bytes; bootloader `0x6ef0` bytes and only `0x110` bytes free.
+- Firmware compile: ESP-IDF 5.5.2, target `esp32`; compile result is software evidence only. Latest verified CI #420 output: app `0x103600` bytes, factory partition `0x200000` bytes (`0xfca00` free); bootloader `0x6ef0` bytes and only `0x110` bytes free.
 - Security 2 helper: generated a random per-run PoP, 16-byte salt, and Espressif SRP6a verifier (384 bytes); output permissions and UART input serialization were checked locally. This does not prove UART/NVS runtime or BLE interoperability.
 - CSR code now persists the public request, validates it against its private key and the expected SAN URI, and prints it on UART; this source/build path has **not** run on hardware and no firmware-produced CSR has been issued. The earlier CA software test used a synthetic host CSR only; its chain and key match do not demonstrate firmware enrollment.
 - M5.2.0 broker harness: separate proof and separate CA; run independently using `bash infrastructure/mqtt/poc/run.sh` where Docker, OpenSSL, `mosquitto_pub`, and `mosquitto_sub` are installed.
 - Android, backend enrollment/Registry integration, live MQTT device interoperability, Ruff/Django, and physical hardware acceptance are not demonstrated by these two software POCs.
-- The latest GitHub Actions firmware image (run #411, commit `b7a5d26`) is `0x103210` bytes, fitting the `0x200000`-byte factory partition with `0xfcdf0` bytes (about 49%) free. The `0x6ef0`-byte bootloader leaves only `0x110` bytes (1%) margin; the checked-in build guard enforces a `0x100`-byte minimum. Any build that drops below that margin fails and must be reduced/reworked before acceptance.
+- GitHub Actions run #420 (commit `8af438d`) built the firmware image at `0x103600` bytes, fitting the `0x200000`-byte factory partition with `0xfca00` bytes free. The `0x6ef0`-byte bootloader leaves only `0x110` bytes (about 1%) margin; the checked-in build guard enforces a `0x100`-byte minimum. Any build that drops below that margin fails and must be reduced/reworked before acceptance.
 
 ## Next acceptance work
 
@@ -152,7 +152,7 @@ python validate_csr_profile.py --csr captured-device.csr --device-id <synthetic-
 
 The validator may optionally compare against a separately exported PEM **public key** using `--public-key`; never export or provide the device private key.
 
-GitHub Actions builds with the pinned `espressif/idf:v5.5.2` image, derives and checks bootloader/application limits from project configuration, and runs host-side CSR, Security 2 helper, generator integration, and size-guard tests. On run #411 (`b7a5d26`), the ESP-IDF job passed: app `0x103210` bytes, factory partition `0x200000` bytes (`0xfcdf0` free); bootloader `0x6ef0` bytes, derived limit `0x7000` (`0x110` free). CI does not flash a board or change eFuses. These host-generated CSR tests do not replace testing a CSR captured from the actual ESP32.
+GitHub Actions builds with the pinned `espressif/idf:v5.5.2` image, derives and checks bootloader/application limits from project configuration, and runs host-side CSR, Security 2 helper, generator integration, and size-guard tests. On run #420 (`8af438d`), the ESP-IDF job passed: app `0x103600` bytes, factory partition `0x200000` bytes (`0xfca00` free); bootloader `0x6ef0` bytes, derived limit `0x7000` (`0x110` free). CI asserts `CONFIG_NVS_ENCRYPTION=y` and `CONFIG_NVS_SEC_KEY_PROTECT_USING_FLASH_ENC=y` after build. CI does not flash a board or change eFuses. These host-generated CSR tests do not replace testing a CSR captured from the actual ESP32.
 
 Security 2 BLE wrong-PoP rejection, BLE interoperability, and encrypted-NVS runtime persistence remain untested hardware acceptance gates.
 
@@ -169,3 +169,18 @@ The size guard now reports both the bootloader and application image, enforces a
 The bootloader maximum is derived from generated ESP-IDF sdkconfig (CONFIG_PARTITION_TABLE_OFFSET minus CONFIG_BOOTLOADER_OFFSET_IN_FLASH); both values are required and no fallback size is silently assumed. The factory application limit is parsed from the configured partitions.csv. Host tests cover size suffix parsing, derived classic-ESP32 limits, and rejection of a different target.
 
 The CI integration test invokes the real pinned Espressif SRP6a generator twice with isolated temporary output paths. It checks unique PoP/salt/verifier values, exact salt/verifier lengths, UART payload serialization, and mode 0600; it captures subprocess output so PoP values are not written to CI logs. This remains a software generator test, not BLE Security 2 interoperability or wrong-PoP rejection.
+
+
+## Latest CI verification — run #420
+
+**Commit:** `8af438d47cf99c677c4cd0495743e2998c13268c`  
+**Result:** all 6 CI jobs passed, including the pinned ESP-IDF 5.5.2 firmware job. [GitHub Actions run #420](https://github.com/onegri-wakwaw/supa/actions/runs/47665343265).
+
+The firmware build now includes the ESP-IDF `nvs_sec_provider` component explicitly. The generated sdkconfig contains and CI asserts both `CONFIG_NVS_ENCRYPTION=y` and `CONFIG_NVS_SEC_KEY_PROTECT_USING_FLASH_ENC=y`; this resolves the earlier ignored Kconfig-symbol issue at build-configuration level.
+
+Latest measured sizes:
+- Bootloader: `0x6ef0` bytes; derived limit `0x7000`; headroom `0x110`.
+- Application: `0x103600` bytes; factory partition `0x200000`; headroom `0xfca00`.
+- CSR, Security 2 helper/generator, and size-guard host tests: 18 passed.
+
+This is still software-only validation. It does not prove Flash Encryption or encrypted-NVS behavior at runtime on physical hardware, BLE Security 2 interoperability/wrong-PoP rejection, firmware CSR issuance, certificate installation, or ESP32-to-Mosquitto mTLS. The available board remains unflashed and its eFuses unchanged. The bootloader margin remains critically narrow.
