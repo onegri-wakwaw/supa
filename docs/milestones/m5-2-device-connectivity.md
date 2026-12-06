@@ -1,6 +1,6 @@
 # M5.2 — Device Connectivity & MQTT Infrastructure
 
-**Status:** M5.2.0 POC harness is under CI validation; M5.2.1 onward has not started.  
+**Status:** M5.2.0 complete (12/12 POC assertions and all five CI jobs passed); M5.2.1 onward has not started.  
 **Depends on:** M5.1 Device Identity & Registry and M2 persistence/integration foundations.
 
 ## Goal
@@ -33,7 +33,7 @@ See [MQTT Broker Architecture](../architecture/mqtt-broker.md) and [Device Certi
 - Defer registry outage, real lifecycle-event synchronization, and reassignment enforcement tests to M5.2.3, where the Registry integration exists.
 - Keep CA product and bootstrap trust model open until a separate PKI evaluation.
 
-**Exit:** the POC is reproducible in CI, security assertions pass, results and remaining integration gaps are documented, and no production device access is enabled by the POC.
+**Exit — achieved:** the POC is reproducible in CI, all 12 security assertions pass, results and remaining integration gaps are documented, and no production device access is enabled by the POC. Evidence: [CI run #377](https://github.com/onegri-wakwaw/supa/actions/runs/47616130591) and [POC findings](../architecture/mqtt-poc-results.md).
 
 ### M5.2.1 — PKI and device provisioning
 
