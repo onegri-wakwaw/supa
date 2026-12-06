@@ -277,14 +277,18 @@ This document was prepared on branch `feat/m5.2.1-phase-a-esp32-poc` after synci
 
 ## Implementation status (2026-12-06)
 
-The initial software implementation is in progress on the isolated POC branch. The following scaffolding has been added after Product Owner approval:
+<badge color="success">Software CI passed</badge>
 
-- Separate `profiles/lab-safe/sdkconfig.defaults` and `profiles/lab-safe/partitions.csv`; existing production-security defaults and partition CSV remain unchanged.
-- Explicit profile marker `CONFIG_SUPA_PROFILE_LAB_SAFE` and a profile builder/validator with separate build directories and resolved config/partition hashes.
-- Lab-safe selects a separate, deliberately inert `app_main_lab_safe.c` entry point. It does not initialize NVS, BLE, Wi-Fi, provisioning, PKI, or MQTT and does not persist or accept secrets. This prevents accidental reuse of the existing NVS-persisting full provisioning POC.
-- CI is being extended to build and validate both profiles on pinned ESP-IDF 5.5.2 and run host-side profile validation tests.
+The Lab-safe software slice is implemented on the isolated POC branch. CI run #484 passed all seven jobs, including both ESP-IDF 5.5.2 profile builds and 31 host tests per profile: [GitHub Actions run #484](https://github.com/onegri-wakwaw/supa/actions/runs/47676243737).
 
-**Important:** this is only a safe build-profile scaffold, not a functional BLE Security 2 / Wi-Fi provisioning / CSR / certificate / MQTT test flow. The lab-safe artifact must not be flashed or described as hardware-ready. The remaining RAM-only session implementation, log-capture checks, and runtime persistence tests are still required. The production-security profile remains on the original firmware entry point. No hardware write, flash erase, eFuse operation, or production deployment was performed.
+- The `production-security` profile retains the original encrypted-NVS firmware entry point and existing production-security defaults.
+- The `lab-safe` profile has separate sdkconfig, partition table, build directory, and firmware entry point. It does not initialize NVS or persist application credentials.
+- Lab-safe uses `NETWORK_PROV_MODE_SESSION_ONLY`, Security 2 over BLE, a SUPA `custom-data` endpoint, Wi-Fi storage `WIFI_STORAGE_RAM`, `wifi_init.nvs_enable = 0`, and disabled Wi-Fi/NimBLE NVS persistence.
+- The host client `tools/send_lab_wifi.py` prompts for the PoP and Wi-Fi password without putting them in process arguments; it checks the device's explicit `CONFIG_ACCEPTED` response.
+- Lab-safe build measurement: bootloader `0x66c0`, limit `0x7000`, headroom `0x940`; app `0xf9710`, factory partition `0x200000`, headroom `0x1068f0`.
+- Production-security build measurement remains: bootloader `0x6ef0`, headroom `0x110`; app `0x103600`, factory partition `0x200000`.
+
+**Evidence boundary:** this proves compilation, profile validation, host tests, and static source-policy checks only. BLE Security 2 interoperability, wrong-PoP rejection on the board, UART bootstrap behavior, Wi-Fi RAM-only persistence, flash canary scan, and reboot cleanup remain untested on physical hardware. Do not flash either profile yet. The available board remains unflashed; no flash erase, eFuse write, or production deployment was performed.
 
 
 ## 14. Lab-safe RAM-only BLE/Wi-Fi implementation (software stage)
