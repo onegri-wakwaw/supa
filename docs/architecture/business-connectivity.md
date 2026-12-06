@@ -172,3 +172,15 @@ Photos for harvest quality, dispatch, and receiving are uploaded to private obje
 4. M9: reservation, order, delivery and settlement workflows, snapshot pricing, reconciliation and end-to-end tests.
 
 This sequence preserves the existing production workflow as the source of harvest/stock truth. Portal work integrates with that domain; it does not redesign production.
+
+
+## Portal presentation
+
+The three portals are separate application shells and navigation trees over the same global sign-in:
+- Producer workspace: tenant-selected, e.g. `/app/producer/`; requires active tenant membership and producer permissions.
+- Buyer workspace: cross-producer overview at `/app/buyer/`; every producer card/detail is filtered by an active buyer relationship.
+- Supplier workspace: cross-producer overview at `/app/supplier/`; every producer and purchase-order view is filtered by an active supplier relationship.
+
+These paths are planned route namespaces for M8, not routes claimed as shipped in M4. The web implementation should continue using Django views/templates and the existing CSS design system; browser interactivity may use lightweight progressive enhancement, but the product does not introduce a Node.js frontend build toolchain. Native Android uses Compose screens against the same versioned API and receives portal capabilities from server-authorized context.
+
+A person with multiple capabilities can switch portal context without logging out. Switching context clears stale portal-specific client state and reloads the server-authorized context. It never changes or broadens permissions.
