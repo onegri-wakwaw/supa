@@ -1,4 +1,4 @@
-package com.supa.mobile.data
+package com.supa.mobile.core.data
 
 data class TenantDto(val id: Long, val name: String, val slug: String, val status: String)
 data class MembershipDto(val id: Long, val tenant: TenantDto, val role: String, val status: String)
