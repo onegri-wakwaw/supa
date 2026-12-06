@@ -4,15 +4,20 @@
 
 1. [Repository contribution contract](../AGENTS.md)
 2. [Authoritative SUPA project context](ai-context.md)
-3. [Product Requirements Specification](product-requirements.md)
-4. [Oyster Mushroom Cultivation Domain](domain/oyster-mushroom-cultivation.md)
-5. [Architecture decisions](architecture/decisions.md)
-6. [Detailed roadmap and milestone exit criteria](roadmap-and-milestones.md)
+3. [Naming conventions](standards/naming-conventions.md)
+4. [Product Requirements Specification](product-requirements.md)
+5. [Oyster Mushroom Cultivation Domain](domain/oyster-mushroom-cultivation.md)
+6. [Architecture decisions](architecture/decisions.md)
+7. [Detailed roadmap and milestone exit criteria](roadmap-and-milestones.md)
 
 ## Product and domain
 
 - [Product Requirements Specification](product-requirements.md) — goals, actors, functional/non-functional requirements, journeys, acceptance criteria, open decisions.
 - [Oyster Mushroom Cultivation Domain](domain/oyster-mushroom-cultivation.md) — vocabulary, candidate lifecycle, baglog paths, kumbung, harvest, invariants.
+
+## Standards
+
+- [Naming conventions](standards/naming-conventions.md) — identifier, file, schema, API, event, device, infrastructure, and test naming rules.
 
 ## Architecture
 
@@ -39,6 +44,7 @@
 - Product/domain documents define user outcomes and validated business requirements; provisional workflows remain explicitly provisional.
 - Architecture documents define technical boundaries and constraints.
 - `decisions.md` records accepted decisions and open decision points.
+- The naming standard governs identifier style and canonical vocabulary; it does not override framework requirements, approved architecture, or external contracts.
 - Roadmap documents define sequence and exit criteria, not permission to invent unspecified product requirements.
 
 If documents conflict, do not silently choose. Identify the conflict and request owner clarification or propose an ADR update.
