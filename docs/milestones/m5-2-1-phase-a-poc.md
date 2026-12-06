@@ -39,10 +39,18 @@ From the repository root, with Docker available:
 
 ```bash
 cd firmware/m5_2_1_phase_a
-docker run --rm -u "$(id -u):$(id -g)" \
-  -v "$PWD:/project" -w /project \
-  espressif/idf:v5.5.2 idf.py build
-python3 tools/check_bootloader_margin.py
+# Explicit software builds only; neither command flashes hardware.
+python3 tools/build_profile.py --profile production-security build
+python3 tools/check_bootloader_margin.py \
+  --build-dir build/production-security \
+  --sdkconfig build/production-security/sdkconfig \
+  --partition-csv partitions.csv
+
+python3 tools/build_profile.py --profile lab-safe build
+python3 tools/check_bootloader_margin.py \
+  --build-dir build/lab-safe \
+  --sdkconfig build/lab-safe/sdkconfig \
+  --partition-csv profiles/lab-safe/partitions.csv
 ```
 
 The manifest pins the ESP-IDF and Network Provisioning component; `dependencies.lock` pins the resolved component graph. The build creates ignored local `build/`, `sdkconfig`, and `managed_components/` files. The build does not flash hardware or enroll a device. The explicit guard requires at least `0x100` bytes of remaining ESP32 bootloader space; the current measured margin is only `0x110`, so this build is accepted narrowly and any bootloader growth fails the guard.
