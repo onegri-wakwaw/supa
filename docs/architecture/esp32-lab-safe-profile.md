@@ -1,6 +1,6 @@
 # ESP32 Lab-Safe Firmware Profile — M5.2.1 Phase A
 
-**Status:** design proposal only. Belum diimplementasikan, belum di-build dengan profile baru, dan belum di-flash. Persetujuan Product Owner diperlukan sebelum implementasi firmware Lab-safe atau flashing.
+**Status:** Lab-safe software slice implemented and CI-validated (run #484); not yet hardware-accepted or approved for flashing. The separate `production-security` profile remains unchanged.
 
 ## 1. Kondisi hardware dan batas keamanan
 
@@ -277,7 +277,7 @@ This document was prepared on branch `feat/m5.2.1-phase-a-esp32-poc` after synci
 
 ## Implementation status (2026-12-06)
 
-<badge color="success">Software CI passed</badge>
+**Software CI:** passed
 
 The Lab-safe software slice is implemented on the isolated POC branch. CI run #484 passed all seven jobs, including both ESP-IDF 5.5.2 profile builds and 31 host tests per profile: [GitHub Actions run #484](https://github.com/onegri-wakwaw/supa/actions/runs/47676243737).
 
