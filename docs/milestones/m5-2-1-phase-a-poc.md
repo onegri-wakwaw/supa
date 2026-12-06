@@ -1,15 +1,30 @@
 # M5.2.1 Phase A — Isolated ESP32 and PKI Software POC
 
-**Status:** software-only POC; not a production enrollment flow and not hardware-accepted.
+**Status:** software-only POC; not a production enrollment flow and not hardware-accepted. The Lab-safe BLE/Wi-Fi software slice is now implemented and CI-validated, but physical hardware acceptance is still outstanding.
 
 **Branch:** `feat/m5.2.1-phase-a-esp32-poc` (based on `origin/main`).
 
 **Scope:** compile an ESP32 firmware skeleton for BLE Wi-Fi provisioning with ESP-IDF Security 2, local P-256 key/CSR creation, and test a disposable step-ca issuance path using a separate synthetic CSR.
 
+
+
+## Current implementation status — 2026-12-06
+
+CI run #484 passed all seven jobs, including both explicit ESP-IDF 5.5.2 profiles and 31 host tests per profile: [GitHub Actions run #484](https://github.com/onegri-wakwaw/supa/actions/runs/47676243737).
+
+- `production-security` retains the original encrypted-NVS POC path. Its measured bootloader is `0x6ef0` bytes with only `0x110` bytes of headroom; app `0x103600` bytes in a `0x200000` factory partition.
+- `lab-safe` is a distinct profile and entry point. Its measured bootloader is `0x66c0` bytes with `0x940` bytes of headroom; app `0xf9710` bytes in a `0x200000` factory partition.
+- Lab-safe starts BLE Security 2 in `NETWORK_PROV_MODE_SESSION_ONLY`, accepts Wi-Fi settings only through the SUPA `custom-data` endpoint, and uses `WIFI_STORAGE_RAM`. It disables Wi-Fi NVS, sets `wifi_init.nvs_enable=0`, disables NimBLE NVS persistence, and never initializes application NVS.
+- The UART bootstrap injects only the per-device salt/verifier into RAM. The PoP remains in the host-side mode-0600 JSON file. `tools/send_lab_wifi.py` prompts for the PoP and Wi-Fi password without placing them in command-line arguments and verifies the explicit device acceptance response.
+- This is software/CI evidence only. No physical BLE session, wrong-PoP test, Wi-Fi connection, flash canary scan, reboot cleanup, CSR issuance, certificate installation, or MQTT mTLS has been demonstrated on the board.
+- No firmware has been flashed; no flash erase or eFuse operation has been performed. PR #13 remains Draft/unmerged and `main` remains unchanged.
+
+**Important:** older sections below that describe Security 2 verifier, synthetic UUID, private key, and CSR being persisted in encrypted NVS describe the legacy `production-security` POC entry point. They do not describe the new `lab-safe` entry point. Likewise, the encrypted-NVS/Flash Encryption warning applies to the `production-security` profile. The Lab-safe image is not approved for flashing until the baseline flash/NVS inspection, persistent backup confirmation, runtime test plan, and separate explicit Product Owner flash approval are complete.
+
 ## Boundaries and findings
 
 - Firmware build target is the classic ESP32, compiled with **ESP-IDF 5.5.2** and `espressif/network_provisioning` 1.4.0. ESP-IDF 6.1.1 was not a successful build target for this implementation: the provisioning API/event symbols used here did not match. Do not report it as validated.
-- For a new, blank lab NVS, firmware asks for a Security 2 salt/verifier line on local UART and stores it in encrypted NVS. Generate a unique pair and random per-device PoP with `tools/generate_sec2_lab.py`; never reuse either output across boards. The UART provisioning path, local files, printed PoP, and generated identity are lab-only—not a production bootstrap, label, or manufacturing process.
+- For the legacy `production-security` profile on a new, blank lab NVS, firmware asks for a Security 2 salt/verifier line on local UART and stores it in encrypted NVS. Generate a unique pair and random per-device PoP with `tools/generate_sec2_lab.py`; never reuse either output across boards. The UART provisioning path, local files, printed PoP, and generated identity are lab-only—not a production bootstrap, label, or manufacturing process.
 - The Security 2 password is represented by the per-device SRP verifier and is not a native Security 1 PoP field. The PoP is stored in the generator's mode-0600 local JSON file for the operator to enter in a trusted provisioning client; it is not written to the firmware or sent over UART.
 - On first network-connected start, firmware generates a random UUID v4, persists it in encrypted NVS, and uses it as a **synthetic lab identity**. This prevents a shared build-time UUID, but it is not a SUPA Registry assignment. Erasing NVS can create a different identity and does not constitute a production re-enrollment policy.
 - After Wi-Fi provisioning, firmware generates/reloads a P-256 private key and a CSR with CN and SAN URI `urn:supa:device:{synthetic_lab_uuid}`. The CSR is persisted in encrypted NVS, parsed again on every boot, checked against the private key, and its SAN URI is checked against the persisted identity. Its SHA-256 digest is logged; a public PEM block is printed between `SUPA_CSR_BEGIN` and `SUPA_CSR_END` on UART so a lab operator can save it locally. This transfers public CSR data only, never the private key. No CSR retrieval endpoint, network submission, CA client, certificate installation, registry attachment, or MQTT client is implemented.
@@ -46,11 +61,11 @@ python3 tools/generate_sec2_lab.py \
 
 The JSON contains the unique Security 2 PoP plus salt/verifier metadata; the text file contains the UART salt/verifier input. Both are created with mode `0600` and are ignored by Git. The helper uses Espressif's pinned SRP6a implementation and requires ESP-IDF Python dependencies to be active. It intentionally requires fresh output paths. Use one credential set with one device only; protect, then securely dispose of the files after the lab test.
 
-**Do not flash the current firmware on the available board.** The detected ESP32-D0WD-V3 has flash encryption disabled; `sdkconfig.defaults` requires already-enabled flash encryption and encrypted NVS keys depend on it. Flashing this image requires a separately reviewed, authorized procedure that covers irreversible eFuse state, backup/recovery and chip-specific implications. No flash/eFuse operation is part of this change. Consequently the UART bootstrap, BLE Security 2 handshake, runtime UUID, CSR persistence and CSR retrieval still require a properly prepared test device.
+**Do not flash the `production-security` profile on the available board. The separate `lab-safe` profile is also not yet approved for flashing.** The detected ESP32-D0WD-V3 has flash encryption disabled; `sdkconfig.defaults` requires already-enabled flash encryption and encrypted NVS keys depend on it. Flashing this image requires a separately reviewed, authorized procedure that covers irreversible eFuse state, backup/recovery and chip-specific implications. No flash/eFuse operation is part of this change. Consequently the UART bootstrap, BLE Security 2 handshake, runtime UUID, CSR persistence and CSR retrieval still require a properly prepared test device.
 
 For a future approved lab run only: capture UART output with a local serial tool into a private file; answer the one-time UART prompt by pasting the contents of the `*.lab.txt` file, then provision Wi-Fi using a trusted compatible client with username `supa-m521` and the `pop` in the JSON. CSR output is public but identifies the lab device: extract only the lines between `SUPA_CSR_BEGIN` and `SUPA_CSR_END` into a new private `.csr` file. Use a **disposable loopback-only CA** and the CSR itself for the signing test; check CSR signature, SAN URI and issued-certificate public-key match before considering the issuance demonstrated. Do not copy an issuer token, CA key, PoP, private key, or certificate into this repository. Destroy the CA, temporary artifacts, and local credential files afterward. This issuer flow is not implemented by the firmware and is not authorization for production enrollment.
 
-### Security configuration warning
+### Production-security profile configuration warning
 
 The test defaults request development-mode flash encryption, require flash encryption to already be enabled, and protect NVS encryption keys using flash encryption. The bootloader refuses to boot if the required flash-encryption eFuse state is absent. Do not flash this configuration to a board as an exploratory step: understand the exact board/chip revision, eFuse implications, recovery path, and authorized test procedure first. This POC does not enable Secure Boot and does not claim a hardware-backed or non-exportable key. Encrypted NVS is a software/flash-protection configuration, not proof of secure-element key custody.
 
