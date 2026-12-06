@@ -66,7 +66,7 @@ async def main() -> int:
                           if isinstance(encrypted_response, str)
                           else bytes(encrypted_response))
         response = security.decrypt_data(response_bytes)
-        if response.decode("utf-8") != "CONFIG_ACCEPTED":
+        if response.rstrip(b"\\x00").decode("utf-8") != "CONFIG_ACCEPTED":
             raise RuntimeError("Device rejected the custom Wi-Fi configuration request")
         print("The device accepted the Wi-Fi configuration request.")
         print("Check the UART log for connection state; credentials are not printed here.")
