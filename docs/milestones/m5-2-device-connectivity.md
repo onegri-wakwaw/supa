@@ -13,12 +13,12 @@ Provide secure, tenant-isolated, observable MQTT connectivity for registered dev
 - Device transport: MQTT over TLS with mandatory mutual client authentication.
 - Identity source: M5.1 Device Registry.
 - Tenant binding: current active DeviceAssignment, never a payload claim.
-- PKI: an independently protected signing/enrollment trust boundary separate from Django, PostgreSQL, and broker; product, implementation, and whether it needs a separate process/service remain open decisions (see Proposed ADR-019).
+- PKI: an independently protected signing/enrollment trust boundary separate from Django, PostgreSQL, and broker. `step-ca` is the primary isolated POC candidate and Vault PKI the comparison; final production CA/operator, implementation, and whether a separate process/service is appropriate remain open (see Proposed ADR-019).
 - Persistence: existing M2 inbox, outbox, idempotency, and append-only audit services.
 - Backend: Django modular monolith with separately operated workers where required.
 - Security: deny by default, per-device topic permissions, fail-closed authorization.
 
-See [MQTT Broker Architecture](../architecture/mqtt-broker.md), [Device Certificate Provisioning](../architecture/device-provisioning.md), and [M5.2.1 implementation plan](m5-2-1-pki-provisioning.md). The proposed [ADR-019](../architecture/adr/0019-device-pki-trust-boundary.md) is not approved and does not authorize a CA product, production service, or deployment.
+See [MQTT Broker Architecture](../architecture/mqtt-broker.md), [Device Certificate Provisioning](../architecture/device-provisioning.md), and [M5.2.1 implementation plan](m5-2-1-pki-provisioning.md). [ADR-019](../architecture/adr/0019-device-pki-trust-boundary.md) remains Proposed pending Lead Architect review; it records approved staged direction but does not select a final production CA or authorize production services/deployment.
 
 ## Submilestones and exit criteria
 
@@ -36,14 +36,14 @@ See [MQTT Broker Architecture](../architecture/mqtt-broker.md), [Device Certific
 
 ### M5.2.1 — PKI and device provisioning
 
-- Preparation plan: [M5.2.1 implementation and security verification](m5-2-1-pki-provisioning.md).
-- Architecture proposal: [PKI and device provisioning](../architecture/device-provisioning.md); [ADR-019](../architecture/adr/0019-device-pki-trust-boundary.md) remains Proposed pending explicit Lead Architect/Product Owner approval.
-- Do not begin production implementation until CA/PKI, root/intermediate and custody, bootstrap, device key custody, certificate profile/identity, renewal/rotation, revocation/propagation bound, and service-boundary decisions are approved.
-- Preserve M5.1 registry/lifecycle semantics. Tenant registration alone must not authorize issuance; verified certificate metadata must bind to the exact device credential.
-- Track a durable issuance intent before calling an external issuer. Use a stable idempotency key and issuer lookup/reconciliation for timeouts or lost responses; do not assume PostgreSQL and CA operations share an atomic transaction or blindly retry an unknown outcome.
-- An issued certificate remains unauthorized until its serial and fingerprint are verified and bound to the intended `DeviceCredential`; orphan certificates are quarantined and reconciled or revoked.
+- Follow the independently testable [Phase A–D implementation plan](m5-2-1-pki-provisioning.md); architecture detail is in [PKI and device provisioning](../architecture/device-provisioning.md).
+- ADR-019 remains **Proposed** pending Lead Architect review. The Product Owner-approved direction sets ESP32-WROOM-32U as the initial target, local ECDSA P-256 key generation, BLE Security 2/unique PoP, one-time 15-minute token, proposed offline Root/online Intermediate hierarchy, target certificate profile, and 60-second revocation target. Exact hardware support and actual enforcement remain unverified.
+- `step-ca` is the primary isolated POC candidate and HashiCorp Vault PKI the comparison candidate; final production CA selection remains open. Production deployment requires separate explicit approval.
+- Keep M5.1 Registry/lifecycle semantics. Enrollment token must be single-use and bound to immutable device identity plus current assignment; store only its hash. Tenant registration alone never authorizes issuance.
+- Preserve durable issuance intent, canonical request digest, stable idempotency key, lost-response reconciliation, no blind retry for unknown issuer outcomes, and certificate-derived serial/fingerprint binding to the exact `DeviceCredential`.
+- Registry lifecycle, credential, and assignment changes must emit durable transactional outbox invalidations. Broker-neutral projection/reconciliation must fail closed and terminate affected existing sessions within the measured 60-second target; M5.2.0 did not prove hot CRL reload or active-session termination.
 
-**Exit:** a device receives a valid unique certificate without exporting its private key; invalid or unauthorized enrollment is denied; rotation/revocation and fail-closed propagation satisfy approved and tested policies.
+**Exit:** phase acceptance criteria pass using test-only credentials/hardware where appropriate; unique keys remain on-device; issuance, Registry binding, authorization, rotation, and revocation are verified; active-session termination within the 60-second target is measured rather than assumed. Production use requires a separate approval gate.
 
 ### M5.2.2 — Secure Mosquitto deployment
 
@@ -62,7 +62,7 @@ See [MQTT Broker Architecture](../architecture/mqtt-broker.md), [Device Certific
 - Propagate credential revocation, lifecycle changes, release, and reassignment to broker authorization.
 - Restrict backend publisher/subscriber identities independently.
 
-**Exit:** cross-device and cross-tenant topic access is denied, including on pre-existing sessions after security-critical changes.
+**Exit:** cross-device and cross-tenant topic access is denied, and affected pre-existing sessions are terminated after security-critical changes within the approved 60-second target.
 
 ### M5.2.4 — MQTT messaging contract
 
@@ -126,12 +126,11 @@ Command transport contracts may be prepared, but complete command lifecycle and 
 - CI verifies broker configuration and automated security/integration tests.
 - Documentation, runbooks, and rollback behavior are reviewed before production deployment.
 
-## Open decisions
+## Remaining decisions and engineering validation
 
-- CA product and key custody.
-- Enrollment/bootstrap trust model.
-- Certificate identity representation and Mosquitto integration mechanism.
-- Dynamic Security plugin versus custom authorization plugin/service.
-- Revocation propagation bound and active-session invalidation mechanism.
-- Message-specific QoS, retained-message, freshness, rate, and size policies.
-- Production availability, backup, restore, and capacity targets.
+- Final production CA product/operator after the `step-ca` / Vault PKI POC comparison; Root/Intermediate key ceremony, HSM/PKCS#11 feasibility, backup and recovery.
+- Exact ESP32-WROOM-32U chip revision, ESP-IDF Security 2 and ECDSA/TLS interoperability, encrypted NVS, Flash Encryption, Secure Boot, firmware update, and recovery behavior.
+- Trusted PoP QR manufacturing/provisioning, PoP replacement and recovery, and operational handling of token/PoP secrets.
+- Mosquitto authorization adapter/reconciler implementation and measured <=60-second revocation behavior for existing sessions; live CRL reload and session termination remain unproven.
+- Dynamic Security plugin versus ACL-file/custom authorization integration, and message-specific QoS, retained-message, freshness, rate, and size policies.
+- Production availability, backup/restore, incident response, rollout, and rollback targets.

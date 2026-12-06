@@ -23,7 +23,7 @@ The following constraints are part of this decision:
 4. Mosquitto is a transport/data-plane component, not the identity or tenant system of record.
 5. Authorization is deny-by-default and scoped to each authenticated device's own tenant/device topics.
 6. Backend publisher and subscriber identities are separate from device identities and receive least-privilege topic permissions.
-7. Certificate revocation, device suspension/revocation/retirement, assignment release, and reassignment must invalidate broker authorization and existing sessions within a defined and tested bound.
+7. Certificate revocation, device suspension/revocation/retirement, assignment release, and reassignment must invalidate broker authorization and actively terminate affected existing sessions within the Product Owner-approved 60-second target, measured and tested end to end.
 8. PKI and CA signing-key custody remain separate from the Django application, PostgreSQL database, repository, and broker container.
 9. MQTT contracts and application code must depend on a broker adapter/contract boundary, not directly on Mosquitto-specific management details.
 10. No anonymous or unauthenticated listener may be exposed to production or an untrusted network. The existing anonymous listener is local-development-only.
@@ -73,19 +73,19 @@ The POC validated:
 - broker restart and CRL rejection for new connections; live CRL reload and registry/authorization service outage behavior remain M5.2.3 verification;
 - message-type-limited backend publisher permissions (commands/configuration allowed; telemetry publishing denied).
 
-Mosquitto CN-to-username mapping and the ACL-file plugin are validated candidates for the current policy matrix. The canonical CN candidate is the immutable device UUID. Dynamic Security remains an alternative, not selected or exercised in this POC. A URI SAN is not used as the broker username in the validated mapping path.
+Mosquitto CN-to-username mapping and the ACL-file plugin are validated candidates for the current policy matrix. The Product Owner-approved target certificate profile uses the immutable device UUID as CN and also includes a SAN URI; the POC exercised only CN-to-username mapping, not URI SAN extraction. Dynamic Security remains an alternative, not selected or exercised in this POC.
 
 ## Remaining integration decisions
 
-- CA/PKI product, bootstrap trust, certificate profile, renewal, and key custody.
+- Final production CA product/operator and key-custody implementation; validate the Product Owner-approved bootstrap and certificate profile against hardware and issuer candidates.
 - Registry-backed certificate serial/fingerprint verification and current assignment/lifecycle binding.
 - Deterministic ACL generation and propagation from Registry events.
-- CRL hot reload, revocation propagation bound, and whether a future requirement needs active-session disconnect.
+- Live CRL reload and implementation evidence for the approved maximum 60-second revocation target, including established-session denial/termination; the POC did not establish these behaviors.
 - Production topology, HA, backup, recovery, and capacity targets.
 
 ## Out of scope
 
-This ADR does not select the CA/PKI product, bootstrap trust model, certificate lifetime, production HA topology, telemetry schema, sensor firmware, attendance gateway, or complete actuator command policy. Those remain explicit M5.2 design/implementation decisions.
+This ADR selects the MQTT broker only; it does not select the final CA/PKI product or production key-custody implementation, certify the approved enrollment/profile against hardware, or authorize production deployment. The staged enrollment, profile, and revocation direction is recorded in Proposed ADR-019; its hardware validation, CA comparison, and production gates remain open. Production HA topology, telemetry schema, sensor firmware, attendance gateway, and complete actuator command policy remain outside this ADR.
 
 ## Related documents
 

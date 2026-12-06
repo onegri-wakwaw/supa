@@ -1,6 +1,6 @@
 # ADR-019: Device PKI trust boundary and provisioning direction
 
-- **Status:** Proposed — requires Lead Architect and Product Owner approval; not an accepted implementation decision
+- **Status:** Proposed — records Product Owner-approved staged direction; pending Lead Architect review and not an accepted production architecture
 - **Date:** 2026-12-06
 - **Decision owners:** SUPA Product Owner and Lead Architect
 - **Scope:** M5.2.1 PKI, device enrollment, and certificate lifecycle boundary
@@ -9,57 +9,73 @@
 
 M5.1 provides the authoritative Device Registry, assignment history, device lifecycle, `DeviceCredential` metadata, audit persistence, and `DeviceCertificateVerifier` boundary. It does not implement a CA, bootstrap trust, issuance, or enrollment.
 
-M5.2.0 Mosquitto POC findings and its isolated test harness are included in `main` following PR #11's squash merge. The POC validates selected broker behavior but not Registry synchronization, production PKI, enrollment, renewal, or live CRL reload; see [M5.2.0 POC findings](../mqtt-poc-results.md). ADR-018 selects self-hosted Mosquitto, not a CA or PKI product.
+M5.2.0 Mosquitto POC findings and its isolated test harness are included in `main` following PR #11's squash merge. The POC validates selected broker behavior but not Registry synchronization, production PKI, enrollment, renewal, live CRL reload, or established-session termination; see [M5.2.0 POC findings](../mqtt-poc-results.md). ADR-018 selects self-hosted Mosquitto, not a CA or PKI product.
 
-## Proposed direction — approval required
+The Product Owner has approved the staged policy and POC direction below. ADR-019 remains **Proposed** pending Lead Architect review. These approvals do not choose the final production CA or authorize production implementation/deployment.
 
-Adopt a **narrow, independently operated PKI issuer/verifier trust boundary** separate from Django, PostgreSQL, and the MQTT broker. The Device Registry remains the system of record for device identity, credential status, lifecycle, and current tenant assignment. Trusted enrollment approval must reference an eligible registered device and current assignment. The verifier derives certificate serial, issuer, validity, and SHA-256 fingerprint from the actual certificate and binds them to one `DeviceCredential` and immutable device identity.
+## Product Owner-approved staged direction
 
-Keep Platform Core integration broker-neutral. A broker adapter may derive Mosquitto ACL state from current Registry authorization, but CN/username, topic, payload, or cached broker state alone is never authoritative. Registry and audit state changes that invalidate authorization should be transactionally coupled to an outbox invalidation event; projectors re-read authoritative current state and fail closed on unavailable or stale authorization.
+### Hardware and device identity
 
-This is a boundary recommendation, not a requirement for a new microservice. The deployment form may be a separately protected service or an existing controlled PKI capability; approval is required before implementation.
+- Initial physical target: ESP32-WROOM-32U. This is a target to validate, not a claim about untested chip revisions or capabilities.
+- Every device has a unique cryptographic identity. Each device generates its own ECDSA P-256 private key locally; the private key never leaves the device.
+- Store the locally generated key in encrypted NVS. Do not claim this module has a dedicated secure element or guarantees non-exportable TLS private keys.
+- Flash Encryption and Secure Boot are required for production hardening. Their compatibility, provisioning, firmware update, and recovery behavior require exact-hardware validation.
 
-Certificate issuance must be tracked by a durable, uniquely identified intent bound to an approved device, assignment and credential target. Calls to an external issuer occur outside PostgreSQL transactions and must use stable idempotency plus lookup/reconciliation. A lost response is an unknown outcome, not proof of failure. If the issuer has no native idempotency, an adapter needs a durable ledger and authoritative issuer-side reconciliation before retry; a transient not-found is not proof that an in-flight request cannot still sign. Retry requires issuer-side idempotency or a terminal no-issuance result/fence; otherwise uncertain operations must be quarantined for reconciliation/revocation rather than blindly resubmitted. Issued-but-unbound certificates remain unauthorized and must be reconciled or revoked. No single atomic transaction across PostgreSQL and an external CA is assumed.
+### Enrollment
 
-## Decisions deliberately left open
+- Use operator-mediated, single-use enrollment authorization valid for 15 minutes and bound to both immutable Device Registry identity and current tenant assignment. Store only the token hash on the backend.
+- Provision locally over BLE with ESP-IDF Security 2 using SRP6a and AES-256-GCM.
+- Require unique per-device Proof of Possession (PoP) with at least 128 bits of entropy. A trusted provisioning/manufacturing process creates a QR label for that device's PoP. Never share a PoP across devices.
+- Generate the key and CSR on the device and prove possession during enrollment. Tokens and PoPs are not logged or placed in ordinary audit data.
 
-This proposal does **not** choose or approve:
+### PKI and certificate lifecycle
 
-1. CA product or implementation.
-2. Root/intermediate CA hierarchy, signing-key custody, backup, recovery, or ceremony.
-3. Device bootstrap trust, enrollment authentication/delivery, approver roles, or recovery process.
-4. Device key-generation and custody strategy or hardware-root-of-trust requirement.
-5. Certificate profile, exact SAN/CN representation, algorithms/extensions, or validity period.
-6. Renewal window, rotation overlap, rollback, or old credential retirement policy.
-7. Revocation publication/propagation mechanism, maximum latency, outage behavior, or existing-session termination guarantee.
-8. Whether a dedicated provisioning service/process is required.
+- Proposed hierarchy: offline Root CA and online Intermediate CA. Use HSM/PKCS#11 for the Intermediate signing key where feasible. Encrypted software key storage is allowed only for an isolated POC with documented limitations.
+- `step-ca` is the primary **POC candidate**; HashiCorp Vault PKI is the comparison candidate. Compare them in Phase A. Neither is selected as the final production CA.
+- Target device certificate profile: CN = immutable Device Registry UUID; SAN URI = `urn:supa:device:{device_id}`; ECDSA P-256; EKU `clientAuth`; 90-day validity. Begin renewal 30 days before expiry, use a new private key, and retain the old valid credential until the replacement certificate is verified and activated.
+- Derive certificate identity, issuer, serial, validity, and SHA-256 fingerprint from the actual verified certificate. Bind it to exactly one authorized device and `DeviceCredential`; CN, SAN, CSR data, or caller metadata alone never authorizes access.
 
-These choices require Product Owner and Lead Architect review informed by device capabilities, operating model, and the comparison in [PKI and Device Provisioning Architecture](../device-provisioning.md).
+### Revocation and authorization
 
-## Alternatives considered for this proposal
+- Approved target: no more than 60 seconds from a committed Registry lifecycle, credential, or assignment mutation to effective broker denial, including active termination of already-established MQTT sessions. This is an acceptance target, not a proven guarantee.
+- Registry remains the authorization source of truth. Such mutations must produce durable transactional outbox invalidation events; the broker-neutral projection, adapter, and reconciler re-read Registry state and fail closed on uncertainty/staleness.
+- Mosquitto ACL/CRL/session operations stay behind an infrastructure adapter. The M5.2.0 POC proved ACL reload can stop delivery to an existing subscription but did not prove TCP-session termination; CRL rejection was tested only on a new connection after broker restart. Live CRL reload and active-session termination remain unproven.
 
-- **PKI capability already operated within a secrets platform:** reasonable if such a governed self-hosted platform already exists; introducing one solely for this work is not assumed.
-- **Dedicated maintained self-hosted PKI service:** preferred recommendation when no existing suitable capability exists and an accountable operations owner is approved; product and topology remain open.
-- **Hardware security appliance / offline root with online intermediate:** stronger key separation potential but substantial staffing, recovery, procurement, and operational cost; suitability depends on scale and owner capability.
-- **External managed CA:** lower infrastructure burden, but transfers trust/key operations to a provider and conflicts with a strict self-hosted boundary unless that constraint is explicitly changed.
-- **Custom signing logic inside Django:** not recommended because it combines application compromise with CA signing authority and transfers long-term PKI security/maintenance responsibility to the monolith.
+## Trust boundary and integration constraints
 
-The comparison is directional and does not constitute product approval. See the architecture proposal for operational complexity and threat trade-offs.
+Adopt a narrow PKI issuer/verifier trust boundary separate from Django, PostgreSQL, and the broker. This is a logical security boundary, **not** a mandate for a new microservice or container; deployment and operating form remain subject to engineering and operations review. Keep Platform Core integration broker-neutral and the Device Registry authoritative for identity, credential state, lifecycle, and current assignment.
 
-## Consequences if approved
+Credential/lifecycle/assignment mutations that invalidate access need durable audit and transactional outbox invalidation in the same Registry transaction. Projectors treat events as invalidation hints, re-read current Registry state, order updates so stale events cannot restore permissions, and fail closed on stale or incomplete state. Existing M5.1 services currently do not publish these invalidation events; this is future integration work and must not be represented as already implemented or used to change M5.1 lifecycle semantics in this documentation task.
 
-- No production certificate may be issued based solely on tenant registration or caller-supplied metadata.
-- Private keys and CA signing keys remain outside the Registry database, ordinary APIs, application logs, repository, and broker container.
-- The actual certificate evidence must be verified before a credential is activated; CN may be an identifier lookup only.
-- Device lifecycle and active assignment are checked at enrollment, issuance, activation, and transport authorization. Release/reassignment invalidates old credentials under the existing M5.1 contract.
-- Credential/lifecycle/assignment mutations need durable audit and broker-neutral invalidation events. Mosquitto ACL/CRL mechanics remain behind infrastructure adapters.
-- PKI, Registry, or projection uncertainty fails closed. Propagation and existing-session guarantees must be approved and tested before production access.
-- Issuance intent, issuer idempotency, lost-response reconciliation, and orphan-certificate revocation must be implemented without assuming atomicity across PostgreSQL and the external issuer.
-- No new service, model migration, dependency, or infrastructure is authorized by this proposal alone.
+Issuance uses a durable intent, stable idempotency key, and canonical request digest bound to the authorized device, assignment snapshot, CSR/public key, and profile. Commit the intent before calling an external issuer. PostgreSQL and issuer operations are separate transaction domains: a timeout/lost response is `outcome_unknown`, never proof of failure. Reconcile by stable issuer operation reference; do not blindly retry. If native issuer idempotency is absent, retry requires an authoritative terminal no-issuance result or fencing that prevents a late signing operation. Temporary `not found` is insufficient. Unknown/orphan certificates remain unauthorized and are reconciled or revoked.
 
-## Approval gate
+## Engineering validation still required
 
-Before implementation, record owner approval of the open decisions above or explicitly narrow a synthetic, isolated test-only scope. Until then, no production CA, enrollment endpoint, certificate issuance, or PKI infrastructure deployment is authorized.
+The following are validation items, not reasons to silently alter the approved direction:
+
+1. Verify the exact ESP32-WROOM-32U chip revision, module/SoC variant, supported ESP-IDF release, and ESP-IDF Security 2 SRP6a/AES-256-GCM interoperability.
+2. Verify on physical hardware ECDSA P-256 key generation, CSR proof-of-possession, TLS client-authentication, and certificate-profile interoperability.
+3. Verify encrypted NVS behavior and limitations; do not infer secure-element backing or non-exportability.
+4. Verify Flash Encryption and Secure Boot configuration, provisioning/lockdown, firmware update/rollback, key lifecycle, and recovery behavior on the supported revision.
+5. Test trusted PoP QR creation, uniqueness/entropy, BLE provisioning, lost-token recovery, and PoP/device replacement recovery without sharing PoPs.
+6. Compare `step-ca` and Vault PKI for isolated issuance, profile controls, issuer idempotency/lookup, revocation output, operational recovery, and HSM/PKCS#11 feasibility. Record evidence before final CA selection.
+7. Demonstrate transactional outbox invalidation and end-to-end broker denial, including active termination of existing sessions, within 60 seconds under explicitly defined topology/load; test broker/projector restart, missed events, outages, and recovery.
+
+If hardware or software does not support an approved requirement, document the exact discrepancy and request an explicit architecture decision. Do not silently downgrade crypto, PoP entropy, key custody, session revocation, or the 60-second target.
+
+## Phased implementation direction
+
+1. **Phase A — First secure device POC:** isolated test CA; BLE/Security 2/PoP; one-time token; local ECDSA P-256 key/CSR; step-ca primary candidate compared with Vault PKI; physical ESP32-WROOM-32U interoperability; basic mTLS to isolated Mosquitto. No production CA, secrets, or tenant devices.
+2. **Phase B — Registry-backed enrollment and issuance:** eligibility, durable intent, idempotent issuer adapter/reconciliation, certificate-derived credential binding, audit, and fail-closed behavior.
+3. **Phase C — MQTT authorization and revocation:** transactional outbox, Registry-backed authorization projection, ACL/CRL publication, outage/restart reconciliation, established-session invalidation, and measured 60-second target.
+4. **Phase D — Production hardening:** offline Root CA procedures, Intermediate custody/HSM evaluation, hardware security controls, backup/recovery, rotation/revocation operations, monitoring, incident procedures, and security review.
+
+See the [M5.2.1 implementation plan](../../milestones/m5-2-1-pki-provisioning.md) for phase acceptance criteria and tests.
+
+## Production approval gates
+
+The Product Owner-approved direction is not a production authorization. Production use requires separate explicit approval after Phase A candidate comparison and engineering validation, including final CA product/operator, Root/Intermediate ceremony and key custody, qualified hardware/firmware matrix, production token/PoP operations, measured 60-second revocation behavior for existing sessions, security review, runbooks, and rollout/rollback. No production CA, secrets, enrollment endpoint, or tenant devices are authorized by this ADR alone.
 
 ## Related documents
 
