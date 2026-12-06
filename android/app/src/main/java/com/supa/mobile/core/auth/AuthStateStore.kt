@@ -1,8 +1,8 @@
-package com.supa.mobile.auth
+package com.supa.mobile.core.auth
 
 import android.content.Context
 import net.openid.appauth.AuthState
-import com.supa.mobile.security.EncryptedStringStore
+import com.supa.mobile.core.security.EncryptedStringStore
 
 class AuthStateStore(context: Context) {
     private val storage = EncryptedStringStore(context, "supa_auth")
