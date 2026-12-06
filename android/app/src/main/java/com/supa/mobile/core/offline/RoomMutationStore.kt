@@ -1,4 +1,4 @@
-package com.supa.mobile.offline
+package com.supa.mobile.core.offline
 
 class RoomMutationStore(private val dao: PendingMutationDao) : MutationStore {
     override suspend fun pending(tenantSlug: String) = dao.pendingForTenant(tenantSlug)
