@@ -8,6 +8,7 @@
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include "freertos/semphr.h"
 #include "mbedtls/platform_util.h"
 #include "network_provisioning/manager.h"
 #include "network_provisioning/scheme_ble.h"
@@ -27,6 +28,7 @@ static uint8_t s_sec2_verifier[SEC2_VERIFIER_SIZE];
 static network_prov_security2_params_t s_sec2_params;
 static EventGroupHandle_t s_events;
 static bool s_wifi_config_submitted;
+static SemaphoreHandle_t s_wifi_config_mutex;
 
 static int hex_value(char c)
 {
@@ -177,27 +179,33 @@ static esp_err_t wifi_config_endpoint(uint32_t session_id, const uint8_t *input,
     *output = NULL;
     *output_len = 0;
 
-    if (!s_wifi_config_submitted) {
-        err = decode_wifi_payload(input, input_len, &config);
-        if (err == ESP_OK) {
-            /*
-             * Reassert RAM storage immediately before every config write.
-             * Wi-Fi NVS support is also disabled in sdkconfig and init config.
-             */
-            err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+    if (s_wifi_config_mutex == NULL ||
+        xSemaphoreTake(s_wifi_config_mutex, portMAX_DELAY) != pdTRUE) {
+        err = ESP_ERR_INVALID_STATE;
+    } else {
+        if (!s_wifi_config_submitted) {
+            err = decode_wifi_payload(input, input_len, &config);
             if (err == ESP_OK) {
-                err = esp_wifi_set_config(WIFI_IF_STA, &config);
-            }
-            if (err == ESP_OK) {
-                s_wifi_config_submitted = true;
-                response = accepted;
-                err = esp_wifi_connect();
-                if (err != ESP_OK) {
-                    s_wifi_config_submitted = false;
-                    response = rejected;
+                /*
+                 * Reassert RAM storage immediately before every config write.
+                 * Wi-Fi NVS support is also disabled in sdkconfig and init config.
+                 */
+                err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+                if (err == ESP_OK) {
+                    err = esp_wifi_set_config(WIFI_IF_STA, &config);
+                }
+                if (err == ESP_OK) {
+                    s_wifi_config_submitted = true;
+                    response = accepted;
+                    err = esp_wifi_connect();
+                    if (err != ESP_OK) {
+                        s_wifi_config_submitted = false;
+                        response = rejected;
+                    }
                 }
             }
         }
+        xSemaphoreGive(s_wifi_config_mutex);
     }
 
     mbedtls_platform_zeroize(&config, sizeof(config));
@@ -238,6 +246,8 @@ void app_main(void)
 
     s_events = xEventGroupCreate();
     ESP_ERROR_CHECK(s_events == NULL ? ESP_ERR_NO_MEM : ESP_OK);
+    s_wifi_config_mutex = xSemaphoreCreateMutex();
+    ESP_ERROR_CHECK(s_wifi_config_mutex == NULL ? ESP_ERR_NO_MEM : ESP_OK);
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     ESP_ERROR_CHECK(esp_event_handler_register(
