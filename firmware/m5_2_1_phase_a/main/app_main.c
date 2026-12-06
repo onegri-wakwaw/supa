@@ -35,8 +35,8 @@
 #define NVS_SEC2_VERIFIER "sec2_verifier"
 #define SEC2_USERNAME "supa-m521"
 #define SEC2_SALT_SIZE 16
-#define SEC2_VERIFIER_MAX_SIZE 512
-#define SEC2_LINE_MAX_SIZE (48 + (SEC2_VERIFIER_MAX_SIZE * 2) + 1)
+#define SEC2_VERIFIER_SIZE 384
+#define SEC2_LINE_MAX_SIZE (48 + (SEC2_VERIFIER_SIZE * 2) + 1)
 #define PRIVATE_KEY_PEM_SIZE 2048
 #define CSR_PEM_SIZE 4096
 
@@ -135,6 +135,10 @@ static esp_err_t bootstrap_sec2_credentials(nvs_handle_t handle,
     if (err != ESP_OK) {
         goto cleanup;
     }
+    if (verifier_len != SEC2_VERIFIER_SIZE) {
+        err = ESP_ERR_INVALID_SIZE;
+        goto cleanup;
+    }
 
     err = nvs_set_blob(handle, NVS_SEC2_SALT, sec2_salt, salt_len);
     if (err == ESP_OK) {
@@ -175,8 +179,7 @@ static esp_err_t load_sec2_credentials(void)
         err = bootstrap_sec2_credentials(handle, &salt_len, &verifier_len);
     } else if (salt_err != ESP_OK || verifier_err != ESP_OK) {
         err = ESP_ERR_INVALID_STATE;
-    } else if (salt_len != SEC2_SALT_SIZE || verifier_len == 0 ||
-               verifier_len > sizeof(sec2_verifier)) {
+    } else if (salt_len != SEC2_SALT_SIZE || verifier_len != SEC2_VERIFIER_SIZE) {
         err = ESP_ERR_INVALID_SIZE;
     }
     nvs_close(handle);

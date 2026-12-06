@@ -158,7 +158,7 @@ Security 2 BLE wrong-PoP rejection, BLE interoperability, and encrypted-NVS runt
 
 ## Security 2 helper validation and size reporting
 
-The Security 2 helper now validates the expected 16-byte salt and 384-byte SRP verifier before writing outputs. UART serialization contains only salt and verifier; the PoP remains in the separate local JSON file. Both files are created exclusively with mode `0600`. Host tests cover the format/size checks and private-file behavior.
+The Security 2 helper and firmware both validate the expected 16-byte salt and exactly 384-byte SRP verifier before accepting credentials. UART serialization contains only salt and verifier; the PoP remains in the separate local JSON file. Both files are created exclusively with mode `0600`. Host tests cover the format/size checks and private-file behavior.
 
 These helper tests are not an SRP6a protocol conformance test and do not demonstrate wrong-PoP rejection. Wrong-PoP rejection, BLE Security 2 interoperability, and encrypted-NVS persistence still require physical-device testing.
 

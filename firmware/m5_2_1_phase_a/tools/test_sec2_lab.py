@@ -21,6 +21,7 @@ class Security2LabHelperTests(unittest.TestCase):
         line = format_uart_line(b"s" * 16, b"v" * 384)
         self.assertTrue(line.startswith("salt="))
         self.assertEqual(line.count(" "), 1)
+        self.assertTrue(line.endswith("\n"))
         self.assertNotIn("pop", line.lower())
         self.assertNotIn("password", line.lower())
 

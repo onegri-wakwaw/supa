@@ -22,7 +22,7 @@ def validate_srp_material(salt: bytes, verifier: bytes) -> None:
 
 def format_uart_line(salt: bytes, verifier: bytes) -> str:
     validate_srp_material(salt, verifier)
-    return f"salt={salt.hex()} verifier={verifier.hex()}\\n"
+    return f"salt={salt.hex()} verifier={verifier.hex()}\n"
 
 
 def write_private_file(path: Path, content: str) -> None:
@@ -93,7 +93,7 @@ def main() -> int:
     }
     created: list[Path] = []
     try:
-        write_private_file(output, json.dumps(payload, indent=2) + "\\n")
+        write_private_file(output, json.dumps(payload, indent=2) + "\n")
         created.append(output)
         write_private_file(bootstrap_output, format_uart_line(salt, verifier))
         created.append(bootstrap_output)

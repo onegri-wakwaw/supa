@@ -52,11 +52,11 @@ def main() -> int:
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
         with open(summary_path, "a", encoding="utf-8") as summary:
-            summary.write("### ESP32 firmware size report\\n\\n")
-            summary.write("| Artifact | Size | Limit | Headroom |\\n")
-            summary.write("|---|---:|---:|---:|\\n")
-            summary.write(f"| Bootloader | `{size:#x}` | `{ESP32_BOOTLOADER_LIMIT:#x}` | `{margin:#x}` |\\n")
-            summary.write(f"| Application | `{app_size:#x}` | `{APP_PARTITION_LIMIT:#x}` | `{app_margin:#x}` |\\n")
+            summary.write("### ESP32 firmware size report\n\n")
+            summary.write("| Artifact | Size | Limit | Headroom |\n")
+            summary.write("|---|---:|---:|---:|\n")
+            summary.write(f"| Bootloader | `{size:#x}` | `{ESP32_BOOTLOADER_LIMIT:#x}` | `{margin:#x}` |\n")
+            summary.write(f"| Application | `{app_size:#x}` | `{APP_PARTITION_LIMIT:#x}` | `{app_margin:#x}` |\n")
     return 0
 
 
