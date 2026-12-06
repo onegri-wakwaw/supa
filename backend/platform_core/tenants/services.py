@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from django.core.exceptions import ValidationError
 from django.db import connections, transaction
 
-from ..models import TenantStatus
+from ..models import Tenant, TenantStatus
 
 
 @contextmanager
