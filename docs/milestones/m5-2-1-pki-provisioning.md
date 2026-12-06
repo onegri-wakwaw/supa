@@ -2,16 +2,16 @@
 
 **Status:** Preparation only; implementation must wait for the explicit approvals listed below.
 **Base:** M5.1 Device Identity & Registry on `main`.
-**Depends on:** M5.1 registry, credential, lifecycle, assignment and audit boundaries; M2 transactional outbox; M5.2.0 Mosquitto POC on open, unmerged PR #11 (reference only).
+**Depends on:** M5.1 registry, credential, lifecycle, assignment and audit boundaries; M2 transactional outbox; completed M5.2.0 Mosquitto POC and its findings now included in `main`.
 **Architecture:** [PKI and Device Provisioning](../architecture/device-provisioning.md).
 
-This plan decomposes M5.2.1 into reviewable work. It does not approve a CA product, create a CA, generate production credentials, deploy infrastructure, or make PR #11 part of `main`.
+This plan decomposes M5.2.1 into reviewable work. It does not approve a CA product, create a CA, generate production credentials, or deploy infrastructure. PR #11's M5.2.0 POC was squash-merged into `main`; its evidence remains limited to the isolated test scope documented in [M5.2.0 POC findings](../architecture/mqtt-poc-results.md).
 
 ## Current baseline and gaps
 
 M5.1 already has `Device`, `DeviceAssignment`, `DeviceCredential`, pending/active/revoked credential states, device lifecycle and assignment safeguards, append-only audit, `DeviceCertificateVerifier`, certificate activation, and transport-principal resolution. Tenant API can attach pending metadata but cannot mint a trusted certificate. Device lifecycle/credential changes currently do not enqueue outbox invalidation events. M5.1 remains authoritative; preserve its semantics and add integration at its service boundaries.
 
-PR #11 POC evidence validates Mosquitto mTLS, CN-to-username, per-device/cross-tenant ACL behavior, ACL reload including an existing subscription, and CRL rejection for a new connection after broker restart. The PR remains open and unmerged. It does not validate Registry synchronization, production enrollment, certificate issuance/renewal, hot CRL reload, or production propagation guarantees.
+The completed M5.2.0 POC validates Mosquitto mTLS, CN-to-username mapping, per-device/cross-tenant ACL behavior, ACL reload including an existing subscription, and CRL rejection for a new connection after broker restart. Its findings are part of `main` after PR #11's squash merge. It does not validate Registry synchronization, production enrollment, certificate issuance/renewal, hot CRL reload, or production propagation guarantees; see [M5.2.0 POC findings](../architecture/mqtt-poc-results.md).
 
 ## Approval gate before implementation
 

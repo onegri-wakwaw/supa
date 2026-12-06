@@ -1,6 +1,6 @@
 # MQTT Broker Architecture
 
-**Status:** Accepted deployment direction; detailed integration choices remain subject to M5.2 proof of concept.  
+**Status:** Accepted deployment direction; CN-to-username mapping and ACL-file plugin behavior validated in M5.2.0. Registry synchronization, PKI, and production revocation operations remain open.
 **Scope:** SUPA device connectivity using self-hosted Eclipse Mosquitto.
 
 ## Decision summary
@@ -9,7 +9,7 @@ SUPA uses a self-hosted Eclipse Mosquitto 2.x broker for MQTT connectivity. The 
 
 - Django Platform Core and the M5.1 Device Registry remain the control plane and authoritative identity source.
 - Mosquitto is the MQTT data-plane endpoint for authenticated device connections and topic-level authorization.
-- A separately operated PKI issues and revokes device certificates. CA private keys are never stored in Django, PostgreSQL, the repository, or the broker container.
+- PKI signing authority is isolated from Django, PostgreSQL, and the broker. The issuer/verifier deployment and operating form remain open in Proposed ADR-019. CA private keys are never stored in Django, PostgreSQL, the repository, or the broker container.
 - Backend workers consume inbound MQTT messages and publish authorized outbound messages. They establish explicit service/tenant context when accessing tenant-owned data.
 - Broker-specific mechanisms are isolated behind an adapter/integration boundary so MQTT contracts do not depend on Mosquitto-specific APIs.
 
@@ -47,7 +47,7 @@ The integration must:
 - reject ambiguous, unknown, expired, revoked, suspended, retired, or unassigned principals;
 - ensure the authenticated identity—not a client-supplied username, payload field, or topic segment—is used for authorization.
 
-The exact certificate identity field and Mosquitto mapping mechanism are not yet selected. Mosquitto's built-in CN-to-username option and the Dynamic Security plugin are candidates for the proof of concept. The POC must demonstrate unambiguous mapping and safe runtime policy updates. Do not assume a URI SAN is automatically exposed as the broker username.
+The M5.2.0 POC validated Mosquitto's TLS client-certificate identity mapping (`use_identity_as_username true`) from certificate Common Name (CN) to broker username. The candidate canonical CN is the immutable SUPA device UUID. This is CN mapping, not URI SAN extraction. The POC validated per-identity topic ACLs using the Mosquitto ACL-file plugin and SIGHUP reload against an already-established subscription. The Device Registry must remain the authority that approves certificate identity and generates broker ACLs; a broker username alone does not prove current tenant assignment. See [M5.2.0 POC results](mqtt-poc-results.md).
 
 ## Authorization and topic policy
 
@@ -68,7 +68,7 @@ Initial direction policy:
 | command_ack | Publish | Subscribe |
 | configuration | Subscribe | Publish |
 
-The final topic names and direction matrix are versioned contracts and must be verified against the integration contract before implementation. Wildcard access is denied by default. A device must not subscribe to another device's topics or publish to another tenant's namespace.
+The topic names and direction matrix remain versioned contracts and must be verified against the integration contract before production implementation. Wildcard access is denied by default. A device must not subscribe to another device's topics or publish to another tenant's namespace.
 
 Backend publisher/subscriber identities are separate from device identities and receive only the minimum required topic permissions. Administrative broker credentials are not application credentials.
 
@@ -79,7 +79,7 @@ A valid certificate may become unauthorized before its cryptographic expiry. Aut
 - Credential revocation, device suspension/revocation/retirement, assignment release, and reassignment trigger authorization invalidation.
 - Reassignment requires old tenant permissions to be removed before the device can be activated for the destination tenant.
 - Existing broker sessions must be disconnected or otherwise prevented from using stale authorization after a security-critical change.
-- The propagation mechanism, maximum revocation latency, and failure behavior must be specified and tested in M5.2.
+- The POC verified ACL-file reload can remove topic permissions from an existing subscription without disconnecting the session. Actual Registry event propagation, CRL reload behavior, forced session termination if required, maximum revocation latency, and failure behavior must be specified and tested in M5.2.3.
 - If registry or authorization services are unavailable, new or renewed authorization fails closed. Cached policy must have a bounded lifetime and must not silently extend revoked access.
 
 ## Messaging reliability

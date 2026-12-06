@@ -1,6 +1,6 @@
 # PKI and Device Provisioning Architecture
 
-**Status:** Architecture proposal for M5.2.1; implementation decisions remain open pending Lead Architect and Product Owner review. This document does not select a CA product, trust hierarchy, bootstrap method, or production policy.
+**Status:** M5.2.1 architecture proposal; implementation decisions remain open pending Lead Architect and Product Owner review. M5.2.0 is complete and its POC evidence is included in `main`. This document does not select a CA product, trust hierarchy, bootstrap method, or production policy.
 **Owner:** Platform Core / Device Registry.
 
 ## Purpose and scope
@@ -9,7 +9,7 @@ Define the security boundaries and target flows for enrolling a registered devic
 
 M5.1 provides the platform-owned `Device` identity, `DeviceAssignment` history, `DeviceCredential` metadata, lifecycle and authorization services, audit persistence, and the `DeviceCertificateVerifier` boundary. The Registry remains the authority for device identity, credential state, lifecycle, and the current tenant assignment. A device identity is not a certificate: a device can have a history of credentials, and a certificate is usable only while its credential and current Registry authorization are valid.
 
-M5.2.0 evidence is available on open, unmerged [PR #11](https://github.com/onegri-wakwaw/supa/pull/11), head `9b53353c19f8f462d2554acfc7746ab9a3aacad2`. The POC validates Mosquitto mTLS, CN-to-username mapping, ACL isolation/reload, and CRL rejection for new connections after broker restart. It is reference evidence only, is not in `main`, and does not implement production PKI, enrollment, Registry synchronization, or live CRL reload. See the PR branch's `docs/architecture/mqtt-poc-results.md` for the test claims and limits.
+The M5.2.0 POC harness and findings are now included in `main` following PR #11's squash merge. The pinned Mosquitto POC passed 12 security assertions and validated mTLS, CN-to-username mapping, per-device/cross-tenant ACL behavior, ACL reload removing permissions from an existing subscription, and CRL rejection for new connections after broker restart. It remains reference evidence only: it does not implement production PKI, enrollment, Registry synchronization, or live CRL reload. See [M5.2.0 POC findings](mqtt-poc-results.md) for scope, CI evidence, and limitations.
 
 ## Non-negotiable security invariants
 
@@ -89,7 +89,7 @@ Prefer a **narrow, independently operated PKI issuer/verifier boundary**, using 
 
 ## Certificate identity and profile (open policy, required constraints)
 
-The M5.2.0 Mosquitto POC demonstrates that `require_certificate true` with `use_identity_as_username true` maps the certificate CN to the MQTT username and that a client-supplied CONNECT username does not override that value. The candidate CN is the immutable SUPA device UUID. This is POC evidence from PR #11, not proof of Registry synchronization or authorization.
+The M5.2.0 Mosquitto POC demonstrates that `require_certificate true` with `use_identity_as_username true` maps the certificate CN to the MQTT username and that a client-supplied CONNECT username does not override that value. The candidate CN is the immutable SUPA device UUID. This is broker-behavior evidence documented in [M5.2.0 POC findings](mqtt-poc-results.md), not proof of Registry synchronization or authorization. A URI SAN is not used as the broker username in this mapping path.
 
 Regardless of chosen profile:
 - certificate identity must resolve unambiguously to one immutable `Device.id`; tenant ID must not be the long-lived device identity;
@@ -145,6 +145,7 @@ A binding/database failure after certificate verification does not roll back the
 
 The intent, local DeviceCredential binding, audit entry, and any Registry invalidation/outbox intent that is required by approved integration may be committed atomically within PostgreSQL. The remote issuer call, CA signing, CRL publication, and broker projection/reload are external operations and cannot be included in that PostgreSQL atomic commit. Use idempotent calls, durable intent, reconciliation, audit, and deny-by-default authorization to manage the gap; do not claim a distributed atomic transaction.
 
+
 ### Initial enrollment and issuance
 
 Issuance is contingent on an eligible Registry identity and trusted bootstrap proof. The target flow above uses the durable issuance-intent protocol. A definite issuer or Registry rejection creates no usable credential; an uncertain result is reconciled, never treated as a definite failure. No certificate receives broker authorization before certificate-derived serial and fingerprint are verified and bound to its exact `DeviceCredential`.
@@ -164,7 +165,7 @@ Registry lifecycle/assignment/credential state is authoritative. Revocation requ
 
 1. In the same Registry transaction, change credential/device/assignment state using existing M5.1 semantics, append the audit record, and enqueue a versioned authorization-change event through the existing transactional outbox. Current M5.1 device services write audit records but do not yet enqueue these projection events; this is implementation work, not a claim that propagation exists today.
 2. A broker-neutral projector consumes events idempotently and recomputes from current Registry state; event payloads are invalidation hints, not trusted authorization facts. Use a monotonic revision/version or equivalent ordering so delayed events cannot reinstate stale permissions.
-3. Publish updated revocation material and least-privilege device ACL projection through the selected infrastructure adapter. For Mosquitto, ACL-file reload via SIGHUP was demonstrated in PR #11; CRL rejection was demonstrated only on a new TLS handshake after broker restart. Hot CRL reload is unproven.
+3. Publish updated revocation material and least-privilege device ACL projection through the selected infrastructure adapter. For Mosquitto, the M5.2.0 POC documented ACL-file reload via SIGHUP; CRL rejection was demonstrated only on a new TLS handshake after broker restart. Hot CRL reload is unproven; see [M5.2.0 POC findings](mqtt-poc-results.md).
 4. Remove permissions from existing subscriptions and invalidate active sessions according to an owner-approved bound. POC evidence says ACL reload stopped delivery to an existing subscription; it does not establish TCP disconnect or production Registry-to-broker propagation.
 5. Reject authorization when the projector is stale beyond its approved bound or cannot prove current status. Registry, PKI, or projection outage must not extend access by refreshing an allow cache. An already established connection must not retain indefinite stale permissions.
 6. Reconciliation compares the derived broker projection with current Registry state after restart, missed events, and operator recovery. Failure/partial publication stays deny-by-default; never publish a partially generated permissive ACL.
@@ -212,6 +213,7 @@ Until these are approved, no production CA, production certificate issuance, enr
 
 - [M5.1 Device Registry](device-registry.md)
 - [MQTT Broker Architecture](mqtt-broker.md)
+- [M5.2.0 Mosquitto POC findings](mqtt-poc-results.md)
 - [ADR-018: Self-hosted Mosquitto](adr-018-self-hosted-mosquitto.md)
 - [M5.2.1 implementation and security verification plan](../milestones/m5-2-1-pki-provisioning.md)
 - [M5.2 Device Connectivity milestone](../milestones/m5-2-device-connectivity.md)

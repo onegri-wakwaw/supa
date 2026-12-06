@@ -9,7 +9,7 @@
 
 M5.1 provides the authoritative Device Registry, assignment history, device lifecycle, `DeviceCredential` metadata, audit persistence, and `DeviceCertificateVerifier` boundary. It does not implement a CA, bootstrap trust, issuance, or enrollment.
 
-M5.2.0 Mosquitto evidence is on open, unmerged PR #11 (`9b53353c19f8f462d2554acfc7746ab9a3aacad2`), not in `main`. That POC validates selected broker behavior but not Registry synchronization, production PKI, enrollment, renewal, or live CRL reload. ADR-018 selects self-hosted Mosquitto, not a CA or PKI product.
+M5.2.0 Mosquitto POC findings and its isolated test harness are included in `main` following PR #11's squash merge. The POC validates selected broker behavior but not Registry synchronization, production PKI, enrollment, renewal, or live CRL reload; see [M5.2.0 POC findings](../mqtt-poc-results.md). ADR-018 selects self-hosted Mosquitto, not a CA or PKI product.
 
 ## Proposed direction — approval required
 

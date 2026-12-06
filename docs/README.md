@@ -30,6 +30,7 @@
 - [ADR-018: Self-hosted Mosquitto](architecture/adr-018-self-hosted-mosquitto.md)
 - [Device Registry](architecture/device-registry.md)
 - [MQTT broker architecture](architecture/mqtt-broker.md)
+- [M5.2.0 Mosquitto POC results](architecture/mqtt-poc-results.md)
 - [Device certificate provisioning](architecture/device-provisioning.md)
 - [MQTT, ESP32, attendance, and realtime contracts](architecture/integration-contracts.md)
 - [ADR-019: Proposed device PKI trust boundary](architecture/adr/0019-device-pki-trust-boundary.md) — requires owner approval
