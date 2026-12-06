@@ -6,8 +6,9 @@ This file is the repository-level operating contract. Read it before changing co
 1. Read `README.md`.
 2. Read `docs/ai-context.md` for the authoritative product and architecture context.
 3. Read `docs/architecture/decisions.md` and the relevant architecture/domain documents.
-4. Inspect the current branch, working tree, recent commits, and existing implementation before proposing changes.
-5. Treat code and tests as the implementation truth; treat approved architecture decisions as the design constraints.
+4. Read and follow `docs/standards/naming-conventions.md` for all new identifiers, paths, schemas, contracts, and documentation.
+5. Inspect the current branch, working tree, recent commits, and existing implementation before proposing changes.
+6. Treat code and tests as the implementation truth; treat approved architecture decisions as the design constraints.
 
 ## Non-negotiable boundaries
 - Build a multi-tenant platform with a Django modular monolith as the initial backend architecture.
