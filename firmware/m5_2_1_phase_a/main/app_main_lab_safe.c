@@ -151,7 +151,6 @@ static esp_err_t decode_wifi_payload(const uint8_t *input, ssize_t input_len,
         }
     }
 
-    config->sta.ssid_len = (uint8_t)ssid_len;
     if (password_len == 64U) {
         for (size_t i = 0; i < password_len; i++) {
             if (hex_value((char)config->sta.password[i]) < 0) {
