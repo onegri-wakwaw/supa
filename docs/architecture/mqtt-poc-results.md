@@ -18,8 +18,8 @@ The CI job installs Mosquitto client utilities and executes the same harness on 
 | Certificate validity | Expired client certificate is rejected |
 | Certificate identity | Certificate CN becomes the broker username |
 | Identity spoofing | MQTT CONNECT username cannot override certificate-derived CN |
-| Device publish ACL | Device may publish to its own tenant/device telemetry topic |
-| Tenant/device isolation | Device cannot publish to another tenant/device topic |
+| Device publish ACL | Platform subscriber receives telemetry published to the device's own tenant/device topic |
+| Tenant/device isolation | Unauthorized cross-tenant publish is not delivered to an authorized subscriber |
 | Device subscribe ACL | Device may subscribe to its own command topic |
 | Cross-device subscription | Device cannot receive another device's command |
 | Certificate revocation | CA-revoked certificate is rejected on a fresh TLS connection after broker restart |
