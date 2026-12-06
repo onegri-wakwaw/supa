@@ -100,9 +100,54 @@ Regardless of chosen profile:
 
 ## Certificate lifecycle
 
+### Issuance intent, idempotency, and reconciliation
+
+Issuance crosses two independent transaction domains: SUPA's PostgreSQL transaction and the external issuer's signing/recording operation. They cannot be committed atomically as one transaction. The design must assume a process crash, timeout, database outage, or lost response can occur after the issuer has signed but before Django has durably recorded the result. An error or missing response is therefore not evidence that issuance failed.
+
+Before making an external call, commit a durable **issuance intent** in a short PostgreSQL transaction. The intent has a unique immutable `issuance_id`; binds to one eligible immutable `Device.id`, current `DeviceAssignment` identity/version, authorized enrollment, and a pre-authorized credential slot/target; records the approved issuer/profile version and canonical request digest; and carries a lifecycle state, timestamps, and later the issuer's stable operation reference. The exact persistence model (a separate issuance-intent record or equivalent) is a future implementation decision: M5.1 `DeviceCredential` requires certificate serial and fingerprint, so an incomplete certificate must not be represented as an active credential. Every repeated client request for the same authorized operation resolves to the same issuance intent, not a newly created signing operation.
+
+Use the `issuance_id` (or a stable value derived from it) as the issuer idempotency key on every attempt. The key is bound to the canonical request digest; reusing it with a different device, CSR/public key, assignment binding, or profile is a conflict and must be rejected. The issuer's idempotency contract must guarantee either that replay returns the original result without signing a second certificate or that the original operation can be queried by the stable ID.
+
+If an issuer has no native idempotency support, an adapter must provide a durable operation ledger and a stable issuer-side operation reference/lookup before automatic retries are allowed. The lookup must distinguish an operation still in progress or temporarily absent from a terminal, authoritative `not issued` result; a transient `not found` response is not sufficient because the original signing request may still complete later. Retry requires issuer-side idempotency, or a definitive terminal result/fencing mechanism that prevents the original operation from signing after retry. A local ledger alone cannot prove whether an external signer completed after a lost response. If the issuer cannot provide these guarantees, an `outcome_unknown` intent must not be blindly resubmitted: quarantine it for operator reconciliation, locate/revoke any possible issued certificate, and only then authorize a new intent. Do not claim at-most-once issuance from a Django database constraint alone.
+
+#### Proposed intent state progression
+
+These are conceptual persisted states for review, not an approved schema or change to M5.1 lifecycle:
+
+| Intent state | Meaning and next action |
+|---|---|
+| `authorized` | Eligibility and approval committed; intent and idempotency key are durable; external call has not been confirmed |
+| `submitting` | Issuer call is in progress; duplicate workers must use the same key and request digest |
+| `outcome_unknown` | Timeout, lost connection, or process failure leaves issuer outcome uncertain; query by issuance ID/key, never assume failure |
+| `issued_unbound` | Issuer confirms success, but the leaf certificate is not yet verified and bound to the target `DeviceCredential`; no broker access |
+| `bound_pending_activation` | Verified serial/fingerprint/identity are durably bound to the correct pending credential; normal trusted M5.1 activation preconditions still apply |
+| `completed` | Issuance intent is reconciled and bound; credential activation remains a separate Registry lifecycle state |
+| `failed_definitive` | Issuer confirms no certificate was issued; retry only according to the same intent/key contract or close it and explicitly authorize a replacement |
+| `quarantined` | A certificate may exist but cannot be safely bound (assignment changed, identity mismatch, ambiguous response, or repeated reconciliation failure); deny access and resolve by binding only after policy checks or revocation |
+| `revocation_pending` / `revoked` | Orphan/invalid issued certificate is being revoked / revocation is confirmed; keep deny projection and audit throughout |
+
+The implementation may refine the state names, but must preserve the distinctions between definite failure, uncertain outcome, issued-but-unbound, verified binding, activation, and revocation. Credential status (`pending`, `active`, `revoked`) remains governed by the existing M5.1 `DeviceCredential`; an issuance-intent status must not make a credential active by itself.
+
+#### External call and lost-response recovery
+
+1. In a short database transaction, validate current device lifecycle and active assignment; persist the authorized intent, request digest/idempotency key, and audit record. Commit before contacting the issuer. Do not hold a database transaction or row lock open over a network call.
+2. Call the issuer with the same stable issuance ID/idempotency key and canonical request on every retry. If the result is a definite rejection-before-signing, record `failed_definitive` and its safe reason. If the connection times out or the response is ambiguous, record `outcome_unknown` if PostgreSQL is available; if it is not, leave the committed intent in its prior in-flight state for reconciliation.
+3. A reconciler queries the issuer by the stable issuance ID/key. Retry is permitted only when the issuer confirms a terminal no-issuance outcome (or an equivalent fence makes the original request unable to complete), and only with the same idempotency key and request digest. A transient not-found or in-progress status remains `outcome_unknown`. If the issuer confirms issuance, retrieve the original certificate/result and continue verification; never submit a new intent just because Django did not receive the first response. If the issuer cannot resolve the result, quarantine and escalate; do not guess.
+4. Verify the actual certificate chain/profile, proof-of-possession binding, identity, serial, issuer and fingerprint. Re-read the Registry and confirm the original device and authorized assignment/lifecycle are still eligible. A stale intent after release/reassignment/suspension cannot bind or grant access.
+5. In a separate short PostgreSQL transaction, atomically bind the verified certificate-derived serial and SHA-256 fingerprint to the exact authorized pending `DeviceCredential`/credential slot, advance the intent state, and append audit records. Unique constraints and intent ownership prevent duplicate binding. Activation remains a separate trusted M5.1 operation.
+6. Broker authorization resolves the full verified certificate to the active Registry credential and current device/assignment. Until the binding transaction commits and all M5.1 authorization conditions pass, the certificate has no authorization projection; CN alone never grants access.
+
+#### Database failure and orphan certificates
+
+If signing succeeds but PostgreSQL is unavailable, the issuer record is the evidence to reconcile later; no database record or local memory is treated as proof of a failed issue. The broker must deny the certificate because no matching active fingerprint-bound Registry credential exists. On recovery, reconciliation either verifies and binds the exact issued certificate if the original intent, device, assignment and lifecycle remain eligible, or quarantines and requests issuer revocation. If the issuer cannot revoke immediately, the orphan remains denied locally, is tracked as `revocation_pending`, raises an operational alert, and is retried/reconciled until revocation is confirmed. Never repurpose an orphan certificate for another device or tenant.
+
+A binding/database failure after certificate verification does not roll back the already-completed external signature. Retry the **local binding** idempotently against the same intent and certificate; do not issue again. If identity, request digest, assignment, profile, serial, or fingerprint does not match, quarantine and revoke rather than attaching caller-supplied metadata. If recording the quarantine also fails, the issuer-side lookup/revocation process must still make the operation discoverable and alert operators; access remains fail-closed because no Registry binding exists.
+
+The intent, local DeviceCredential binding, audit entry, and any Registry invalidation/outbox intent that is required by approved integration may be committed atomically within PostgreSQL. The remote issuer call, CA signing, CRL publication, and broker projection/reload are external operations and cannot be included in that PostgreSQL atomic commit. Use idempotent calls, durable intent, reconciliation, audit, and deny-by-default authorization to manage the gap; do not claim a distributed atomic transaction.
+
 ### Initial enrollment and issuance
 
-Use the target flow above. Issuance is contingent on an eligible Registry identity and trusted bootstrap proof. A failed signer or Registry lookup returns a denial/unavailable result and creates no usable credential. Duplicate requests must be idempotent without reissuing a second credential or exposing an existing secret.
+Issuance is contingent on an eligible Registry identity and trusted bootstrap proof. The target flow above uses the durable issuance-intent protocol. A definite issuer or Registry rejection creates no usable credential; an uncertain result is reconciled, never treated as a definite failure. No certificate receives broker authorization before certificate-derived serial and fingerprint are verified and bound to its exact `DeviceCredential`.
 
 ### Renewal and rotation
 

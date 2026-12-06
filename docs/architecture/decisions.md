@@ -35,7 +35,7 @@ These decisions establish the starting point. Material changes require a documen
 
 - Exact Django, Python, and PostgreSQL versions and dependency policy.
 - Authentication provider strategy and MFA requirements.
-- PKI implementation, bootstrap trust model, certificate identity mapping, and revocation propagation details for MQTT (see ADR-018, proposed ADR-019, and M5.2).
+- PKI implementation, bootstrap trust model, certificate identity mapping, issuer idempotency/lost-response reconciliation, and revocation propagation details for MQTT (see ADR-018, proposed ADR-019, and M5.2).
 - Attendance vendor/device models and gateway environment.
 - Whether telemetry volume warrants TimescaleDB or partitioning.
 - Tenant retention, residency, and backup policies.

@@ -37,6 +37,8 @@ See [MQTT Broker Architecture](../architecture/mqtt-broker.md), [Device Certific
 - Architecture proposal: [PKI and device provisioning](../architecture/device-provisioning.md); [ADR-019](../architecture/adr/0019-device-pki-trust-boundary.md) remains Proposed pending explicit Lead Architect/Product Owner approval.
 - Do not begin production implementation until CA/PKI, root/intermediate and custody, bootstrap, device key custody, certificate profile/identity, renewal/rotation, revocation/propagation bound, and service-boundary decisions are approved.
 - Preserve M5.1 registry/lifecycle semantics. Tenant registration alone must not authorize issuance; verified certificate metadata must bind to the exact device credential.
+- Track a durable issuance intent before calling an external issuer. Use a stable idempotency key and issuer lookup/reconciliation for timeouts or lost responses; do not assume PostgreSQL and CA operations share an atomic transaction or blindly retry an unknown outcome.
+- An issued certificate remains unauthorized until its serial and fingerprint are verified and bound to the intended `DeviceCredential`; orphan certificates are quarantined and reconciled or revoked.
 
 **Exit:** a device receives a valid unique certificate without exporting its private key; invalid or unauthorized enrollment is denied; rotation/revocation and fail-closed propagation satisfy approved and tested policies.
 

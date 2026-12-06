@@ -19,6 +19,8 @@ Keep Platform Core integration broker-neutral. A broker adapter may derive Mosqu
 
 This is a boundary recommendation, not a requirement for a new microservice. The deployment form may be a separately protected service or an existing controlled PKI capability; approval is required before implementation.
 
+Certificate issuance must be tracked by a durable, uniquely identified intent bound to an approved device, assignment and credential target. Calls to an external issuer occur outside PostgreSQL transactions and must use stable idempotency plus lookup/reconciliation. A lost response is an unknown outcome, not proof of failure. If the issuer has no native idempotency, an adapter needs a durable ledger and authoritative issuer-side reconciliation before retry; a transient not-found is not proof that an in-flight request cannot still sign. Retry requires issuer-side idempotency or a terminal no-issuance result/fence; otherwise uncertain operations must be quarantined for reconciliation/revocation rather than blindly resubmitted. Issued-but-unbound certificates remain unauthorized and must be reconciled or revoked. No single atomic transaction across PostgreSQL and an external CA is assumed.
+
 ## Decisions deliberately left open
 
 This proposal does **not** choose or approve:
@@ -52,6 +54,7 @@ The comparison is directional and does not constitute product approval. See the 
 - Device lifecycle and active assignment are checked at enrollment, issuance, activation, and transport authorization. Release/reassignment invalidates old credentials under the existing M5.1 contract.
 - Credential/lifecycle/assignment mutations need durable audit and broker-neutral invalidation events. Mosquitto ACL/CRL mechanics remain behind infrastructure adapters.
 - PKI, Registry, or projection uncertainty fails closed. Propagation and existing-session guarantees must be approved and tested before production access.
+- Issuance intent, issuer idempotency, lost-response reconciliation, and orphan-certificate revocation must be implemented without assuming atomicity across PostgreSQL and the external issuer.
 - No new service, model migration, dependency, or infrastructure is authorized by this proposal alone.
 
 ## Approval gate

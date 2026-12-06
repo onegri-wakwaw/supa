@@ -32,7 +32,6 @@
 - [MQTT broker architecture](architecture/mqtt-broker.md)
 - [Device certificate provisioning](architecture/device-provisioning.md)
 - [MQTT, ESP32, attendance, and realtime contracts](architecture/integration-contracts.md)
-- [ADR-018: Self-hosted Mosquitto](architecture/adr-018-self-hosted-mosquitto.md)
 - [ADR-019: Proposed device PKI trust boundary](architecture/adr/0019-device-pki-trust-boundary.md) — requires owner approval
 - [Security baseline](architecture/security-baseline.md)
 - [Testing and definition of done](architecture/testing-and-quality.md)
@@ -42,6 +41,7 @@
 
 - [Milestone roadmap](roadmap-and-milestones.md)
 - [M5.2 device connectivity plan](milestones/m5-2-device-connectivity.md)
+- [M5.2.1 PKI and provisioning implementation plan](milestones/m5-2-1-pki-provisioning.md)
 - [Short roadmap](roadmap.md)
 - [Local development setup](development.md)
 
