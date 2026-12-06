@@ -1,4 +1,4 @@
-package com.supa.mobile.data
+package com.supa.mobile.core.data
 
 import retrofit2.http.Body
 import retrofit2.http.DELETE
