@@ -136,7 +136,7 @@ cp "$WORKDIR/server.key" "$BROKER_DIR/server.key"
 cp "$WORKDIR/ca.crl" "$BROKER_DIR/ca.crl"
 chmod 644 "$BROKER_DIR"/*
 
-cat > "$BROKER_DIR/aclfile" <<EOF
+cat > "$WORKDIR/aclfile.initial" <<EOF
 user $DEVICE_A
 topic write platform/$TENANT_A/devices/$DEVICE_A/telemetry
 topic write platform/$TENANT_A/devices/$DEVICE_A/heartbeat
@@ -161,7 +161,6 @@ topic read platform/+/devices/+/heartbeat
 topic read platform/+/devices/+/status
 topic read platform/+/devices/+/command_ack
 EOF
-cp "$BROKER_DIR/aclfile" "$BROKER_DIR/aclfile.initial"
 
 cat > "$BROKER_DIR/mosquitto.conf" <<'EOF'
 persistence false
@@ -215,11 +214,13 @@ mqtt_sub() {
     --key "$WORKDIR/$cert.key" "$@" -t "$topic"
 }
 
-prepare_acl_permissions() {
+install_acl_file() {
+  local source_file="$1"
   docker run --rm --user 0:0 \
+    -v "$source_file:/tmp/aclfile:ro" \
     -v "$BROKER_DIR:/mosquitto/poc" \
     --entrypoint /bin/sh "$IMAGE" \
-    -c 'chown 1883:1883 /mosquitto/poc/aclfile && chmod 0600 /mosquitto/poc/aclfile'
+    -c 'cp /tmp/aclfile /mosquitto/poc/aclfile && chown 1883:1883 /mosquitto/poc/aclfile && chmod 0600 /mosquitto/poc/aclfile'
 }
 
 expect_rejected() {
@@ -231,7 +232,7 @@ expect_rejected() {
   pass "$label"
 }
 
-prepare_acl_permissions
+install_acl_file "$WORKDIR/aclfile.initial"
 start_broker
 
 # A valid certificate and its CA chain are required.
@@ -322,7 +323,7 @@ OUT="$WORKDIR/sub-revoked.out"
 mqtt_sub device-a "platform/$TENANT_A/devices/$DEVICE_A/command" -C 1 -W 4 >"$OUT" 2>&1 &
 SUB_PID=$!
 sleep 1
-cat > "$BROKER_DIR/aclfile" <<EOF
+cat > "$WORKDIR/aclfile.revoked" <<EOF
 user $PUBLISHER
 topic write platform/+/devices/+/command
 topic write platform/+/devices/+/configuration
@@ -331,7 +332,7 @@ topic read platform/+/devices/+/heartbeat
 topic read platform/+/devices/+/status
 topic read platform/+/devices/+/command_ack
 EOF
-prepare_acl_permissions
+install_acl_file "$WORKDIR/aclfile.revoked"
 docker kill --signal HUP "$CONTAINER" >/dev/null
 sleep 1
 mqtt_pub platform-publisher "platform/$TENANT_A/devices/$DEVICE_A/command" "must-not-reach-revoked-device"
