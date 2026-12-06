@@ -271,6 +271,17 @@ wait "$SUB_PID" || fail "platform subscriber did not receive device B's own tele
 grep -q "device-b-own" "$OUT" || fail "device B's own telemetry was not delivered"
 pass "device B can publish to its own tenant/device topic"
 
+# The platform service may read telemetry but must not publish telemetry.
+OUT="$WORKDIR/sub-service-write-denied.out"
+mqtt_sub platform-publisher "platform/$TENANT_A/devices/$DEVICE_A/telemetry" -C 1 -W 3 >"$OUT" 2>&1 &
+SUB_PID=$!
+sleep 1
+mqtt_pub platform-publisher "platform/$TENANT_A/devices/$DEVICE_A/telemetry" "service-must-not-publish" || true
+if wait "$SUB_PID"; then
+  fail "platform publisher wrote to a telemetry topic outside its allowed message types"
+fi
+pass "backend publisher cannot publish telemetry outside its command/configuration permissions"
+
 # QoS 1 PUBACK success alone is not proof of authorization. Assert that a
 # platform subscriber never receives a cross-tenant publish from device A.
 OUT="$WORKDIR/sub-cross-publish.out"
@@ -291,7 +302,16 @@ sleep 1
 mqtt_pub platform-publisher "platform/$TENANT_A/devices/$DEVICE_A/command" "command-for-a"
 wait "$SUB_PID" || fail "device A could not receive its own command"
 grep -q "command-for-a" "$OUT" || fail "device A received no expected command"
-pass "device can subscribe to its own command topic"
+pass "device A can subscribe to its own command topic"
+
+OUT="$WORKDIR/sub-b-own-command.out"
+mqtt_sub device-b "platform/$TENANT_B/devices/$DEVICE_B/command" -C 1 -W 5 >"$OUT" 2>&1 &
+SUB_PID=$!
+sleep 1
+mqtt_pub platform-publisher "platform/$TENANT_B/devices/$DEVICE_B/command" "command-for-b-own"
+wait "$SUB_PID" || fail "device B could not receive its own command"
+grep -q "command-for-b-own" "$OUT" || fail "device B received no expected command"
+pass "device B can subscribe to its own command topic"
 
 OUT="$WORKDIR/sub-cross.out"
 mqtt_sub device-a "platform/$TENANT_B/devices/$DEVICE_B/command" -C 1 -W 3 >"$OUT" 2>&1 &
