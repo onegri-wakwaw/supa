@@ -102,25 +102,24 @@ jobs:
     timeout-minutes: 25
     container:
       image: espressif/idf:v5.5.2
+    env:
+      IDF_PATH: /opt/esp/idf
     steps:
       - uses: actions/checkout@v4
-      - name: Confirm pinned ESP-IDF version and target
+      - name: Build and validate classic ESP32 firmware
         working-directory: firmware/m5_2_1_phase_a
         run: |
-          idf.py --version
-          test "$(idf.py --version | awk '{print $NF}')" = "5.5.2"
+          . "$IDF_PATH/export.sh"
+          idf.py --version | grep -q "5.5.2"
           idf.py set-target esp32
-      - name: Build classic ESP32 firmware
-        working-directory: firmware/m5_2_1_phase_a
-        run: idf.py build
-      - name: Validate bootloader headroom
-        working-directory: firmware/m5_2_1_phase_a
-        run: python tools/check_bootloader_margin.py
-      - name: Install pinned CSR test dependency
-        run: python -m pip install "cryptography==44.0.2"
-      - name: Run CSR profile tests
+          idf.py build
+          python tools/check_bootloader_margin.py
+      - name: Run CSR and Security 2 helper tests
         working-directory: firmware/m5_2_1_phase_a/tools
-        run: python -m unittest -v test_csr_profile.py test_sec2_lab.py
+        run: |
+          . "$IDF_PATH/export.sh"
+          python -m pip install "cryptography==44.0.2"
+          python -m unittest -v test_csr_profile.py test_sec2_lab.py
 
   android:
     name: Android native build and unit tests
