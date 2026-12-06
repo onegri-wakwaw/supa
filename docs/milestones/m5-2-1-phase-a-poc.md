@@ -35,7 +35,7 @@ CI run #484 passed all seven jobs, including both explicit ESP-IDF 5.5.2 profile
 
 ## Firmware build
 
-From the repository root, with Docker available:
+From the repository root, with ESP-IDF 5.5.2 activated in the shell (the profile builder invokes the local `idf.py`; no Docker or hardware access is needed):
 
 ```bash
 cd firmware/m5_2_1_phase_a
@@ -53,7 +53,7 @@ python3 tools/check_bootloader_margin.py \
   --partition-csv profiles/lab-safe/partitions.csv
 ```
 
-The manifest pins the ESP-IDF and Network Provisioning component; `dependencies.lock` pins the resolved component graph. The build creates ignored local `build/`, `sdkconfig`, and `managed_components/` files. The build does not flash hardware or enroll a device. The explicit guard requires at least `0x100` bytes of remaining ESP32 bootloader space; the current measured margin is only `0x110`, so this build is accepted narrowly and any bootloader growth fails the guard.
+The manifest pins the ESP-IDF and Network Provisioning component; `dependencies.lock` pins the resolved component graph. The profile builder creates separate ignored `build/production-security/` and `build/lab-safe/` directories with independent generated sdkconfig files; downloaded `managed_components/` remains ignored. These commands compile only and do not flash hardware or enroll a device. The explicit guard requires at least `0x100` bytes of remaining ESP32 bootloader space. The production-security profile currently has only `0x110` bytes of headroom; the Lab-safe profile has `0x940` bytes.
 
 ### Lab-only bootstrap, CSR retrieval, and issuance
 
