@@ -27,7 +27,9 @@ This roadmap is intentionally staged. A milestone is complete only when its exit
 
 ## M5 — Hardware integration foundation
 **Scope:** device registry; MQTT ingestion/command contracts; ESP32 firmware skeleton; attendance adapter interface; gateway skeleton.  
-**Exit criteria:** per-device auth/ACL; duplicate telemetry/event handling; command expiry/acknowledgement; attendance normalization/deduplication; device loss does not defeat local safety.
+**Exit criteria:** per-device auth/ACL; duplicate telemetry/event handling; command expiry/acknowledgement; attendance normalization/deduplication; device loss does not defeat local safety.  
+**M5.1 implementation:** see [M5.1 Device Registry](architecture/device-registry.md).  
+**M5.2 implementation plan:** see [M5.2 Device Connectivity](milestones/m5-2-device-connectivity.md).
 
 ## M6 — Realtime, notification delivery, and observability
 **Implementation:** see [M6 notification delivery](milestones/m6-notification-delivery.md).
