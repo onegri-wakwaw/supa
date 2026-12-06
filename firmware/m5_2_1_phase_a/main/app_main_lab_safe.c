@@ -354,6 +354,7 @@ static esp_err_t generate_ram_device_csr(void)
     if (ret != 0) goto cleanup;
 
     bool san_matches = false;
+    size_t san_count = 0;
     size_t uri_san_count = 0;
     for (mbedtls_x509_sequence *entry = &parsed_csr.subject_alt_names;
          entry != NULL; entry = entry->next) {
@@ -363,6 +364,7 @@ static esp_err_t generate_ram_device_csr(void)
             mbedtls_x509_free_subject_alt_name(&san_entry);
             goto cleanup;
         }
+        san_count++;
         if (san_entry.type == MBEDTLS_X509_SAN_UNIFORM_RESOURCE_IDENTIFIER) {
             uri_san_count++;
             if (san_entry.san.unstructured_name.len == (size_t)san_len &&
@@ -373,12 +375,16 @@ static esp_err_t generate_ram_device_csr(void)
         }
         mbedtls_x509_free_subject_alt_name(&san_entry);
     }
-    if (!san_matches || uri_san_count != 1U) {
+    if (!san_matches || san_count != 1U || uri_san_count != 1U) {
         ret = MBEDTLS_ERR_X509_BAD_INPUT_DATA;
         goto cleanup;
     }
 
     const mbedtls_md_info_t *sha256 = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+    if (sha256 == NULL) {
+        ret = MBEDTLS_ERR_X509_BAD_INPUT_DATA;
+        goto cleanup;
+    }
     ret = mbedtls_md(sha256, parsed_csr.raw.p, parsed_csr.raw.len, csr_digest);
     if (ret != 0) goto cleanup;
 
