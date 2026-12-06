@@ -44,7 +44,13 @@ SQLite is the lightweight default for local development. Set `DJANGO_DB_ENGINE=d
 - `GET /api/v1/me/`
 - `GET /api/v1/tenants/`
 - `GET /api/v1/tenant/modules/` with an authorized `X-Tenant-Slug` header
+- `POST /api/v1/devices/push-token/` registers/refreshes the authenticated user's FCM endpoint
+- `DELETE /api/v1/devices/push-token/` revokes only the authenticated user's FCM endpoint
 - OpenAPI schema: `/api/schema/`
 - Swagger UI: `/api/docs/`
 
+Push device tokens are global identity records, not tenant records. The API stores a SHA-256 fingerprint for uniqueness, never returns the raw token, and transfers token ownership to the currently authenticated account when a device changes account. The M4 API only registers/revokes endpoints; the outbox-driven FCM sender and harvest-availability recipient resolver are M6/M8 scope.
+
 Authentication uses Django sessions for the server-rendered web client and Authentik OIDC bearer tokens for native/API clients. The API validates RS256 signatures against the configured JWKS, exact issuer, audience, expiry, issued-at time, and explicit issuer/subject-to-SUPA-user mapping. Bearer authentication runs before tenant middleware binds transaction-local PostgreSQL RLS context. Configure the provider using `docs/security/authentik-setup.md`. Web-browser OIDC SSO and provider-wide logout remain separate follow-up work.
+
+Business relationship and portal boundaries are specified in `docs/architecture/business-connectivity.md`. Buyer/supplier relationships do not create employee memberships and do not grant cross-tenant access.
