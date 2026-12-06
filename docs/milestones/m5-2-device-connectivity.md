@@ -25,11 +25,14 @@ See [MQTT Broker Architecture](../architecture/mqtt-broker.md) and [Device Certi
 ### M5.2.0 — Architecture and technical proof of concept
 
 - Record the self-hosted Mosquitto decision in ADR-018.
-- Compare Mosquitto built-in certificate identity mapping and Dynamic Security with a custom authorization integration.
-- Demonstrate mTLS, exact certificate-to-device mapping, per-device publish/subscribe ACLs, runtime ACL changes, session invalidation, and fail-closed behavior.
-- Select the PKI/enrollment approach only after documenting trust and operational trade-offs.
+- Run the isolated broker POC in `infrastructure/mqtt/poc/` against a pinned Mosquitto 2.1 image.
+- Demonstrate mandatory mTLS, rejection of missing/untrusted/expired/revoked certificates, CN-to-username mapping, and resistance to CONNECT username spoofing.
+- Demonstrate per-device/per-tenant publish and subscribe isolation, including cross-device denial.
+- Demonstrate ACL reload against an already-established subscription; a stale session may remain connected only if its revoked topic permissions are no longer usable.
+- Compare the ACL-file plugin with Dynamic Security and record the selected authorization mechanism and limitations.
+- Keep CA product and bootstrap trust model open until a separate PKI evaluation.
 
-**Exit:** POC evidence and decisions are reviewed; no production device access is enabled by the POC.
+**Exit:** the POC is reproducible in CI, security assertions pass, results and remaining integration gaps are documented, and no production device access is enabled by the POC.
 
 ### M5.2.1 — PKI and device provisioning
 
