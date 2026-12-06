@@ -2,7 +2,7 @@ if(CONFIG_SUPA_PROFILE_LAB_SAFE)
     idf_component_register(
         SRCS "app_main_lab_safe.c"
         INCLUDE_DIRS "."
-        REQUIRES log
+        REQUIRES esp_event esp_netif esp_wifi log mbedtls network_provisioning
     )
 else()
     idf_component_register(
