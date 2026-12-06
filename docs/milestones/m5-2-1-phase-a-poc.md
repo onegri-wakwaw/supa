@@ -208,3 +208,69 @@ Latest measured sizes:
 - CSR, Security 2 helper/generator, and size-guard host tests: 18 passed.
 
 This is still software-only validation. It does not prove Flash Encryption or encrypted-NVS behavior at runtime on physical hardware, BLE Security 2 interoperability/wrong-PoP rejection, firmware CSR issuance, certificate installation, or ESP32-to-Mosquitto mTLS. The available board remains unflashed and its eFuses unchanged. The bootloader margin remains critically narrow.
+
+
+## Lab-safe CSR issuance preparation — disposable step-ca only
+
+A separate certificate template and host validator now prepare the next Phase A step: issuing a short-lived certificate from a **CSR captured from the Lab-safe firmware**, without exporting the device private key.
+
+- `tools/supa-device.tpl` constrains the leaf certificate to `keyUsage=digitalSignature`, `extendedKeyUsage=clientAuth` only, and `basicConstraints=CA:false`. This intentionally narrows Smallstep's default leaf template, which includes both `serverAuth` and `clientAuth`. See [Smallstep X.509 templates](https://smallstep.com/docs/step-ca/templates/) and [provisioner template configuration](https://smallstep.com/docs/step-cli/reference/ca/provisioner/update/).
+- `tools/validate_lab_certificate.py` checks the leaf → intermediate → root signatures, CA constraints, validity, CN, exactly one SUPA URI SAN, P-256 public-key match against the CSR, digitalSignature-only key usage, and clientAuth-only EKU.
+- The disposable lab certificate lifetime is capped at **24 hours**. The approved 90-day production certificate lifetime is not changed or implemented by this POC.
+
+After a CSR has actually been captured from the board (not yet done), run the existing disposable step-ca lab from this document and, inside that disposable CA session, use:
+
+```bash
+# CSR and device UUID come from the UART capture. Keep files outside the repo.
+DEVICE_ID='<uuid-read-from-the-captured-CSR>'
+CSR='/secure-lab-path/device.csr'
+
+python3 firmware/m5_2_1_phase_a/tools/validate_csr_profile.py \
+  --csr "$CSR" --device-id "$DEVICE_ID"
+
+docker cp "$CSR" supa-step-ca-lab:/home/step/device.csr
+docker cp firmware/m5_2_1_phase_a/tools/supa-device.tpl \
+  supa-step-ca-lab:/home/step/supa-device.tpl
+
+docker exec supa-step-ca-lab step ca provisioner update supa-poc \
+  --x509-template=/home/step/supa-device.tpl \
+  --ca-url=https://localhost:9000 \
+  --root=/home/step/certs/root_ca.crt \
+  --password-file=/home/step/secrets/password
+
+# Reload the disposable CA configuration after changing its provisioner template.
+docker kill --signal=SIGHUP supa-step-ca-lab
+
+docker exec supa-step-ca-lab step ca token "$DEVICE_ID" \
+  --ca-url=https://localhost:9000 \
+  --root=/home/step/certs/root_ca.crt \
+  --provisioner=supa-poc \
+  --san="urn:supa:device:$DEVICE_ID" \
+  --cnf-file=/home/step/device.csr \
+  --provisioner-password-file=/home/step/secrets/password \
+  --not-after=15m \
+  --output-file=/home/step/one-time.jwt
+
+docker exec supa-step-ca-lab sh -c \
+  'TOKEN=$(cat /home/step/one-time.jwt); step ca sign \
+    /home/step/device.csr /home/step/device.crt \
+    --ca-url=https://localhost:9000 \
+    --root=/home/step/certs/root_ca.crt \
+    --token="$TOKEN" --not-after=24h \
+    --provisioner-password-file=/home/step/secrets/password'
+
+docker cp supa-step-ca-lab:/home/step/device.crt /secure-lab-path/device.crt
+docker cp supa-step-ca-lab:/home/step/certs/intermediate_ca.crt /secure-lab-path/intermediate_ca.crt
+docker cp supa-step-ca-lab:/home/step/certs/root_ca.crt /secure-lab-path/root_ca.crt
+
+python3 firmware/m5_2_1_phase_a/tools/validate_lab_certificate.py \
+  --csr "$CSR" \
+  --certificate /secure-lab-path/device.crt \
+  --intermediate /secure-lab-path/intermediate_ca.crt \
+  --root /secure-lab-path/root_ca.crt \
+  --device-id "$DEVICE_ID"
+```
+
+The template update and signing commands apply only to the temporary `supa-step-ca-lab` container. The CA's private keys remain in its disposable temporary volume; only public CSR/certificate/CA certificates are copied out. Do not use production CA credentials, and do not commit CSR/certificate material or any CA state to the repository.
+
+**Evidence boundary:** this is host-side preparation and automated validation only. No firmware-generated CSR has been captured from the ESP32, no certificate has been issued from such a CSR, and the firmware does not yet load or validate a certificate, trust anchor, or perform MQTT mTLS. The separate synthetic host-CSR step-ca experiment remains the only CA issuance actually demonstrated so far.
