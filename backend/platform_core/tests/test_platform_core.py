@@ -207,3 +207,23 @@ def test_openapi_schema_and_swagger_docs_are_available(user):
     assert schema.status_code == 200
     assert "openapi" in schema.data
     assert docs.status_code == 200
+
+
+@pytest.mark.django_db
+def test_domain_model_packages_preserve_legacy_app_label_and_manager_path():
+    from django.apps import apps
+    from platform_core.models import ExternalIdentity, PushDevice, UserManager
+    from platform_core.models.audit import AuditEvent as DomainAuditEvent
+    from platform_core.models.events import OutboxEvent as DomainOutboxEvent
+    from platform_core.models.identity import User as DomainUser
+    from platform_core.models.iam import Membership as DomainMembership
+    from platform_core.models.modules import ModuleManifest as DomainModuleManifest
+    from platform_core.models.tenants import Tenant as DomainTenant
+
+    models = (
+        DomainUser, DomainTenant, DomainMembership, DomainModuleManifest,
+        DomainAuditEvent, DomainOutboxEvent, ExternalIdentity, PushDevice,
+    )
+    assert all(model._meta.app_label == "platform_core" for model in models)
+    assert apps.get_model("platform_core", "User") is DomainUser
+    assert UserManager.__module__ == "platform_core.models"
