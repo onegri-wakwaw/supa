@@ -161,7 +161,8 @@ cat > "$WORKDIR/mosquitto.conf" <<'EOF'
 persistence false
 log_dest stdout
 allow_anonymous false
-global_plugin /usr/lib/mosquitto_acl_file.so\nplugin_opt_acl_file /mosquitto/poc/aclfile
+global_plugin /usr/lib/mosquitto_acl_file.so
+plugin_opt_acl_file /mosquitto/poc/aclfile
 
 listener 18883
 protocol mqtt
