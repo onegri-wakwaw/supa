@@ -30,6 +30,7 @@ This roadmap is intentionally staged. A milestone is complete only when its exit
 **Exit criteria:** per-device auth/ACL; duplicate telemetry/event handling; command expiry/acknowledgement; attendance normalization/deduplication; device loss does not defeat local safety.
 
 ## M6 — Realtime, notification delivery, and observability
+**Implementation:** see [M6 notification delivery](milestones/m6-notification-delivery.md).
 **Scope:** tenant-authorized WebSockets; outbox-driven FCM delivery worker; recipient resolution interfaces; notification preferences and quiet hours; provider token cleanup; metrics, structured logs, traces, dashboards, alerting.  
 **Exit criteria:** tenant/relationship recipient isolation tests; event-to-delivery correlation; deduplicated retries; invalid tokens deactivated; notification delivery lag and failure indicators are actionable.
 
@@ -38,10 +39,12 @@ This roadmap is intentionally staged. A milestone is complete only when its exit
 **Exit criteria:** agreed SLO/RPO/RTO; successful restore drill; security review; deployment and rollback runbooks.
 
 ## M8 — Business connectivity and role-specific portals
+**Implementation:** see [M8 business connectivity](milestones/m8-business-connectivity.md).
 **Scope:** global buyer/supplier identities; directional tenant-owned relationships and granular permissions; separate Buyer, Supplier, and Producer portal experiences; producer catalog/offer publication; harvest availability projection from authoritative stock; buyer availability subscriptions; relationship-aware notifications.  
 **Exit criteria:** one identity can act in multiple portal contexts; every portal/API route enforces its own scope; buyers and suppliers see only records belonging to their active relationship; tenant isolation and cross-counterparty denial tests pass; offer availability reconciles with eligible harvest stock.
 
 ## M9 — Commercial transactions and fulfilment
+**Implementation:** see [M9 commercial transactions](milestones/m9-commercial-transactions.md).
 **Scope:** buyer orders; atomic stock reservations; idempotent order creation; snapshot prices/fees/terms; supplier purchase orders; delivery/receiving; proof-of-delivery and private media; settlement and reconciliation.  
 **Exit criteria:** concurrent buyers cannot oversell stock; replayed requests do not duplicate orders/reservations; historical price snapshots remain unchanged after catalog updates; delivery and settlement transitions are auditable.
 
