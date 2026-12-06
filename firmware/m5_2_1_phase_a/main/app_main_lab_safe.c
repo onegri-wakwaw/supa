@@ -516,7 +516,7 @@ void app_main(void)
         ESP_ERROR_CHECK(ESP_FAIL);
     }
 
-    err = generate_ram_device_csr();
+    esp_err_t err = generate_ram_device_csr();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "RAM-only P-256 key/CSR generation failed closed (0x%x)",
                  (unsigned)err);
