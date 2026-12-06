@@ -9,18 +9,11 @@ from pathlib import Path
 
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from validate_csr_profile import validate_csr_profile
-
-
-def _load_certificate(path: Path, label: str) -> x509.Certificate:
-    try:
-        return x509.load_pem_x509_certificate(path.read_bytes())
-    except (OSError, ValueError) as error:
-        raise ValueError(f"{label} is not a readable PEM certificate") from error
 
 
 def _require_validity(cert: x509.Certificate, now: datetime, label: str) -> None:
@@ -79,6 +72,12 @@ def validate_lab_certificate(
             raise ValueError(f"{label} CA is missing BasicConstraints") from error
         if not constraints.ca:
             raise ValueError(f"{label} certificate is not a CA")
+        try:
+            ca_usage = ca_cert.extensions.get_extension_for_class(x509.KeyUsage).value
+        except x509.ExtensionNotFound as error:
+            raise ValueError(f"{label} CA is missing KeyUsage") from error
+        if not ca_usage.key_cert_sign:
+            raise ValueError(f"{label} CA cannot sign certificates")
 
     try:
         leaf_constraints = certificate.extensions.get_extension_for_class(
@@ -100,7 +99,7 @@ def validate_lab_certificate(
     except x509.ExtensionNotFound as error:
         raise ValueError("device certificate is missing SAN") from error
     uris = san.get_values_for_type(x509.UniformResourceIdentifier)
-    if uris != [f"urn:supa:device:{expected_device_id}"]:
+    if len(san) != 1 or uris != [f"urn:supa:device:{expected_device_id}"]:
         raise ValueError("device certificate must contain exactly the expected SUPA URI SAN")
 
     public_key = certificate.public_key()
