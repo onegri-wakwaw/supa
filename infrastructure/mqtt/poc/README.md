@@ -15,7 +15,7 @@ Run:
 bash infrastructure/mqtt/poc/run.sh
 ```
 
-The harness pins the test image to `eclipse-mosquitto:2.1.4`. Override with `MQTT_POC_IMAGE` only when deliberately testing another version. `MQTT_POC_PORT` defaults to `18883`.
+The harness pins the test image to `eclipse-mosquitto:2.1.4-alpine`. Override with `MQTT_POC_IMAGE` only when deliberately testing another version. `MQTT_POC_PORT` defaults to `18883`.
 
 ## What it verifies
 
