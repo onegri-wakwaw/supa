@@ -66,8 +66,8 @@ M5.2.0 must prove the selected Mosquitto integration before production implement
 - unambiguous mapping from certificate identity to one immutable SUPA `device_id`;
 - per-device publish/subscribe authorization for the agreed topic matrix;
 - denial of cross-device and cross-tenant topic access;
-- runtime ACL updates and active-session invalidation after credential/device/assignment changes;
-- safe behavior during broker restart and registry/authorization service outage;
+- runtime ACL updates and loss of topic permissions for an already-established subscription (the POC simulates ACL removal; wiring actual credential/device/assignment events to this update is a later integration test);
+- broker restart and CRL rejection for new connections; registry/authorization service outage behavior is verified with the Device Registry integration in M5.2.3;
 - least-privilege backend service identities;
 - observability without logging private keys or secrets.
 
