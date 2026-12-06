@@ -1,12 +1,12 @@
-package com.supa.mobile.notifications
+package com.supa.mobile.core.notifications
 
 import android.content.Context
 import android.provider.Settings
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
-import com.supa.mobile.data.PushDeviceRegistrationDto
-import com.supa.mobile.data.PushDeviceRevocationDto
-import com.supa.mobile.data.SupaApiClient
+import com.supa.mobile.core.data.PushDeviceRegistrationDto
+import com.supa.mobile.core.data.PushDeviceRevocationDto
+import com.supa.mobile.core.data.SupaApiClient
 import kotlinx.coroutines.tasks.await
 
 class PushTokenManager(private val context: Context) {
