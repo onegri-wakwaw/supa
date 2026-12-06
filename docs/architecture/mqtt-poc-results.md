@@ -5,7 +5,7 @@
 
 ## Test design
 
-The reproducible harness is [`infrastructure/mqtt/poc/run.sh`](../../infrastructure/mqtt/poc/run.sh). It creates a disposable CA, server certificate, two device certificates, one backend publisher certificate, an untrusted certificate, an expired certificate, and a revocation list. It launches a pinned Mosquitto 2.1.4 container bound only to loopback and removes the temporary workspace on exit.
+The reproducible harness is [`infrastructure/mqtt/poc/run.sh`](../../infrastructure/mqtt/poc/run.sh). It creates a disposable CA, server certificate, two device certificates, one backend publisher certificate, an untrusted certificate, an expired certificate, and a revocation list. It launches a pinned Mosquitto 2.1.4-alpine container bound only to loopback and removes the temporary workspace on exit.
 
 The CI job installs Mosquitto client utilities and executes the same harness on every relevant pull request.
 
