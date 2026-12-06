@@ -1,76 +1,74 @@
 # M5.2.0 — Mosquitto POC Findings
 
-**Status:** Harness and CI job committed; execution result pending CI.  
-**Scope:** Isolated technical validation only. No production broker or device credentials are used.
+**Status:** <span>Completed — CI run #377 passed.</span>  
+**Scope:** Isolated technical validation only. No production broker, CA, or device credentials are used.
 
 ## Test design
 
-The reproducible harness is [`infrastructure/mqtt/poc/run.sh`](../../infrastructure/mqtt/poc/run.sh). It creates a disposable CA, server certificate, two device certificates, one backend publisher certificate, an untrusted certificate, an expired certificate, and a revocation list. It launches a pinned Mosquitto 2.1.4-alpine container bound only to loopback and removes the temporary workspace on exit.
+The reproducible harness is [`infrastructure/mqtt/poc/run.sh`](../../infrastructure/mqtt/poc/run.sh). It creates disposable CA, server, device, and service certificates, plus untrusted/expired certificates and a CRL. It launches a pinned `eclipse-mosquitto:2.1.4-alpine` container bound only to loopback. Temporary private keys are deleted on exit; the broker container receives only its server key, public CA certificate, CRL, ACL file, and configuration.
 
-The CI job installs Mosquitto client utilities and executes the same harness on every relevant pull request.
+## Verified results
 
-## Behavior under test
+**12/12 POC assertions passed.** The same run also passed all five repository CI jobs.
 
-| Area | Assertion |
+| Area | Verified behavior |
 |---|---|
-| mTLS required | Connection without a client certificate is rejected |
-| Trust chain | Certificate from an untrusted CA is rejected |
-| Certificate validity | Expired client certificate is rejected |
+| mTLS required | A client without a certificate is rejected |
+| Trust chain | A certificate from an untrusted CA is rejected |
+| Certificate validity | An expired client certificate is rejected |
 | Certificate identity | Certificate CN becomes the broker username |
-| Identity spoofing | MQTT CONNECT username cannot override certificate-derived CN |
-| Device publish ACL | Platform subscriber receives telemetry published to the device's own tenant/device topic |
-| Tenant/device isolation | Unauthorized cross-tenant publish is not delivered to an authorized subscriber |
-| Device subscribe ACL | Device may subscribe to its own command topic |
-| Cross-device subscription | Device cannot receive another device's command |
-| Backend service least privilege | Platform publisher can send commands but cannot publish telemetry |
+| Identity spoofing | A forged MQTT CONNECT username cannot override certificate-derived CN |
+| Device publish ACL | Platform subscriber receives telemetry published by a device to its own tenant/device topic |
+| Cross-tenant publish | Unauthorized cross-tenant publication is not delivered |
+| Device subscribe ACL | Device A and Device B can each subscribe to their own command topic |
+| Cross-device subscription | Device A cannot receive Device B's command |
+| Backend service least privilege | Platform publisher can publish commands but cannot publish telemetry |
 | Certificate revocation | CA-revoked certificate is rejected on a fresh TLS connection after broker restart |
-| Active subscription authorization | ACL removal plus SIGHUP revokes an already-established subscription without requiring a broker restart |
+| Active subscription authorization | ACL removal plus SIGHUP revokes an existing subscription's ability to receive messages without broker restart |
 
-## Preliminary architecture conclusion
+**CI evidence:** [Run #377 — all five jobs passed](https://github.com/onegri-wakwaw/supa/actions/runs/47616130591).  
+**Tested commit:** `5cdcd53671d103c2351ae739706bfefbb0f64fd0`.
 
-The POC candidate is:
+## M5.2.0 architecture outcome
+
+The validated implementation candidate for the next integration stage is:
 
 - mTLS on the Mosquitto device listener;
 - `require_certificate true`;
-- `use_identity_as_username true`, mapping certificate CN to the broker username;
-- canonical CN candidate: immutable SUPA device UUID;
-- Mosquitto ACL-file plugin with generated per-identity ACL entries;
-- ACL reload after registry assignment/lifecycle changes;
-- CRL enforcement for new TLS handshakes.
+- `use_identity_as_username true`, mapping certificate Common Name (CN) to broker username;
+- canonical device CN candidate: immutable SUPA device UUID;
+- Mosquitto ACL-file plugin with generated per-identity topic ACL entries;
+- ACL-file reload on SIGHUP to revoke topic permissions, including existing subscriptions;
+- CRL checking for new TLS handshakes.
 
-This POC focuses on the ACL-file plugin because a registry-generated per-device topic policy is sufficient for the current topic matrix. The Dynamic Security plugin is not exercised here; it remains an alternative if future requirements justify a role/client management plane. Any adoption would still need a tested mapping to certificate identity and authoritative synchronization with the Device Registry.
+This is CN mapping, not URI SAN extraction. The POC proves broker behavior and topic policy, not the Registry-to-broker integration.
 
-## Important security boundary
+The ACL-file plugin is the preferred candidate for the current straightforward per-device topic matrix. Dynamic Security was not exercised in this POC and remains an alternative if SUPA later needs its role/client management model. No custom authorization plugin or CA product is selected here.
 
-The harness proves broker-level certificate CN mapping and topic ACL behavior. It does **not** implement or prove the production synchronization adapter between Mosquitto and the Device Registry.
+## Security boundaries and remaining work
 
-Before M5.2.3 production authorization:
-- only the trusted provisioning/CA process may issue certificates for registered device UUIDs;
-- certificate serial/fingerprint must be checked against the active `DeviceCredential` record;
-- device lifecycle and active `DeviceAssignment` must be checked before generating ACL entries;
-- release, reassignment, suspension, and revocation must atomically update the registry/audit state and trigger ACL/CRL publication;
-- ACL generation must be deterministic, atomic, validated before reload, and fail closed on invalid output;
-- the platform publisher must remain a separate service principal with narrowly scoped message-type permissions;
-- the ACL reload/CRL propagation latency must be measured and assigned an operational bound.
+M5.2.0 does **not** implement or prove production synchronization between Mosquitto and the M5.1 Device Registry. Before production authorization in M5.2.3:
 
-An ACL reload can revoke topic permissions while a TCP/MQTT session remains connected. The security requirement is that the existing session can no longer use the revoked subscription or publish permission; forced TCP disconnect is not required by this POC if that property is verified. Certificate revocation for a new handshake is tested separately.
+- trusted provisioning/CA services must issue certificates only for approved registered devices;
+- certificate serial/fingerprint must be bound to the active `DeviceCredential`, not accepted solely because its CN matches a UUID;
+- current device lifecycle and active `DeviceAssignment` must be checked before generating ACL entries;
+- release, reassignment, suspension, and revocation must update registry/audit state and trigger deterministic, atomic ACL/CRL publication;
+- invalid ACL output or unavailable authorization state must fail closed;
+- production publisher identities must be tenant-scoped or otherwise constrained by the backend's explicit authorization. The broad platform publisher ACL in this POC is a test-only service principal, not a production tenant permission template;
+- ACL/CRL propagation latency and recovery behavior must have a measured operational bound.
+
+An ACL reload prevents an existing session from using revoked topic permissions, but does not itself disconnect the TCP/MQTT session. The POC verifies that an already-established subscription stops receiving messages. If a future security requirement mandates immediate connection termination, add and test a separate session-kick mechanism.
+
+CRL rejection was tested for a new connection after broker restart. Hot-reloading a changed CRL without restart was **not** tested. Do not claim immediate CRL propagation until that behavior or an alternative revocation mechanism is verified.
 
 ## Not covered
 
-- Django Registry-to-broker synchronization or authorization cache failure behavior;
-- active session invalidation by device assignment release/reassignment through real platform events;
-- certificate issuance policy and CA key custody;
-- OCSP, automated CRL distribution, or maximum production revocation latency;
+- Django Registry-to-broker synchronization or authorization-cache outage behavior;
+- actual lifecycle-event synchronization for suspension, release, and reassignment;
+- CA software, root/intermediate key custody, enrollment bootstrap, or certificate renewal;
+- hot CRL reload, OCSP, or a production revocation-latency objective;
 - hardware-backed private keys and ESP32 TLS interoperability;
 - production load, availability, backup/restore, or broker failover;
-- MQTT ingestion worker, freshness, deduplication, telemetry schema, or commands.
+- MQTT ingestion worker, freshness, deduplication, telemetry schema, or complete command lifecycle.
 
 These remain M5.2.1 onward or explicit M5.2.3 integration acceptance criteria.
-
-## CI result
-
-The result is intentionally not pre-filled. Update this section only after the GitHub Actions job has actually run:
-
-- Workflow: `CI`
-- Job: `Mosquitto mTLS and ACL proof of concept`
-- Result: pending
