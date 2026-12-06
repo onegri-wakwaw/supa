@@ -1,6 +1,6 @@
 # M5.2.0 — Mosquitto POC Findings
 
-**Status:** <span>Completed — CI run #377 passed.</span>  
+**Status:** Completed — CI run #377 passed.  
 **Scope:** Isolated technical validation only. No production broker, CA, or device credentials are used.
 
 ## Test design
