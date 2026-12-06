@@ -60,8 +60,10 @@ async def main() -> int:
         security = esp_prov.get_security(2, sec_patch, username, pop)
         if security is None or not await esp_prov.establish_session(transport, security):
             raise RuntimeError("Security 2 session failed; check the one-device PoP")
-        accepted = await esp_prov.custom_data(transport, security, payload)
-        if accepted is not True:
+        request = esp_prov.prov.custom_data_request(security, payload)
+        encrypted_response = await transport.send_data("custom-data", request)
+        response = security.decrypt_data(esp_prov.prov.tobytes(encrypted_response))
+        if response.decode("utf-8") != "CONFIG_ACCEPTED":
             raise RuntimeError("Device rejected the custom Wi-Fi configuration request")
         print("The device accepted the Wi-Fi configuration request.")
         print("Check the UART log for connection state; credentials are not printed here.")
