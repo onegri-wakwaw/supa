@@ -1,6 +1,6 @@
 # M5.2 — Device Connectivity & MQTT Infrastructure
 
-**Status:** Planned; implementation has not started.  
+**Status:** M5.2.0 POC harness is under CI validation; M5.2.1 onward has not started.  
 **Depends on:** M5.1 Device Identity & Registry and M2 persistence/integration foundations.
 
 ## Goal
