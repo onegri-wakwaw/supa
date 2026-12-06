@@ -403,7 +403,7 @@ static esp_err_t generate_or_load_csr(const char *device_id)
             parsed_subject, sizeof(parsed_subject), &parsed_csr.subject);
         if (subject_result < 0 || strcmp(parsed_subject, subject) != 0 ||
             mbedtls_pk_get_type(&parsed_csr.pk) != MBEDTLS_PK_ECKEY ||
-            mbedtls_pk_ec(parsed_csr.pk)->grp.id != MBEDTLS_ECP_DP_SECP256R1) {
+            mbedtls_pk_ec(parsed_csr.pk)->MBEDTLS_PRIVATE(grp).id != MBEDTLS_ECP_DP_SECP256R1) {
             ret = ESP_ERR_INVALID_ARG;
         }
     }
