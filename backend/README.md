@@ -2,6 +2,17 @@
 
 Django modular-monolith application.
 
+## Repository boundaries
+
+- `backend/config/` contains Django deployment and project configuration.
+- `backend/platform_core/` owns platform-wide identity, tenant lifecycle, authorization, module entitlements, and shared platform services.
+- `backend/modules/` is the home for independently bounded business capabilities as they are implemented.
+- `backend/integrations/` owns external provider, device, and protocol adapters.
+- `backend/shared/` is reserved for cross-cutting technical primitives, not business-domain logic.
+- Root `web/` owns Django templates and static presentation assets. Python request handlers and Django URL/view integration remain in `backend/webapp/`.
+
+The platform-core and module package boundaries are being introduced incrementally under ADR-018. Do not rename Django app labels, migration paths, database tables, or public API routes as a side effect of filesystem organization.
+
 ## M1 — Platform core
 
 The executable Django project establishes global email-based human identity, tenant registry and multi-tenant membership, separate platform roles and tenant roles, server-validated tenant selection, and platform-controlled module catalog installation and tenant entitlements.
