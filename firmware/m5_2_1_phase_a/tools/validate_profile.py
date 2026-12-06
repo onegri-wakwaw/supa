@@ -47,14 +47,16 @@ def validate(profile: str, sdkconfig: Path, partitions: Path) -> None:
         require(cfg, "CONFIG_SUPA_PROFILE_LAB_SAFE", "y")
         for key in (
             "CONFIG_SECURE_FLASH_ENC_ENABLED",
-            "CONFIG_SECURE_BOOT",
+            "CONFIG_SECURE_FLASH_REQUIRE_ALREADY_ENABLED",
+            "CONFIG_SECURE_BOOT_V2_ENABLED",
             "CONFIG_NVS_ENCRYPTION",
             "CONFIG_NVS_SEC_KEY_PROTECT_USING_FLASH_ENC",
             "CONFIG_ESP_WIFI_NVS_ENABLED",
             "CONFIG_BT_NIMBLE_NVS_PERSIST",
         ):
             require(cfg, key, "n")
-        require(cfg, "CONFIG_LOG_MAXIMUM_LEVEL_INFO", "y")
+        require(cfg, "CONFIG_LOG_MAXIMUM_LEVEL", "3")
+        require(cfg, "CONFIG_LOG_DEFAULT_LEVEL_INFO", "y")
         if any(len(row) > 2 and row[0] == "nvs_keys" for row in rows):
             raise ValueError("lab-safe partition table must not contain nvs_keys")
         if any(len(row) > 5 and "encrypted" in row[5].lower() for row in rows):
