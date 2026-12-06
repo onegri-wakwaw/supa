@@ -85,6 +85,17 @@ jobs:
       - name: Validate Compose configuration
         run: docker compose config --quiet
 
+  mqtt-security-poc:
+    name: Mosquitto mTLS and ACL proof of concept
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MQTT client tools
+        run: sudo apt-get update && sudo apt-get install -y mosquitto-clients openssl
+      - name: Run isolated mTLS, topic ACL, CRL, and live-reload tests
+        run: bash infrastructure/mqtt/poc/run.sh
+
   android:
     name: Android native build and unit tests
     runs-on: ubuntu-latest
