@@ -251,6 +251,13 @@ static esp_err_t generate_ram_device_csr(void)
         return ESP_ERR_INVALID_STATE;
     }
 
+    mbedtls_entropy_init(&entropy);
+    mbedtls_ctr_drbg_init(&rng);
+    mbedtls_pk_init(&s_device_key);
+    key_initialized = true;
+    mbedtls_x509write_csr_init(&request);
+    mbedtls_x509_csr_init(&parsed_csr);
+
     esp_fill_random(uuid, sizeof(uuid));
     uuid[6] = (uint8_t)((uuid[6] & 0x0fU) | 0x40U);
     uuid[8] = (uint8_t)((uuid[8] & 0x3fU) | 0x80U);
@@ -275,13 +282,6 @@ static esp_err_t generate_ram_device_csr(void)
         err = ESP_ERR_INVALID_SIZE;
         goto cleanup;
     }
-
-    mbedtls_entropy_init(&entropy);
-    mbedtls_ctr_drbg_init(&rng);
-    mbedtls_pk_init(&s_device_key);
-    key_initialized = true;
-    mbedtls_x509write_csr_init(&request);
-    mbedtls_x509_csr_init(&parsed_csr);
 
     ret = mbedtls_ctr_drbg_seed(&rng, mbedtls_entropy_func, &entropy,
                                 (const unsigned char *)"supa-m521-lab-ram-key", 21);
