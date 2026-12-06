@@ -22,6 +22,14 @@ class FirmwareSizeGuardTests(unittest.TestCase):
             )
             self.assertEqual(derive_limits(root / "sdkconfig", root / "partitions.csv"), (0x7000, 0x200000))
 
+    def test_requires_bootloader_offset_from_sdkconfig(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "sdkconfig").write_text('CONFIG_IDF_TARGET="esp32"\\nCONFIG_PARTITION_TABLE_OFFSET=0x8000\\n', encoding="utf-8")
+            (root / "partitions.csv").write_text("factory, app, factory, 0x20000, 2M,\\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "CONFIG_BOOTLOADER_OFFSET_IN_FLASH"):
+                derive_limits(root / "sdkconfig", root / "partitions.csv")
+
     def test_rejects_non_classic_esp32(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

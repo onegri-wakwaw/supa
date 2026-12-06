@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 
 MINIMUM_MARGIN = 0x100
-BOOTLOADER_FLASH_OFFSET = 0x1000
 
 def read_sdkconfig(path: Path) -> dict[str, str]:
     if not path.is_file():
@@ -54,7 +53,10 @@ def derive_limits(sdkconfig_path: Path, partition_csv: Path) -> tuple[int, int]:
         table_offset = parse_size(config["CONFIG_PARTITION_TABLE_OFFSET"])
     except KeyError as error:
         raise ValueError("missing CONFIG_PARTITION_TABLE_OFFSET") from error
-    bootloader_offset = parse_size(config.get("CONFIG_BOOTLOADER_OFFSET_IN_FLASH", hex(BOOTLOADER_FLASH_OFFSET)))
+    try:
+        bootloader_offset = parse_size(config["CONFIG_BOOTLOADER_OFFSET_IN_FLASH"])
+    except KeyError as error:
+        raise ValueError("missing CONFIG_BOOTLOADER_OFFSET_IN_FLASH") from error
     bootloader_limit = table_offset - bootloader_offset
     if bootloader_limit <= 0:
         raise ValueError("derived bootloader region is not positive")

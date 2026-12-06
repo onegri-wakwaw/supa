@@ -130,7 +130,7 @@ The one-time token is consumed by a signing attempt. If an issuance attempt has 
 - CSR code now persists the public request, validates it against its private key and the expected SAN URI, and prints it on UART; this source/build path has **not** run on hardware and no firmware-produced CSR has been issued. The earlier CA software test used a synthetic host CSR only; its chain and key match do not demonstrate firmware enrollment.
 - M5.2.0 broker harness: separate proof and separate CA; run independently using `bash infrastructure/mqtt/poc/run.sh` where Docker, OpenSSL, `mosquitto_pub`, and `mosquitto_sub` are installed.
 - Android, backend enrollment/Registry integration, live MQTT device interoperability, Ruff/Django, and physical hardware acceptance are not demonstrated by these two software POCs.
-- The latest firmware image is `0x102a70` bytes, fitting the `0x200000`-byte factory partition with `0xfcdf0` bytes (about 49%) free. The `0x6ef0`-byte bootloader leaves only `0x110` bytes (1%) margin; the checked-in build guard enforces a `0x100`-byte minimum. Any build that drops below that margin fails and must be reduced/reworked before acceptance.
+- The latest GitHub Actions firmware image (run #411, commit `b7a5d26`) is `0x103210` bytes, fitting the `0x200000`-byte factory partition with `0xfcdf0` bytes (about 49%) free. The `0x6ef0`-byte bootloader leaves only `0x110` bytes (1%) margin; the checked-in build guard enforces a `0x100`-byte minimum. Any build that drops below that margin fails and must be reduced/reworked before acceptance.
 
 ## Next acceptance work
 
@@ -166,6 +166,6 @@ The size guard now reports both the bootloader and application image, enforces a
 
 ## Follow-up validation hardening
 
-The bootloader maximum is derived from generated ESP-IDF sdkconfig (CONFIG_PARTITION_TABLE_OFFSET minus CONFIG_BOOTLOADER_OFFSET_IN_FLASH), rather than duplicated as a fixed size constant. The factory application limit is parsed from the configured partitions.csv. Host tests cover size suffix parsing, derived classic-ESP32 limits, and rejection of a different target.
+The bootloader maximum is derived from generated ESP-IDF sdkconfig (CONFIG_PARTITION_TABLE_OFFSET minus CONFIG_BOOTLOADER_OFFSET_IN_FLASH); both values are required and no fallback size is silently assumed. The factory application limit is parsed from the configured partitions.csv. Host tests cover size suffix parsing, derived classic-ESP32 limits, and rejection of a different target.
 
 The CI integration test invokes the real pinned Espressif SRP6a generator twice with isolated temporary output paths. It checks unique PoP/salt/verifier values, exact salt/verifier lengths, UART payload serialization, and mode 0600; it captures subprocess output so PoP values are not written to CI logs. This remains a software generator test, not BLE Security 2 interoperability or wrong-PoP rejection.
