@@ -1,8 +1,10 @@
-"""Compatibility imports; implementation lives in the identity domain."""
-from .identity.authentication import (
-    OIDCBearerAuthentication,
-    authenticate_bearer_token,
-    verify_access_token,
-)
+"""Compatibility module alias for the identity authentication implementation.
 
-__all__ = ["OIDCBearerAuthentication", "authenticate_bearer_token", "verify_access_token"]
+Aliasing the module (rather than copying names) preserves monkeypatching and
+runtime instrumentation through the historical import path.
+"""
+import sys
+
+from .identity import authentication as _implementation
+
+sys.modules[__name__] = _implementation
