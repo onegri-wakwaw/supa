@@ -1,6 +1,6 @@
 # MQTT Broker Architecture
 
-**Status:** Accepted deployment direction; CN-to-username mapping and ACL-file plugin behavior validated in M5.2.0. Registry synchronization, PKI, and production revocation operations remain open.  
+**Status:** Accepted deployment direction; CN-to-username mapping and ACL-file plugin behavior validated in M5.2.0. Registry synchronization, PKI, and production revocation operations remain open.
 **Scope:** SUPA device connectivity using self-hosted Eclipse Mosquitto.
 
 ## Decision summary
@@ -9,7 +9,7 @@ SUPA uses a self-hosted Eclipse Mosquitto 2.x broker for MQTT connectivity. The 
 
 - Django Platform Core and the M5.1 Device Registry remain the control plane and authoritative identity source.
 - Mosquitto is the MQTT data-plane endpoint for authenticated device connections and topic-level authorization.
-- A separately operated PKI issues and revokes device certificates. CA private keys are never stored in Django, PostgreSQL, the repository, or the broker container.
+- PKI signing authority is isolated from Django, PostgreSQL, and the broker. The issuer/verifier deployment and operating form remain open in Proposed ADR-019. CA private keys are never stored in Django, PostgreSQL, the repository, or the broker container.
 - Backend workers consume inbound MQTT messages and publish authorized outbound messages. They establish explicit service/tenant context when accessing tenant-owned data.
 - Broker-specific mechanisms are isolated behind an adapter/integration boundary so MQTT contracts do not depend on Mosquitto-specific APIs.
 
@@ -47,7 +47,7 @@ The integration must:
 - reject ambiguous, unknown, expired, revoked, suspended, retired, or unassigned principals;
 - ensure the authenticated identity—not a client-supplied username, payload field, or topic segment—is used for authorization.
 
-The M5.2.0 POC validated Mosquitto's TLS client-certificate identity mapping (`use_identity_as_username true`) from certificate Common Name (CN) to broker username. The candidate canonical CN is the immutable SUPA device UUID. This is CN mapping, not URI SAN extraction. The POC validated per-identity topic ACLs using the Mosquitto ACL-file plugin and SIGHUP reload against an already-established subscription. The Device Registry must remain the authority that approves certificate identity and generates broker ACLs; a broker username alone does not prove current tenant assignment. See [M5.2.0 POC results](mqtt-poc-results.md).
+The Product Owner-approved target profile uses the immutable SUPA Device Registry UUID as CN and `urn:supa:device:{device_id}` as SAN URI; implementation must verify this profile on the exact target hardware and issuer candidates. The M5.2.0 POC validated Mosquitto's `use_identity_as_username true` mapping from CN to broker username, but did not extract/use URI SAN and did not prove Registry authorization. It also validated per-identity ACLs using the ACL-file plugin and SIGHUP reload against an existing subscription. The Device Registry remains the authority for identity and assignment; a broker username alone never proves authorization. See [M5.2.0 POC results](mqtt-poc-results.md).
 
 ## Authorization and topic policy
 
@@ -78,8 +78,8 @@ A valid certificate may become unauthorized before its cryptographic expiry. Aut
 
 - Credential revocation, device suspension/revocation/retirement, assignment release, and reassignment trigger authorization invalidation.
 - Reassignment requires old tenant permissions to be removed before the device can be activated for the destination tenant.
-- Existing broker sessions must be disconnected or otherwise prevented from using stale authorization after a security-critical change.
-- The POC verified ACL-file reload can remove topic permissions from an existing subscription without disconnecting the session. Actual Registry event propagation, CRL reload behavior, forced session termination if required, maximum revocation latency, and failure behavior must be specified and tested in M5.2.3.
+- Existing broker sessions affected by a security-critical change must be actively terminated within the approved 60-second propagation target; removing new-handshake authorization alone is insufficient.
+- The Product Owner-approved target is effective denial within 60 seconds of a committed lifecycle/credential/assignment change, including existing sessions. The POC verified ACL reload can remove topic permissions from an existing subscription without disconnecting the session; it did not prove session termination, live CRL reload, Registry event propagation, or the 60-second target. Measure and test these in M5.2.1 Phase C/M5.2.3; fail closed on stale or unavailable state.
 - If registry or authorization services are unavailable, new or renewed authorization fails closed. Cached policy must have a bounded lifetime and must not silently extend revoked access.
 
 ## Messaging reliability
@@ -124,17 +124,17 @@ Before selecting the final Mosquitto authentication/ACL mechanism, demonstrate:
 2. certificate identity maps to exactly one registered device;
 3. device can publish/subscribe only to its permitted topics;
 4. cross-device and cross-tenant publish/subscribe attempts are denied;
-5. suspension, credential revocation, assignment release, and reassignment invalidate existing access within an explicitly agreed bound;
+5. suspension, credential revocation, assignment release, and reassignment actively terminate affected existing sessions within the approved 60-second target; report measured propagation and test conditions;
 6. broker restart and authorization-service outage fail safely;
 7. backend service identities have distinct least-privilege permissions;
 8. all relevant outcomes are observable without exposing secrets.
 
 ## Open decisions
 
-- PKI implementation and root/intermediate CA operating model.
-- Bootstrap/enrollment trust anchor and physical/tenant custody process.
-- Final certificate identity field and broker mapping mechanism.
-- Dynamic Security plugin versus custom authorization integration.
-- Authorization cache strategy and maximum revocation propagation time.
+- Final production CA/operator, Root/Intermediate key-custody operations, and HSM/PKCS#11 feasibility; the target hierarchy and POC candidates are in Proposed ADR-019.
+- Physical validation and recovery for the approved BLE/Security 2, 15-minute token, unique PoP/QR, and exact hardware/ESP-IDF.
+- Validation of the approved CN/SAN certificate profile through hardware, issuer, broker mapping, and full Registry credential binding.
+- Dynamic Security plugin versus ACL-file/custom authorization integration.
+- Implementation and measured proof of the approved 60-second propagation target for established sessions, including outages and reconciliation.
 - Production topology, high availability, backup, and recovery objectives.
 - Per-message QoS, retained-message, payload-size, and rate-limit policies.

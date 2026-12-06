@@ -1,6 +1,6 @@
 # M5.2.0 — Mosquitto POC Findings
 
-**Status:** Completed — CI run #377 passed.  
+**Status:** Completed — CI run #377 passed.
 **Scope:** Isolated technical validation only. No production broker, CA, or device credentials are used.
 
 ## Test design
@@ -26,7 +26,7 @@ The reproducible harness is [`infrastructure/mqtt/poc/run.sh`](../../infrastruct
 | Certificate revocation | CA-revoked certificate is rejected on a fresh TLS connection after broker restart |
 | Active subscription authorization | ACL removal plus SIGHUP revokes an existing subscription's ability to receive messages without broker restart |
 
-**CI evidence:** [Run #377 — all five jobs passed](https://github.com/onegri-wakwaw/supa/actions/runs/47616130591).  
+**CI evidence:** [Run #377 — all five jobs passed](https://github.com/onegri-wakwaw/supa/actions/runs/47616130591).
 **Tested commit:** `5cdcd53671d103c2351ae739706bfefbb0f64fd0`.
 
 ## M5.2.0 architecture outcome
