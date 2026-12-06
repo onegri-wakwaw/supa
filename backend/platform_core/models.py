@@ -1,5 +1,4 @@
 import uuid
-
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
 from django.utils import timezone
@@ -225,3 +224,47 @@ class InboxMessage(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=("tenant", "source", "message_id"), name="uq_inbox_tenant_source_message")]
         indexes = [models.Index(fields=("tenant", "received_at"), name="ix_inbox_tenant_received")]
+
+
+class ExternalIdentity(models.Model):
+    """Explicit link from an OIDC issuer/subject pair to a SUPA global user."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="external_identities")
+    issuer = models.URLField(max_length=500)
+    subject = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("issuer", "subject"), name="uq_external_identity_issuer_subject")
+        ]
+        indexes = [models.Index(fields=("user", "issuer"), name="ix_extid_user_issuer")]
+
+    def __str__(self):
+        return f"{self.issuer} :: {self.subject}"
+
+
+class PushPlatform(models.TextChoices):
+    ANDROID = "android", "Android"
+    IOS = "ios", "iOS"
+    WEB = "web", "Web"
+
+
+class PushDevice(models.Model):
+    """A globally scoped push endpoint owned by one authenticated SUPA identity."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="push_devices")
+    platform = models.CharField(max_length=12, choices=PushPlatform.choices, default=PushPlatform.ANDROID)
+    token = models.CharField(max_length=4096)
+    token_hash = models.CharField(max_length=64, unique=True)
+    device_id = models.CharField(max_length=160, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_seen_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=("user", "is_active"), name="ix_pushdev_user_active")]
+
+    def __str__(self):
+        return f"{self.platform} push device for {self.user_id}"

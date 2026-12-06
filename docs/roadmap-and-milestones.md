@@ -9,7 +9,7 @@ This roadmap is intentionally staged. A milestone is complete only when its exit
 ## M1 — Platform core and module engine
 **Scope:** Django project; configuration separation; global user identity; tenant registry; membership; platform-vs-tenant permissions; tenant context; module manifest/catalog; available/installed/enabled lifecycle; entitlement-aware API/navigation.  
 **Exit criteria:** authenticated user can belong to multiple tenants; tenant context is server-validated; platform-only operations are denied to tenant admins; modules can be catalogued and enabled/disabled without tenant-triggered migrations; tests cover lifecycle and authorization.  
-**Implementation:** see [M1 implementation](milestones/m1-platform-core.md). CI passed on M1 branch head.
+**Implementation:** see [M1 implementation](milestones/m1-platform-core.md).
 
 ## M2 — Persistence and integration foundation
 **Scope:** PostgreSQL schema conventions; RLS policies; restricted runtime DB role; append-only audit; tenant-scoped idempotency; transactional outbox/inbox; API error/pagination/OpenAPI contracts.  
@@ -21,23 +21,37 @@ This roadmap is intentionally staged. A milestone is complete only when its exit
 **Exit criteria:** server-authorized tenant switching and route protection; menu visibility reflects entitlement but API remains authoritative; login/logout and tenant session lifecycle work; module settings/navigation are manifest-driven; desktop/mobile layouts are keyboard-usable and responsive; CI covers webapp views.
 
 ## M4 — Native Android foundation
-**Scope:** Kotlin/Compose app, PKCE auth, secure session lifecycle, tenant switching, local DB, offline mutation queue.  
-**Exit criteria:** auth and tenant switching tested; offline mutations replay idempotently; unsupported offline actions are clearly blocked.
+**Scope:** Kotlin/Compose app, PKCE auth, secure session lifecycle, tenant switching, local DB, offline mutation queue, FCM token lifecycle, native camera permission flow, CameraX/ML Kit QR scanning.  
+**Exit criteria:** Android build and unit tests pass; auth and tenant switching are covered; push token registration/revocation is authenticated and tested; notification permission is runtime-controlled; QR scanner requests camera permission on demand and treats scanned values as untrusted input; unsupported offline actions remain blocked.  
+**Implementation:** see [M4 implementation](milestones/m4-native-android.md).
 
 ## M5 — Hardware integration foundation
 **Scope:** device registry; MQTT ingestion/command contracts; ESP32 firmware skeleton; attendance adapter interface; gateway skeleton.  
 **Exit criteria:** per-device auth/ACL; duplicate telemetry/event handling; command expiry/acknowledgement; attendance normalization/deduplication; device loss does not defeat local safety.
 
-## M6 — Realtime and observability
-**Scope:** tenant-authorized WebSockets, push notifications, metrics, structured logs, traces, dashboards, alerting.  
-**Exit criteria:** tenant channel isolation tests; correlation across API/events/devices; actionable health and lag indicators.
+## M6 — Realtime, notification delivery, and observability
+**Implementation:** see [M6 notification delivery](milestones/m6-notification-delivery.md).
+**Scope:** tenant-authorized WebSockets; outbox-driven FCM delivery worker; recipient resolution interfaces; notification preferences and quiet hours; provider token cleanup; metrics, structured logs, traces, dashboards, alerting.  
+**Exit criteria:** tenant/relationship recipient isolation tests; event-to-delivery correlation; deduplicated retries; invalid tokens deactivated; notification delivery lag and failure indicators are actionable.
 
 ## M7 — Production hardening
 **Scope:** threat model, load tests, restore drills, release/rollback automation, retention and incident procedures.  
 **Exit criteria:** agreed SLO/RPO/RTO; successful restore drill; security review; deployment and rollback runbooks.
 
+## M8 — Business connectivity and role-specific portals
+**Implementation:** see [M8 business connectivity](milestones/m8-business-connectivity.md).
+**Scope:** global buyer/supplier identities; directional tenant-owned relationships and granular permissions; separate Buyer, Supplier, and Producer portal experiences; producer catalog/offer publication; harvest availability projection from authoritative stock; buyer availability subscriptions; relationship-aware notifications.  
+**Exit criteria:** one identity can act in multiple portal contexts; every portal/API route enforces its own scope; buyers and suppliers see only records belonging to their active relationship; tenant isolation and cross-counterparty denial tests pass; offer availability reconciles with eligible harvest stock.
+
+## M9 — Commercial transactions and fulfilment
+**Implementation:** see [M9 commercial transactions](milestones/m9-commercial-transactions.md).
+**Scope:** buyer orders; atomic stock reservations; idempotent order creation; snapshot prices/fees/terms; supplier purchase orders; delivery/receiving; proof-of-delivery and private media; settlement and reconciliation.  
+**Exit criteria:** concurrent buyers cannot oversell stock; replayed requests do not duplicate orders/reservations; historical price snapshots remain unchanged after catalog updates; delivery and settlement transitions are auditable.
+
 ## Planning rules
-- Do not implement all candidate business modules before the core platform is proven.
-- Select the first business module only after the owner confirms the domain and its critical workflow.
+- The existing production lifecycle remains the authoritative producer workflow and is integrated, not redesigned.
+- Baglog manufacturing and mushroom cultivation remain independently usable capabilities, including hybrid combinations within one tenant.
+- Buyer/supplier relationships are not tenant employee memberships.
+- Do not build duplicate inventory ledgers or publish non-saleable harvest stock.
 - Every milestone should be decomposed into small issues/PRs with acceptance criteria.
 - Keep architecture docs current as implementation reveals necessary changes.

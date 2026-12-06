@@ -84,7 +84,10 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 REST_FRAMEWORK = {
-    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "platform_core.authentication.OIDCBearerAuthentication",
+        "rest_framework.authentication.SessionAuthentication",
+    ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
@@ -97,3 +100,11 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
 }
+
+
+# OIDC resource-server settings. Values must match the Authentik provider's
+# discovery document exactly; leave unset to keep bearer authentication disabled.
+SUPA_OIDC_ISSUER = os.getenv("SUPA_OIDC_ISSUER", "").strip()
+SUPA_OIDC_AUDIENCE = os.getenv("SUPA_OIDC_AUDIENCE", "").strip()
+SUPA_OIDC_JWKS_URL = os.getenv("SUPA_OIDC_JWKS_URL", "").strip()
+SUPA_OIDC_CLOCK_SKEW_SECONDS = int(os.getenv("SUPA_OIDC_CLOCK_SKEW_SECONDS", "30"))
