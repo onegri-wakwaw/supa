@@ -4,12 +4,12 @@ Native Android client implemented in Kotlin and Jetpack Compose. This is a nativ
 
 ## Architecture
 
-- Application composition and Compose workspace shell.
-- AppAuth Authorization Code + PKCE integration.
-- AES-GCM encrypted authentication state backed by Android Keystore.
+- AppAuth Authorization Code + PKCE integration and AES-GCM encrypted authentication state backed by Android Keystore.
 - Retrofit/OkHttp HTTPS API client and tenant/module DTOs.
-- Room persistence for pending mutations.
-- Default-deny offline policy, stable idempotency keys, replay engine, and WorkManager scheduling.
+- Room persistence for pending mutations, default-deny offline policy, stable idempotency keys, replay engine, and WorkManager scheduling.
+- Firebase Cloud Messaging for push token registration and notification receiving.
+- CameraX and on-device ML Kit QR-only scanning.
+- Camera and notification permissions are requested only when the related feature is enabled.
 - Future feature screens remain independently owned; business workflows are not duplicated in this foundation.
 
 The first increment uses a single Gradle application module with package boundaries. Split into Gradle feature modules when ownership and build/test cost justify it.
@@ -21,6 +21,7 @@ The first increment uses a single Gradle application module with package boundar
 - Jetpack Compose Material 3
 - AppAuth 0.11.1
 - Retrofit/OkHttp, Room, WorkManager
+- Firebase Messaging (Firebase BoM), CameraX, ML Kit Barcode Scanning
 
 No Node.js, npm, JavaScript frontend build system, or WebView shell is used.
 
@@ -33,25 +34,58 @@ Provide these Gradle properties or environment variables; do not commit credenti
 | SUPA_API_BASE_URL | HTTPS API base URL ending in slash |
 | SUPA_OIDC_DISCOVERY_URL | OIDC discovery document |
 | SUPA_OIDC_CLIENT_ID | Public native-app client ID |
+| SUPA_FIREBASE_API_KEY | Firebase Android app API key |
+| SUPA_FIREBASE_APP_ID | Firebase Android app ID |
+| SUPA_FIREBASE_PROJECT_ID | Firebase project ID |
+| SUPA_FIREBASE_SENDER_ID | Firebase project number / sender ID |
 
-Redirect URI: com.supa.mobile:/oauth2redirect. Register it exactly with the identity provider. Never embed a client secret in the APK.
+Register an Android app in Firebase with package name `com.supa.mobile`. These values are public client configuration, not service-account credentials. Never put Firebase Admin JSON, private keys, or an OIDC client secret in the APK.
+
+Redirect URI: `com.supa.mobile:/oauth2redirect`. Register it exactly with the identity provider.
 
 Example:
 
-    cd android
-    SUPA_API_BASE_URL=https://api.example.test/ SUPA_OIDC_DISCOVERY_URL=https://identity.example.test/.well-known/openid-configuration SUPA_OIDC_CLIENT_ID=supa-android gradle assembleDebug
+```bash
+cd android
+SUPA_API_BASE_URL=https://api.example.test/ \
+SUPA_OIDC_DISCOVERY_URL=https://identity.example.test/.well-known/openid-configuration \
+SUPA_OIDC_CLIENT_ID=supa-android \
+SUPA_FIREBASE_API_KEY=... \
+SUPA_FIREBASE_APP_ID=... \
+SUPA_FIREBASE_PROJECT_ID=... \
+SUPA_FIREBASE_SENDER_ID=... \
+gradle testDebugUnitTest assembleDebug --no-daemon
+```
+
+## Push notifications
+
+- On Android 13+, the user grants notification permission when enabling notifications.
+- The app registers its FCM token through authenticated `POST /api/v1/devices/push-token/`.
+- Token rotation re-registers the token. Logout calls authenticated `DELETE /api/v1/devices/push-token/` before local session removal.
+- The API stores token fingerprints and never returns raw tokens.
+- Notification tap payloads are navigation hints only; fetch current offer/order details from the API after authorization.
+
+The M4 client and token registry are in place. Live harvest availability delivery still requires the M6 backend FCM Admin worker and M8 buyer relationship/availability event integration. Firebase Admin credentials belong only in backend secret configuration.
+
+## QR scanner and camera
+
+- The scanner opens a CameraX preview and uses ML Kit on-device QR detection.
+- CAMERA permission is requested only when the user opens scanning.
+- Scanned content is displayed as untrusted payload; the scanner does not execute a command or mutate stock.
+- M8 will add the versioned SUPA QR reference resolver and role-authorized resource navigation.
+- Photo capture and private media upload are separate workflows and will be introduced with quality/fulfilment use cases.
 
 ## Authentication integration boundary
 
 AppAuth uses the system browser and Authorization Code + PKCE. Authentication state is encrypted with AES-GCM using a Keystore-protected key. AppAuth manages token refresh state.
 
-Backend integration is not end-to-end yet: Django currently exposes DRF SessionAuthentication only, and no OAuth2/OIDC authorization server has been selected or deployed. The Android client is configurable for a standards-compliant provider, but working login requires a provider, registered public client, redirect URI, issuer, and backend token-validation configuration. The Compose login shell is not proof of server authentication.
+Backend bearer integration is implemented for Authentik: Django validates RS256 JWT access tokens against the configured issuer, audience, and JWKS, then resolves the issuer/subject pair to an explicitly linked SUPA user. Bearer authentication is performed before tenant middleware binds PostgreSQL RLS context. The Android client is configured through the OIDC discovery URL and public client ID; deployment still requires an Authentik provider, exact redirect URI, environment configuration, and explicit account linking. See `docs/security/authentik-setup.md`.
 
 ## Tenant selection
 
-- Memberships are requested from GET /api/v1/tenants/.
+- Memberships are requested from `GET /api/v1/tenants/`.
 - The selected tenant slug is local selector state, not authorization.
-- Tenant-scoped API calls send X-Tenant-Slug; the server must revalidate membership and RLS.
+- Tenant-scoped API calls send `X-Tenant-Slug`; the server must revalidate membership and RLS.
 - A tenant switch must invalidate stale module/cache state before reloading data.
 
 ## Offline mutation contract
@@ -67,5 +101,7 @@ The replay engine is implemented and tested as a domain component. The initial w
 
 ## Build and test
 
-    gradle testDebugUnitTest
-    gradle assembleDebug
+```bash
+gradle testDebugUnitTest
+gradle assembleDebug
+```

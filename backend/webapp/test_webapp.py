@@ -183,3 +183,13 @@ def test_logout_is_post_only_and_ends_session(client, user):
     assert post_response.status_code == 302
     assert post_response.url == reverse("webapp:login")
     assert "_auth_user_id" not in client.session
+
+
+def test_web_presentation_assets_are_loaded_from_root_web_tree():
+    from django.template.loader import get_template
+    from django.contrib.staticfiles import finders
+
+    assert get_template("webapp/base.html") is not None
+    stylesheet = finders.find("webapp/app.css")
+    assert stylesheet is not None
+    assert "/web/static/webapp/app.css" in stylesheet.replace("\\", "/")
