@@ -9,6 +9,30 @@ import secrets
 import sys
 from pathlib import Path
 
+SALT_LENGTH = 16
+VERIFIER_LENGTH = 384
+
+
+def validate_srp_material(salt: bytes, verifier: bytes) -> None:
+    if len(salt) != SALT_LENGTH:
+        raise ValueError(f"Security 2 salt must be {SALT_LENGTH} bytes")
+    if len(verifier) != VERIFIER_LENGTH:
+        raise ValueError(f"Security 2 verifier must be {VERIFIER_LENGTH} bytes")
+
+
+def format_uart_line(salt: bytes, verifier: bytes) -> str:
+    validate_srp_material(salt, verifier)
+    return f"salt={salt.hex()} verifier={verifier.hex()}\\n"
+
+
+def write_private_file(path: Path, content: str) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as secret_file:
+        secret_file.write(content)
+        secret_file.flush()
+        os.fsync(secret_file.fileno())
+
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -51,6 +75,11 @@ def main() -> int:
     else:
         parser.error("could not generate a 16-byte salt")
 
+    try:
+        validate_srp_material(salt, verifier)
+    except ValueError as error:
+        parser.error(str(error))
+
     output = args.output.expanduser()
     bootstrap_output = args.bootstrap_output.expanduser()
     if output.absolute() == bootstrap_output.absolute():
@@ -62,21 +91,12 @@ def main() -> int:
         "salt_hex": salt.hex(),
         "verifier_hex": verifier.hex(),
     }
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     created: list[Path] = []
     try:
-        for destination, writer, append_newline in (
-            (output, lambda f: json.dump(payload, f, indent=2), True),
-            (bootstrap_output, lambda f: f.write(f"salt={salt.hex()} verifier={verifier.hex()}\n"), False),
-        ):
-            fd = os.open(destination, flags, 0o600)
-            created.append(destination)
-            with os.fdopen(fd, "w", encoding="utf-8") as secret_file:
-                writer(secret_file)
-                if append_newline:
-                    secret_file.write("\n")
-                secret_file.flush()
-                os.fsync(secret_file.fileno())
+        write_private_file(output, json.dumps(payload, indent=2) + "\\n")
+        created.append(output)
+        write_private_file(bootstrap_output, format_uart_line(salt, verifier))
+        created.append(bootstrap_output)
     except Exception:
         for destination in created:
             try:

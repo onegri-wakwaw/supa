@@ -155,3 +155,11 @@ The validator may optionally compare against a separately exported PEM **public 
 GitHub Actions builds with the pinned `espressif/idf:v5.5.2` image, checks the bootloader headroom, and runs host-side CSR profile tests. CI does not flash a board or change eFuses. These host-generated CSR tests do not replace testing a CSR captured from the actual ESP32.
 
 Security 2 BLE wrong-PoP rejection, BLE interoperability, and encrypted-NVS runtime persistence remain untested hardware acceptance gates.
+
+## Security 2 helper validation and size reporting
+
+The Security 2 helper now validates the expected 16-byte salt and 384-byte SRP verifier before writing outputs. UART serialization contains only salt and verifier; the PoP remains in the separate local JSON file. Both files are created exclusively with mode `0600`. Host tests cover the format/size checks and private-file behavior.
+
+These helper tests are not an SRP6a protocol conformance test and do not demonstrate wrong-PoP rejection. Wrong-PoP rejection, BLE Security 2 interoperability, and encrypted-NVS persistence still require physical-device testing.
+
+The size guard now reports both the bootloader and application image, enforces at least `0x100` bytes of bootloader headroom, and verifies the application fits the `0x200000`-byte factory partition. GitHub Actions publishes the measurements in its job summary. The currently reported `0x110` bootloader margin remains effectively at the guard floor.

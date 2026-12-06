@@ -433,19 +433,23 @@ static esp_err_t generate_or_load_csr(const char *device_id)
                                     parsed_csr.MBEDTLS_PRIVATE(sig).len);
     }
     bool san_matches = false;
+    size_t uri_san_count = 0;
     for (mbedtls_x509_sequence *entry = &parsed_csr.subject_alt_names;
          ret == 0 && entry != NULL; entry = entry->next) {
         mbedtls_x509_subject_alternative_name san_entry = {0};
         ret = mbedtls_x509_parse_subject_alt_name(&entry->buf, &san_entry);
         if (ret == 0 &&
-            san_entry.type == MBEDTLS_X509_SAN_UNIFORM_RESOURCE_IDENTIFIER &&
-            san_entry.san.unstructured_name.len == strlen(san_uri) &&
-            memcmp(san_entry.san.unstructured_name.p, san_uri, strlen(san_uri)) == 0) {
-            san_matches = true;
+            san_entry.type == MBEDTLS_X509_SAN_UNIFORM_RESOURCE_IDENTIFIER) {
+            uri_san_count++;
+            if (san_entry.san.unstructured_name.len == strlen(san_uri) &&
+                memcmp(san_entry.san.unstructured_name.p, san_uri,
+                       strlen(san_uri)) == 0) {
+                san_matches = true;
+            }
         }
         mbedtls_x509_free_subject_alt_name(&san_entry);
     }
-    if (ret != 0 || !san_matches) {
+    if (ret != 0 || !san_matches || uri_san_count != 1) {
         mbedtls_x509_csr_free(&parsed_csr);
         err = ESP_FAIL;
         goto cleanup;
