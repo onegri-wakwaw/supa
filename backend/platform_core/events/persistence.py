@@ -12,6 +12,12 @@ from ..models import (
     IdempotencyRecord, IdempotencyState, InboxMessage, OutboxEvent,
 )
 
+
+def canonical_request_hash(payload):
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
 @transaction.atomic
 def enqueue_outbox_event(*, event_type, payload, tenant, schema_version=1, correlation_id=None):
     """Persist a tenant event atomically with the business transaction."""
