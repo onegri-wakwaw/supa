@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 from cryptography import x509
@@ -26,7 +27,8 @@ def _key_usage(*, ca=False, key_encipherment=False):
 
 
 def make_chain(*, eku=None, san_uri=None, mismatch_key=False,
-               expired=False, long_lived=False, wrong_root=False):
+               expired=False, long_lived=False, wrong_root=False,
+               key_encipherment=False):
     now = datetime.now(timezone.utc)
     root_key = ec.generate_private_key(ec.SECP256R1())
     root_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "SUPA Test Root")])
@@ -90,7 +92,7 @@ def make_chain(*, eku=None, san_uri=None, mismatch_key=False,
             x509.ExtendedKeyUsage(eku or [ExtendedKeyUsageOID.CLIENT_AUTH]),
             critical=False,
         )
-        .add_extension(_key_usage(), critical=True)
+        .add_extension(_key_usage(key_encipherment=key_encipherment), critical=True)
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
         .sign(intermediate_key, hashes.SHA256())
     )
@@ -151,6 +153,18 @@ class LabCertificateValidationTests(unittest.TestCase):
         csr, cert, intermediate, root, now = make_chain(long_lived=True)
         with self.assertRaisesRegex(ValueError, "lifetime exceeds"):
             validate_lab_certificate(csr, cert, intermediate, root, DEVICE_ID, now=now)
+
+    def test_rejects_extra_key_encipherment_usage(self):
+        csr, cert, intermediate, root, now = make_chain(key_encipherment=True)
+        with self.assertRaisesRegex(ValueError, "digitalSignature only"):
+            validate_lab_certificate(csr, cert, intermediate, root, DEVICE_ID, now=now)
+
+    def test_step_ca_template_is_client_only(self):
+        template = Path(__file__).resolve().parent / "supa-device.tpl"
+        content = template.read_text(encoding="utf-8")
+        self.assertIn('"keyUsage": ["digitalSignature"]', content)
+        self.assertIn('"extKeyUsage": ["clientAuth"]', content)
+        self.assertIn('"isCA": false', content)
 
     def test_rejects_wrong_root(self):
         csr, cert, intermediate, root, now = make_chain(wrong_root=True)
