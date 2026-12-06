@@ -186,7 +186,7 @@ start_broker() {
   docker run -d --name "$CONTAINER" \
     -p "127.0.0.1:$PORT:18883" \
     -v "$BROKER_DIR:/mosquitto/poc:ro" \
-    "$IMAGE" -c /mosquitto/poc/mosquitto.conf >/dev/null
+    "$IMAGE" /usr/sbin/mosquitto -c /mosquitto/poc/mosquitto.conf >/dev/null
   for _ in $(seq 1 30); do
     if docker logs "$CONTAINER" 2>&1 | grep -q "running"; then
       return 0
