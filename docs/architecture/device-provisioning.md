@@ -1,6 +1,6 @@
 # Device Certificate Provisioning Architecture
 
-**Status:** Design baseline for M5.2; PKI product and enrollment trust anchor remain open.  
+**Status:** Provisioning design baseline; M5.2.0 validated CN-to-username mapping. PKI product and enrollment trust anchor remain open.  
 **Owner:** Platform Core / Device Registry.
 
 ## Purpose
@@ -102,7 +102,7 @@ The selected mechanism must define and test a maximum revocation propagation tim
 - CA software and root/intermediate CA custody model.
 - Initial bootstrap trust anchor (manufacturing injection, operator-assisted enrollment, or another controlled method).
 - Enrollment transport and one-time authorization delivery.
-- Exact certificate SAN/CN mapping and Mosquitto integration.
+- Production certificate-to-Registry binding and authorization adapter; the POC validated CN UUID mapping with Mosquitto but did not verify the active DeviceCredential serial/fingerprint against the Registry.
 - Certificate lifetime, renewal window, and overlap duration.
-- Revocation distribution method and maximum propagation latency.
+- Revocation distribution method, CRL hot reload, and maximum propagation latency.
 - Hardware-backed key availability across supported ESP32 variants.
