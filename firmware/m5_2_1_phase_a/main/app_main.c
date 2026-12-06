@@ -14,6 +14,7 @@
 #include "freertos/event_groups.h"
 #include "mbedtls/ctr_drbg.h"
 #include "mbedtls/entropy.h"
+#include "mbedtls/ecp.h"
 #include "mbedtls/md.h"
 #include "mbedtls/pk.h"
 #include "mbedtls/platform_util.h"
@@ -321,6 +322,7 @@ static esp_err_t generate_or_load_csr(const char *device_id)
     uint8_t signature_digest[MBEDTLS_MD_MAX_SIZE] = {0};
     char subject[48] = {0};
     char san_uri[96] = {0};
+    char parsed_subject[128] = {0};
     int ret;
 
     mbedtls_entropy_init(&entropy);
@@ -394,11 +396,26 @@ static esp_err_t generate_or_load_csr(const char *device_id)
     mbedtls_x509_csr_init(&parsed_csr);
     ret = mbedtls_x509_csr_parse(&parsed_csr, csr_pem, csr_pem_len);
     if (ret == 0) {
+        int subject_result = mbedtls_x509_dn_gets(
+            parsed_subject, sizeof(parsed_subject), &parsed_csr.subject);
+        if (subject_result < 0 || strcmp(parsed_subject, subject) != 0 ||
+            mbedtls_pk_get_type(&parsed_csr.pk) != MBEDTLS_PK_ECKEY ||
+            mbedtls_pk_ec(parsed_csr.pk)->grp.id != MBEDTLS_ECP_DP_SECP256R1) {
+            ret = ESP_ERR_INVALID_ARG;
+        }
+    }
+    if (ret == 0) {
         ret = mbedtls_pk_check_pair(&parsed_csr.pk, &key,
                                     mbedtls_ctr_drbg_random, &rng);
     }
-    const mbedtls_md_info_t *signature_md =
-        mbedtls_md_info_from_type(parsed_csr.MBEDTLS_PRIVATE(sig_md));
+    if (ret == 0 &&
+        (parsed_csr.MBEDTLS_PRIVATE(sig_pk) != MBEDTLS_PK_ECDSA ||
+         parsed_csr.MBEDTLS_PRIVATE(sig_md) != MBEDTLS_MD_SHA256)) {
+        ret = ESP_ERR_INVALID_ARG;
+    }
+    const mbedtls_md_info_t *signature_md = ret == 0
+        ? mbedtls_md_info_from_type(parsed_csr.MBEDTLS_PRIVATE(sig_md))
+        : NULL;
     if (ret == 0 && (signature_md == NULL ||
                      mbedtls_md_get_size(signature_md) > sizeof(signature_digest))) {
         ret = ESP_ERR_INVALID_ARG;
@@ -459,6 +476,7 @@ cleanup:
     mbedtls_platform_zeroize(signature_digest, sizeof(signature_digest));
     mbedtls_platform_zeroize(subject, sizeof(subject));
     mbedtls_platform_zeroize(san_uri, sizeof(san_uri));
+    mbedtls_platform_zeroize(parsed_subject, sizeof(parsed_subject));
     mbedtls_x509write_csr_free(&request);
     mbedtls_platform_zeroize(&request, sizeof(request));
     mbedtls_pk_free(&key);

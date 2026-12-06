@@ -135,3 +135,23 @@ The one-time token is consumed by a signing attempt. If an issuance attempt has 
 ## Next acceptance work
 
 Before calling M5.2.1 complete, define and approve bootstrap/PoP handling and issuer authorization, make the device CSR and signed certificate available through a reviewed protected protocol, implement issuance intent/digest/idempotency and uncertain-outcome reconciliation (never blind retries), attach certificate metadata through M5.1 trusted services, and build Android provisioning only after PoP-safe logging is established. Then test on a recorded ESP32 board/chip revision, including BLE, eFuse/flash-encryption behavior, key persistence, certificate install, and MQTT TLS interoperability. Production CA custody, renewal, rotation, revocation, active-session policy, and authorization remain out of scope.
+
+
+## Follow-up CSR profile validation
+
+The firmware now validates the subject DN as exactly `CN={synthetic_lab_uuid}`, the exact SAN URI `urn:supa:device:{synthetic_lab_uuid}`, ECDSA P-256 public key, public/private key-pair match, and ECDSA-SHA256 CSR signature on both new and reloaded CSR paths.
+
+Host-side CSR tests and a validator are in `tools/validate_csr_profile.py` and `tools/test_csr_profile.py`. Install `cryptography==44.0.2`, then run:
+
+```bash
+cd firmware/m5_2_1_phase_a/tools
+python -m pip install "cryptography==44.0.2"
+python -m unittest -v test_csr_profile.py
+python validate_csr_profile.py --csr captured-device.csr --device-id <synthetic-device-uuid>
+```
+
+The validator may optionally compare against a separately exported PEM **public key** using `--public-key`; never export or provide the device private key.
+
+GitHub Actions builds with the pinned `espressif/idf:v5.5.2` image, checks the bootloader headroom, and runs host-side CSR profile tests. CI does not flash a board or change eFuses. These host-generated CSR tests do not replace testing a CSR captured from the actual ESP32.
+
+Security 2 BLE wrong-PoP rejection, BLE interoperability, and encrypted-NVS runtime persistence remain untested hardware acceptance gates.

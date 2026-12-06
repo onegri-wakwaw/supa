@@ -96,6 +96,32 @@ jobs:
       - name: Run isolated mTLS, topic ACL, CRL, and live-reload tests
         run: bash infrastructure/mqtt/poc/run.sh
 
+  esp32-firmware-poc:
+    name: ESP-IDF 5.5.2 firmware POC build and profile tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container:
+      image: espressif/idf:v5.5.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm pinned ESP-IDF version and target
+        working-directory: firmware/m5_2_1_phase_a
+        run: |
+          idf.py --version
+          test "$(idf.py --version | awk '{print $NF}')" = "5.5.2"
+          idf.py set-target esp32
+      - name: Build classic ESP32 firmware
+        working-directory: firmware/m5_2_1_phase_a
+        run: idf.py build
+      - name: Validate bootloader headroom
+        working-directory: firmware/m5_2_1_phase_a
+        run: python tools/check_bootloader_margin.py
+      - name: Install pinned CSR test dependency
+        run: python -m pip install "cryptography==44.0.2"
+      - name: Run CSR profile tests
+        working-directory: firmware/m5_2_1_phase_a/tools
+        run: python -m unittest -v test_csr_profile.py
+
   android:
     name: Android native build and unit tests
     runs-on: ubuntu-latest
