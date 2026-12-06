@@ -207,6 +207,7 @@ def revoke_device_credential(*, actor, tenant, device_id, credential_id, correla
     return credential
 
 
+@transaction.atomic
 def resolve_mtls_device_principal(*, certificate_fingerprint, requested_tenant_id):
     """Resolve a verified mTLS fingerprint against the current tenant assignment.
 

@@ -30,6 +30,7 @@ from platform_core.devices.services import (
     upsert_device_capability,
 )
 from platform_core.models import (
+    AuditEvent,
     Membership,
     MembershipStatus,
     PlatformRole,
@@ -390,18 +391,64 @@ def test_capability_and_status_are_current_snapshots_without_event_history(
 
 
 @pytest.mark.django_db
-def test_assignment_release_and_platform_reassignment_preserve_history(
+def test_assignment_release_and_platform_reassignment_require_fresh_credentials(
     tenant_admin, tenant, platform_admin, registered_device
 ):
     destination = Tenant.objects.create(
         name="Destination Device Tenant", slug="destination-device-tenant", status=TenantStatus.ACTIVE
     )
+    now = timezone.now()
+    transition_device_lifecycle(
+        actor=tenant_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        target_status=DeviceLifecycleStatus.PROVISIONING,
+    )
+    old_credential = attach_device_credential(
+        actor=tenant_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        certificate_serial_number="source-tenant-serial",
+        certificate_fingerprint="f" * 64,
+        issuer_reference="ca://supa/source",
+        valid_from=now - timedelta(minutes=1),
+        expires_at=now + timedelta(days=30),
+    )
+    activate_device_credential(
+        credential_id=old_credential.id,
+        tenant=tenant,
+        verifier=AcceptCertificate(),
+        actor=tenant_admin,
+    )
+    transition_device_lifecycle(
+        actor=tenant_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        target_status=DeviceLifecycleStatus.ACTIVE,
+    )
+
     released = release_device_assignment(
         actor=tenant_admin,
         tenant=tenant,
         device_id=registered_device.id,
     )
+    old_credential.refresh_from_db()
+    registered_device.refresh_from_db()
     assert released.status == DeviceAssignmentStatus.RELEASED
+    assert old_credential.status == DeviceCredentialStatus.REVOKED
+    assert old_credential.revoked_at is not None
+    assert registered_device.lifecycle_status == DeviceLifecycleStatus.PROVISIONING
+    assert AuditEvent.objects.filter(
+        action="device.credential.revoked",
+        tenant=tenant,
+        resource_id=str(old_credential.id),
+    ).exists()
+    with pytest.raises(PermissionDenied):
+        resolve_mtls_device_principal(
+            certificate_fingerprint="f" * 64,
+            requested_tenant_id=tenant.id,
+        )
+
     moved = reassign_device(
         actor=platform_admin,
         device_id=registered_device.id,
@@ -411,6 +458,50 @@ def test_assignment_release_and_platform_reassignment_preserve_history(
     assert moved.status == DeviceAssignmentStatus.ACTIVE
     assert moved.tenant_id == destination.id
     assert DeviceAssignment.objects.filter(device=registered_device).count() == 2
+    with pytest.raises(PermissionDenied):
+        resolve_mtls_device_principal(
+            certificate_fingerprint="f" * 64,
+            requested_tenant_id=destination.id,
+        )
+    with pytest.raises(ValidationError, match="valid, verified mTLS"):
+        transition_device_lifecycle(
+            actor=platform_admin,
+            tenant=destination,
+            device_id=registered_device.id,
+            target_status=DeviceLifecycleStatus.ACTIVE,
+        )
+
+    new_credential = attach_device_credential(
+        actor=platform_admin,
+        tenant=destination,
+        device_id=registered_device.id,
+        certificate_serial_number="destination-tenant-serial",
+        certificate_fingerprint="1" * 64,
+        issuer_reference="ca://supa/destination",
+        valid_from=now - timedelta(minutes=1),
+        expires_at=now + timedelta(days=30),
+    )
+    activate_device_credential(
+        credential_id=new_credential.id,
+        tenant=destination,
+        verifier=AcceptCertificate(),
+        actor=platform_admin,
+    )
+    transition_device_lifecycle(
+        actor=platform_admin,
+        tenant=destination,
+        device_id=registered_device.id,
+        target_status=DeviceLifecycleStatus.ACTIVE,
+    )
+    assert resolve_mtls_device_principal(
+        certificate_fingerprint="1" * 64,
+        requested_tenant_id=destination.id,
+    ).tenant_id == str(destination.id)
+    with pytest.raises(PermissionDenied):
+        resolve_mtls_device_principal(
+            certificate_fingerprint="f" * 64,
+            requested_tenant_id=destination.id,
+        )
 
     history = APIClient()
     history.force_login(tenant_admin)

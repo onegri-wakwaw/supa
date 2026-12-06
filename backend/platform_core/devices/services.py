@@ -213,6 +213,47 @@ def _has_valid_device_credential(*, device, moment=None):
     ).exists()
 
 
+def _force_device_reprovisioning(*, device, actor, tenant, reason, correlation_id=None):
+    """Disable a device and revoke its credentials before an assignment boundary."""
+    revoked_at = timezone.now()
+    with device_row_scope(device.id):
+        for credential in DeviceCredential.objects.select_for_update().filter(
+            device=device,
+            status__in=(DeviceCredentialStatus.PENDING, DeviceCredentialStatus.ACTIVE),
+        ):
+            credential.status = DeviceCredentialStatus.REVOKED
+            credential.revoked_at = revoked_at
+            credential.save(update_fields=("status", "revoked_at"))
+            record_audit_event(
+                action="device.credential.revoked",
+                actor=actor,
+                tenant=tenant,
+                resource_type="device_credential",
+                resource_id=credential.id,
+                metadata={"device_id": str(device.id), "reason": reason},
+                correlation_id=correlation_id,
+            )
+
+        if device.lifecycle_status not in {DeviceLifecycleStatus.REVOKED, DeviceLifecycleStatus.RETIRED}:
+            old_status = device.lifecycle_status
+            if old_status != DeviceLifecycleStatus.PROVISIONING:
+                device.lifecycle_status = DeviceLifecycleStatus.PROVISIONING
+                device.save(update_fields=("lifecycle_status", "updated_at"))
+                record_audit_event(
+                    action="device.provisioning.initiated",
+                    actor=actor,
+                    tenant=tenant,
+                    resource_type="device",
+                    resource_id=device.id,
+                    metadata={
+                        "from_status": old_status,
+                        "to_status": DeviceLifecycleStatus.PROVISIONING,
+                        "reason": reason,
+                    },
+                    correlation_id=correlation_id,
+                )
+
+
 @transaction.atomic
 def transition_device_lifecycle(*, actor, tenant, device_id, target_status, correlation_id=None):
     _require_tenant_device_admin(actor=actor, tenant=tenant)
@@ -281,6 +322,13 @@ def release_device_assignment(*, actor, tenant, device_id, correlation_id=None):
         assignment = _get_active_assignment(device_id=device.id, tenant=tenant)
         if assignment is None:
             raise ValidationError("The device has no active assignment in this tenant.")
+        _force_device_reprovisioning(
+            device=device,
+            actor=actor,
+            tenant=tenant,
+            reason="assignment_released",
+            correlation_id=correlation_id,
+        )
         assignment.status = DeviceAssignmentStatus.RELEASED
         assignment.released_at = timezone.now()
         assignment.released_by = actor
@@ -347,6 +395,16 @@ def reassign_device(
         raise ValidationError("The latest assignment must be explicitly released before reassignment.")
     if device.lifecycle_status in {DeviceLifecycleStatus.REVOKED, DeviceLifecycleStatus.RETIRED}:
         raise ValidationError("Revoked or retired devices cannot be reassigned.")
+
+    # Repeat the safety boundary here so legacy releases cannot transfer active credentials.
+    with tenant_database_scope(previous_tenant.id):
+        _force_device_reprovisioning(
+            device=device,
+            actor=actor,
+            tenant=previous_tenant,
+            reason="assignment_reassigned",
+            correlation_id=correlation_id,
+        )
 
     with tenant_database_scope(new_tenant.id):
         try:

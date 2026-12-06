@@ -18,8 +18,15 @@ def check_orm_rls(
 
     django.setup()
 
+    from django.core.exceptions import PermissionDenied
     from django.db import connection, transaction
+    from django.utils import timezone
 
+    from platform_core.devices.credentials import (
+        activate_device_credential,
+        attach_device_credential,
+        resolve_mtls_device_principal,
+    )
     from platform_core.devices.models import (
         Device,
         DeviceAssignment,
@@ -32,6 +39,7 @@ def check_orm_rls(
         register_device,
         release_device_assignment,
         reassign_device,
+        transition_device_lifecycle,
     )
     from platform_core.models import AuditEvent, Membership, Tenant, TenantModuleEntitlement, User
     from platform_core.services import set_module_entitlement
@@ -115,6 +123,54 @@ def check_orm_rls(
                 tenant=tenant_b_record,
                 status="active",
             ).exists()
+
+        class AcceptCertificate:
+            def verify_device_certificate(self, *, certificate_metadata):
+                return bool(certificate_metadata["certificate_fingerprint"])
+
+        now = timezone.now()
+        credential = attach_device_credential(
+            actor=platform_actor,
+            tenant=tenant_b_record,
+            device_id=scoped_device.id,
+            certificate_serial_number=f"rls-resolver-{uuid.uuid4().hex}",
+            certificate_fingerprint="c" * 64,
+            issuer_reference="ca://supa/rls-integration",
+            valid_from=now - timedelta(minutes=1),
+            expires_at=now + timedelta(days=1),
+        )
+        activate_device_credential(
+            credential_id=credential.id,
+            tenant=tenant_b_record,
+            verifier=AcceptCertificate(),
+            actor=platform_actor,
+        )
+        transition_device_lifecycle(
+            actor=platform_actor,
+            tenant=tenant_b_record,
+            device_id=scoped_device.id,
+            target_status="active",
+        )
+
+        # No caller-owned transaction: the resolver itself must retain the RLS
+        # tenant setting through all scoped ORM reads.
+        assert connection.get_autocommit()
+        assert not connection.in_atomic_block
+        principal = resolve_mtls_device_principal(
+            certificate_fingerprint="c" * 64,
+            requested_tenant_id=tenant_b,
+        )
+        assert principal.device_id == str(scoped_device.id)
+        assert principal.tenant_id == str(tenant_b)
+        try:
+            resolve_mtls_device_principal(
+                certificate_fingerprint="c" * 64,
+                requested_tenant_id=tenant_a,
+            )
+        except PermissionDenied:
+            pass
+        else:
+            raise AssertionError("Cross-tenant mTLS principal resolution unexpectedly succeeded")
     finally:
         with connection.cursor() as cursor:
             cursor.execute("RESET ROLE")
