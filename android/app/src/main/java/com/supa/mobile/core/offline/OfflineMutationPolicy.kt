@@ -1,4 +1,4 @@
-package com.supa.mobile.offline
+package com.supa.mobile.core.offline
 
 interface OfflineMutationPolicy {
     fun isAllowed(method: String, path: String): Boolean
