@@ -1,0 +1,27 @@
+{% extends "webapp/base.html" %}
+{% block title %}Masuk · SUPA{% endblock %}
+{% block auth_content %}
+<main class="auth-layout">
+  <section class="auth-brand">
+    <a class="brand brand-light" href="{% url 'webapp:login' %}"><span class="brand-mark">S</span><span>SUPA<small>Workspace</small></span></a>
+    <div><p class="eyebrow">SATU PLATFORM, BANYAK KEMUNGKINAN</p><h1>Kelola operasional<br>lebih terarah.</h1><p class="auth-description">Ruang kerja terpadu untuk operasional budidaya jamur tiram.</p></div>
+    <span class="auth-footnote">SUPA · Multi-tenant operations platform</span>
+  </section>
+  <section class="auth-form-side">
+    <form class="auth-card" method="post">
+      {% csrf_token %}
+      <p class="eyebrow">SELAMAT DATANG KEMBALI</p><h2>Masuk ke SUPA</h2><p class="muted">Gunakan akun yang terdaftar untuk melanjutkan.</p>
+      {% if form.non_field_errors %}<div class="message error">{{ form.non_field_errors }}</div>{% endif %}
+      <label for="{{ form.username.id_for_label }}">Email</label>
+      {{ form.username }}
+      {% if form.username.errors %}<div class="field-error">{{ form.username.errors }}</div>{% endif %}
+      <label for="{{ form.password.id_for_label }}">Kata sandi</label>
+      {{ form.password }}
+      {% if form.password.errors %}<div class="field-error">{{ form.password.errors }}</div>{% endif %}
+      <input type="hidden" name="next" value="{{ next }}">
+      <button class="button button-primary button-wide" type="submit">Masuk <span>→</span></button>
+      <p class="form-note">Akses workspace ditentukan oleh keanggotaan akun Anda.</p>
+    </form>
+  </section>
+</main>
+{% endblock %}
