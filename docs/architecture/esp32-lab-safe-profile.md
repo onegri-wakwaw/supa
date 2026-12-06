@@ -292,7 +292,7 @@ The initial software implementation is in progress on the isolated POC branch. T
 The Lab-safe entry point now contains a first functional software slice using the pinned `espressif/network_provisioning==1.4.0` component:
 
 - Manager mode is `NETWORK_PROV_MODE_SESSION_ONLY`, using BLE and Security 2. It does **not** call `network_prov_mgr_enable_provisioning()` and therefore does not expose the manager's `prov-config`, `prov-scan`, or `prov-ctrl` Wi-Fi endpoints.
-- The firmware creates a SUPA-specific `supa-wifi-config` endpoint before BLE starts, then registers its handler after `NETWORK_PROV_START`. This follows the component's documented endpoint lifecycle.
+- The firmware creates a SUPA-specific `custom-data` endpoint before BLE starts, then registers its handler after `NETWORK_PROV_START`. This follows the component's documented endpoint lifecycle.
 - Security 2 salt/verifier are supplied for this lab session through the physically attached UART. The operator generates unique material using `tools/generate_sec2_lab.py`; the host-side PoP remains in its local mode-0600 file. The firmware does not persist or print the salt, verifier, or PoP. This UART bootstrap is a temporary lab mechanism, not the approved production manufacturing station flow.
 - The custom endpoint accepts only a bounded ASCII payload `v1:<ssid_hex>:<password_hex>`. Hex encoding avoids delimiter ambiguity. The handler validates lengths, decodes into a zero-initialized `wifi_config_t`, sets `ssid_len`, reasserts `WIFI_STORAGE_RAM` immediately before `esp_wifi_set_config()`, and calls `esp_wifi_connect()`. Only one credential submission is accepted per boot.
 - Wi-Fi initialization explicitly sets `wifi_init.nvs_enable = 0`; Lab-safe Kconfig also requires `CONFIG_ESP_WIFI_NVS_ENABLED=n`. The application does not initialize NVS or call any NVS API. NimBLE NVS persistence is disabled in the Lab-safe profile.
@@ -301,7 +301,7 @@ The Lab-safe entry point now contains a first functional software slice using th
 
 ### Host-side command payload
 
-For a known test SSID/password, encode UTF-8 bytes to lowercase hex and send the ASCII value to endpoint `supa-wifi-config`, e.g. `v1:<hex-ssid>:<hex-password>`. Do not put actual Wi-Fi credentials in shell history, CI logs, issue comments, or chat. A dedicated local BLE client that reads credentials from a mode-0600 file is still required before the physical flow is convenient to operate; this implementation does not yet claim Android integration or a tested client interoperability path.
+For a known test SSID/password, encode UTF-8 bytes to lowercase hex and send the ASCII value to endpoint `custom-data`, e.g. `v1:<hex-ssid>:<hex-password>`. Do not put actual Wi-Fi credentials in shell history, CI logs, issue comments, or chat. The local helper `tools/send_lab_wifi.py` prompts for the SSID, hides the Wi-Fi password and PoP input, and uses the pinned ESP-IDF `esp_prov.py` Python transport APIs. It avoids putting the Wi-Fi password or PoP on the process command line. This helper has not yet been exercised against a physical board; Android integration is not claimed.
 
 ### Evidence boundary
 
