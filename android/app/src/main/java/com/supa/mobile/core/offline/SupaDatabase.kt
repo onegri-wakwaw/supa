@@ -1,4 +1,4 @@
-package com.supa.mobile.offline
+package com.supa.mobile.core.offline
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
