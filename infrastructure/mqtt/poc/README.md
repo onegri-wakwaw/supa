@@ -31,7 +31,7 @@ All certificates, keys, CRLs, ACLs, and broker state are generated in a temporar
 
 ## Deliberate limitations
 
-- The POC uses Mosquitto's built-in `acl_file` directive to exercise its documented SIGHUP reload and existing-subscription revalidation behavior. Mosquitto 2.1 deprecates this directive in favor of the ACL-file plugin; production implementation must verify the plugin's reload behavior on the exact pinned broker image before adopting it.
+- The POC uses Mosquitto's ACL-file plugin (`/usr/lib/mosquitto_acl_file.so`) and verifies SIGHUP reload plus existing-subscription revalidation on the pinned image. The plugin is the preferred 2.1+ replacement for the legacy `acl_file` directive.
 - The test's platform publisher is a privileged service principal with message-type-limited ACLs. Production authorization still belongs to SUPA's backend and must scope each publish to a currently authorized tenant/device.
 - CRL rejection is tested for a new TLS handshake. Active-session authorization is tested separately through ACL removal and reload. The CA/CRL process and broker ACL synchronization are not yet connected to Django.
 - The POC proves CN mapping, not URI SAN extraction. Use the immutable device UUID as the canonical certificate CN for this candidate mapping; the registry must verify the complete certificate metadata and active assignment before granting the ACL.
