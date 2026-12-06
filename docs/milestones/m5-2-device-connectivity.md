@@ -24,7 +24,7 @@ See [MQTT Broker Architecture](../architecture/mqtt-broker.md) and [Device Certi
 
 ### M5.2.0 — Architecture and technical proof of concept
 
-- Record the self-hosted Mosquitto decision in ADR-019.
+- Record the self-hosted Mosquitto decision in ADR-018.
 - Compare Mosquitto built-in certificate identity mapping and Dynamic Security with a custom authorization integration.
 - Demonstrate mTLS, exact certificate-to-device mapping, per-device publish/subscribe ACLs, runtime ACL changes, session invalidation, and fail-closed behavior.
 - Select the PKI/enrollment approach only after documenting trust and operational trade-offs.
