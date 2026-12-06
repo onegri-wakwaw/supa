@@ -192,12 +192,6 @@ start_broker() {
   fail "Mosquitto did not become ready"
 }
 
-client_args() {
-  local cert="$1"
-  printf '%s\0' -h 127.0.0.1 -p "$PORT" -V 5 \
-    --cafile "$CA_DIR/ca.crt" --cert "$WORKDIR/$cert.crt" --key "$WORKDIR/$cert.key"
-}
-
 mqtt_pub() {
   local cert="$1" topic="$2" payload="$3"
   shift 3
@@ -221,17 +215,6 @@ expect_rejected() {
     fail "$label (unexpectedly accepted)"
   fi
   pass "$label"
-}
-
-wait_for_subscriber() {
-  local pid="$1"
-  for _ in $(seq 1 30); do
-    if ! kill -0 "$pid" 2>/dev/null; then
-      wait "$pid" || fail "Subscriber exited before test message"
-      return
-    fi
-    sleep 0.1
-  done
 }
 
 start_broker
