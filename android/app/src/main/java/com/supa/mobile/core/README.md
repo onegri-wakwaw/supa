@@ -1,5 +1,11 @@
-# Android core boundary
+# Android core
 
-Move reusable platform capabilities here incrementally: authentication, networking, persistence, offline synchronization, security, and design-system primitives.
+Reusable platform capabilities live under the `com.supa.mobile.core` package and matching source directories:
 
-Keep the existing Kotlin package names during the first compatibility increment. A package move must update imports and be validated with unit tests and a debug APK build before it is considered complete.
+- `auth/`: OIDC authorization and encrypted auth state.
+- `data/`: API DTOs, HTTP client, and tenant session persistence.
+- `offline/`: Room queue, idempotency metadata, replay policy, and WorkManager scheduling.
+- `security/`: encrypted local value storage.
+- `notifications/`: push token registration and Firebase message handling.
+
+Core must not depend on feature UI. The project remains a single Gradle application module; this is a source/package boundary, not an unnecessary multi-module Gradle split.
