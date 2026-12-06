@@ -236,6 +236,7 @@ docker exec supa-step-ca-lab step ca provisioner update supa-poc \
   --x509-template=/home/step/supa-device.tpl \
   --ca-url=https://localhost:9000 \
   --root=/home/step/certs/root_ca.crt \
+  --ca-config=/home/step/config/ca.json \\
   --password-file=/home/step/secrets/password
 
 # Reload the disposable CA configuration after changing its provisioner template.
