@@ -87,16 +87,6 @@ fun QrScannerScreen(
     val delivered = remember { AtomicBoolean(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
 
-    AndroidView(
-        factory = { viewContext ->
-            PreviewView(viewContext).also { view ->
-                view.scaleType = PreviewView.ScaleType.FILL_CENTER
-                previewView = view
-            }
-        },
-        modifier = Modifier.fillMaxSize()
-    )
-
     DisposableEffect(previewView, hasPermission) {
         val view = previewView
         if (view == null) {
@@ -104,47 +94,51 @@ fun QrScannerScreen(
         } else {
             val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
             var provider: ProcessCameraProvider? = null
+            var disposed = false
             cameraProviderFuture.addListener({
-                runCatching {
-                    provider = cameraProviderFuture.get()
-                    val preview = Preview.Builder().build().also {
-                        it.surfaceProvider = view.surfaceProvider
-                    }
-                    val analysis = ImageAnalysis.Builder()
-                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                        .build()
-                    analysis.setAnalyzer(executor) { imageProxy ->
-                        val mediaImage = imageProxy.image
-                        if (mediaImage == null || delivered.get()) {
-                            imageProxy.close()
-                        } else {
-                            val image = InputImage.fromMediaImage(
-                                mediaImage,
-                                imageProxy.imageInfo.rotationDegrees
-                            )
-                            scanner.process(image)
-                                .addOnSuccessListener { barcodes ->
-                                    val value = barcodes.firstNotNullOfOrNull { it.rawValue }
-                                    if (!value.isNullOrBlank() && delivered.compareAndSet(false, true)) {
-                                        onCodeDetected(value)
-                                    }
-                                }
-                                .addOnCompleteListener { imageProxy.close() }
+                if (!disposed) {
+                    runCatching {
+                        provider = cameraProviderFuture.get()
+                        val preview = Preview.Builder().build().also {
+                            it.surfaceProvider = view.surfaceProvider
                         }
+                        val analysis = ImageAnalysis.Builder()
+                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                            .build()
+                        analysis.setAnalyzer(executor) { imageProxy ->
+                            val mediaImage = imageProxy.image
+                            if (mediaImage == null || delivered.get()) {
+                                imageProxy.close()
+                            } else {
+                                val image = InputImage.fromMediaImage(
+                                    mediaImage,
+                                    imageProxy.imageInfo.rotationDegrees
+                                )
+                                scanner.process(image)
+                                    .addOnSuccessListener { barcodes ->
+                                        val value = barcodes.firstNotNullOfOrNull { it.rawValue }
+                                        if (!value.isNullOrBlank() && delivered.compareAndSet(false, true)) {
+                                            onCodeDetected(value)
+                                        }
+                                    }
+                                    .addOnCompleteListener { imageProxy.close() }
+                            }
+                        }
+                        provider?.unbindAll()
+                        provider?.bindToLifecycle(
+                            lifecycleOwner,
+                            CameraSelector.DEFAULT_BACK_CAMERA,
+                            preview,
+                            analysis
+                        )
+                    }.onFailure {
+                        cameraError = it.localizedMessage ?: "Kamera tidak dapat dibuka."
                     }
-                    provider?.unbindAll()
-                    provider?.bindToLifecycle(
-                        lifecycleOwner,
-                        CameraSelector.DEFAULT_BACK_CAMERA,
-                        preview,
-                        analysis
-                    )
-                }.onFailure {
-                    cameraError = it.localizedMessage ?: "Kamera tidak dapat dibuka."
                 }
             }, ContextCompat.getMainExecutor(context))
 
             onDispose {
+                disposed = true
                 provider?.unbindAll()
                 scanner.close()
                 executor.shutdown()
@@ -153,6 +147,15 @@ fun QrScannerScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
+        AndroidView(
+            factory = { viewContext ->
+                PreviewView(viewContext).also { view ->
+                    view.scaleType = PreviewView.ScaleType.FILL_CENTER
+                    previewView = view
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
         cameraError?.let {
             Text(
                 it,
