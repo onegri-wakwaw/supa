@@ -28,8 +28,9 @@ See [MQTT Broker Architecture](../architecture/mqtt-broker.md) and [Device Certi
 - Run the isolated broker POC in `infrastructure/mqtt/poc/` against a pinned Mosquitto 2.1 image.
 - Demonstrate mandatory mTLS, rejection of missing/untrusted/expired/revoked certificates, CN-to-username mapping, and resistance to CONNECT username spoofing.
 - Demonstrate per-device/per-tenant publish and subscribe isolation, including cross-device denial.
-- Demonstrate ACL reload against an already-established subscription; a stale session may remain connected only if its revoked topic permissions are no longer usable.
-- Compare the ACL-file plugin with Dynamic Security and record the selected authorization mechanism and limitations.
+- Demonstrate CRL rejection for a new connection and ACL reload against an already-established subscription; a stale session may remain connected only if its revoked topic permissions are no longer usable.
+- Evaluate the ACL-file plugin against the current policy needs, record Dynamic Security as an alternative, and document why the chosen candidate is sufficient for this stage.
+- Defer registry outage, real lifecycle-event synchronization, and reassignment enforcement tests to M5.2.3, where the Registry integration exists.
 - Keep CA product and bootstrap trust model open until a separate PKI evaluation.
 
 **Exit:** the POC is reproducible in CI, security assertions pass, results and remaining integration gaps are documented, and no production device access is enabled by the POC.
