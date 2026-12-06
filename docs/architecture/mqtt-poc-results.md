@@ -37,7 +37,7 @@ The POC candidate is:
 - ACL reload after registry assignment/lifecycle changes;
 - CRL enforcement for new TLS handshakes.
 
-Mosquitto's Dynamic Security plugin is not selected for this initial candidate. The ACL-file plugin is a simpler fit for a registry-generated per-device topic policy. Dynamic Security remains an option if future authorization requirements justify a role/client management plane; it does not replace SUPA's Device Registry as the source of truth.
+This POC focuses on the ACL-file plugin because a registry-generated per-device topic policy is sufficient for the current topic matrix. The Dynamic Security plugin is not exercised here; it remains an alternative if future requirements justify a role/client management plane. Any adoption would still need a tested mapping to certificate identity and authoritative synchronization with the Device Registry.
 
 ## Important security boundary
 
