@@ -4,10 +4,7 @@ All models intentionally retain the existing app label (platform_core).
 The package exports the legacy public model names for backwards compatibility.
 """
 from .identity import ExternalIdentity, User, UserManager
-
-# Keep the historical migration import path for the serialized custom manager.
-UserManager.__module__ = __name__
-from .tenants import Tenant, TenantStatus
+\nfrom .tenants import Tenant, TenantStatus
 from .iam import (
     Membership, MembershipStatus, PlatformRole, TenantRole, UserPlatformRole,
 )
@@ -19,7 +16,7 @@ from .audit import AuditEvent
 from .events import IdempotencyRecord, IdempotencyState, InboxMessage, OutboxEvent
 from .integrations import PushDevice, PushPlatform
 
-__all__ = [
+# Preserve the import path serialized by the original initial migration.\nUserManager.__module__ = __name__\n\n__all__ = [
     "UserManager", "User", "ExternalIdentity", "Tenant", "TenantStatus",
     "PlatformRole", "UserPlatformRole", "MembershipStatus", "TenantRole",
     "Membership", "ModuleStatus", "ModuleManifest", "EntitlementStatus",
