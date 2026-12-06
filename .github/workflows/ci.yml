@@ -97,31 +97,39 @@ jobs:
         run: bash infrastructure/mqtt/poc/run.sh
 
   esp32-firmware-poc:
-    name: ESP-IDF 5.5.2 firmware POC build and profile tests
+    name: ESP-IDF 5.5.2 ${{ matrix.profile }} firmware profile
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [production-security, lab-safe]
     container:
       image: espressif/idf:v5.5.2
     env:
       IDF_PATH: /opt/esp/idf
     steps:
       - uses: actions/checkout@v4
-      - name: Build and validate classic ESP32 firmware
+      - name: Build and validate explicit firmware profile
         working-directory: firmware/m5_2_1_phase_a
         run: |
           . "$IDF_PATH/export.sh"
-          idf.py --version | grep -q "5.5.2"
-          idf.py set-target esp32
-          idf.py build
-          grep -q '^CONFIG_NVS_ENCRYPTION=y$' sdkconfig
-          grep -q '^CONFIG_NVS_SEC_KEY_PROTECT_USING_FLASH_ENC=y$' sdkconfig
-          python tools/check_bootloader_margin.py
-      - name: Run CSR and Security 2 helper tests
+          python tools/build_profile.py --profile "${{ matrix.profile }}" build
+          if [ "${{ matrix.profile }}" = "lab-safe" ]; then
+            PARTITIONS="profiles/lab-safe/partitions.csv"
+          else
+            PARTITIONS="partitions.csv"
+          fi
+          python tools/check_bootloader_margin.py \
+            --build-dir "build/${{ matrix.profile }}" \
+            --sdkconfig "build/${{ matrix.profile }}/sdkconfig" \
+            --partition-csv "$PARTITIONS"
+      - name: Run profile and host-side security tests
         working-directory: firmware/m5_2_1_phase_a/tools
         run: |
           . "$IDF_PATH/export.sh"
           python -m pip install "cryptography==44.0.2"
-          python -m unittest -v test_csr_profile.py test_sec2_lab.py test_size_guard.py test_sec2_lab_integration.py
+          python -m unittest -v test_csr_profile.py test_sec2_lab.py test_size_guard.py test_sec2_lab_integration.py test_validate_profile.py
 
   android:
     name: Android native build and unit tests
