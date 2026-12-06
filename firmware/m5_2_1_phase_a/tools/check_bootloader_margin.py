@@ -67,12 +67,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-dir", type=Path, default=project_dir / "build")
     parser.add_argument("--project-dir", type=Path, default=project_dir)
+    parser.add_argument("--sdkconfig", type=Path, default=None)
+    parser.add_argument("--partition-csv", type=Path, default=None)
     parser.add_argument("--app-image", type=Path, default=None)
     args = parser.parse_args()
     try:
-        bootloader_limit, app_limit = derive_limits(
-            args.project_dir / "sdkconfig", args.project_dir / "partitions.csv"
-        )
+        sdkconfig_path = args.sdkconfig or (args.project_dir / "sdkconfig")
+        partition_csv = args.partition_csv or (args.project_dir / "partitions.csv")
+        bootloader_limit, app_limit = derive_limits(sdkconfig_path, partition_csv)
     except (OSError, ValueError, KeyError) as error:
         print(f"FAIL: cannot derive image limits: {error}", file=sys.stderr)
         return 1
