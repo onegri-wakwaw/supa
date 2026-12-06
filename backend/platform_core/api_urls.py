@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import include, path
 
 from .api import (
     MeView,
@@ -15,6 +15,7 @@ from .platform_api import (
 )
 
 urlpatterns = [
+    path("", include("platform_core.devices.api_urls")),
     path("me/", MeView.as_view(), name="me"),
     path("tenants/", MyTenantsView.as_view(), name="my-tenants"),
     path("tenant/modules/", TenantModulesView.as_view(), name="tenant-modules"),
