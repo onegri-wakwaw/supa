@@ -4,15 +4,15 @@ import android.app.Application
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import androidx.room.Room
-import com.supa.mobile.offline.DeliveryResult
-import com.supa.mobile.offline.MutationReplayEngine
-import com.supa.mobile.offline.MutationStore
-import com.supa.mobile.offline.MutationTransport
-import com.supa.mobile.offline.OfflineMutationQueue
-import com.supa.mobile.offline.RegisteredOfflineMutationPolicy
-import com.supa.mobile.offline.RoomMutationStore
-import com.supa.mobile.offline.SupaDatabase
-import com.supa.mobile.security.EncryptedStringStore
+import com.supa.mobile.core.offline.DeliveryResult
+import com.supa.mobile.core.offline.MutationReplayEngine
+import com.supa.mobile.core.offline.MutationStore
+import com.supa.mobile.core.offline.MutationTransport
+import com.supa.mobile.core.offline.OfflineMutationQueue
+import com.supa.mobile.core.offline.RegisteredOfflineMutationPolicy
+import com.supa.mobile.core.offline.RoomMutationStore
+import com.supa.mobile.core.offline.SupaDatabase
+import com.supa.mobile.core.security.EncryptedStringStore
 
 class SupaApplication : Application() {
     lateinit var replayEngine: MutationReplayEngine
