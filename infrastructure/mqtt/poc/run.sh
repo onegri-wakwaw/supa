@@ -105,11 +105,11 @@ issue_certificate device-a "$DEVICE_A" client_cert
 issue_certificate device-b "$DEVICE_B" client_cert
 issue_certificate platform-publisher "$PUBLISHER" client_cert
 
-openssl req -new -newkey rsa:2048 -nodes \\
-  -keyout "$WORKDIR/expired-device.key" -out "$WORKDIR/expired-device.csr" \\
+openssl req -new -newkey rsa:2048 -nodes \
+  -keyout "$WORKDIR/expired-device.key" -out "$WORKDIR/expired-device.csr" \
   -subj "/CN=$DEVICE_A" >/dev/null 2>&1
-openssl ca -batch -notext -startdate 20250101000000Z -enddate 20250102000000Z \\
-  -config "$WORKDIR/openssl-ca.cnf" -extensions client_cert \\
+openssl ca -batch -notext -startdate 20250101000000Z -enddate 20250102000000Z \
+  -config "$WORKDIR/openssl-ca.cnf" -extensions client_cert \
   -in "$WORKDIR/expired-device.csr" -out "$WORKDIR/expired-device.crt" >/dev/null 2>&1
 chmod 644 "$WORKDIR/expired-device.key" "$WORKDIR/expired-device.crt"
 
