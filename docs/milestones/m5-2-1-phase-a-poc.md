@@ -277,3 +277,18 @@ python3 firmware/m5_2_1_phase_a/tools/validate_lab_certificate.py \
 The template update and signing commands apply only to the temporary `supa-step-ca-lab` container. The CA's private keys remain in its disposable temporary volume; only public CSR/certificate/CA certificates are copied out. Do not use production CA credentials, and do not commit CSR/certificate material or any CA state to the repository.
 
 **Evidence boundary:** this is host-side preparation and automated validation only. No firmware-generated CSR has been captured from the ESP32, no certificate has been issued from such a CSR, and the firmware does not yet load or validate a certificate, trust anchor, or perform MQTT mTLS. The separate synthetic host-CSR step-ca experiment remains the only CA issuance actually demonstrated so far.
+
+
+## Operator UTC bootstrap — software implementation
+
+The Product Owner approved a temporary lab clock source: the operator laptop supplies UTC over the already authenticated BLE Security 2 session. This is a Lab-safe-only procedure and does not select the production time architecture.
+
+- The host helper displays UTC and requires the operator to type `SYNC` after confirming NTP or equivalent synchronization.
+- After the Wi-Fi configuration is accepted, the helper sends a fresh `v1:<10-digit-unix-seconds>` payload to the dedicated `lab-time` custom endpoint over the same Security 2 session.
+- Firmware accepts it only after Wi-Fi configuration, only once per boot, and only in the bounded interval 2025-01-01 inclusive to 2035-01-01 exclusive. It calls `settimeofday()`, reads the value back, and returns `TIME_ACCEPTED` only when the result is within three seconds.
+- The time value is volatile and is not stored in NVS/flash. Reboot requires a new authenticated provisioning session and a fresh timestamp.
+- Host tests cover fixed-width encoding, integer-only input, and lower/upper time bounds. Static source tests assert the dedicated endpoint, once-per-boot guard, and non-persistent clock update.
+
+**Security limitation:** Security 2 authenticates the client/PoP and protects the timestamp in transit; it does not prove that the laptop clock is accurate. The operator's `SYNC` confirmation is procedural, not cryptographic attestation. This endpoint is not production-approved. The firmware does not yet consume this clock in certificate validation; the host-side certificate validator still uses the host clock.
+
+**Hardware evidence:** No physical BLE time exchange, NTP state verification, ESP32 clock readback, certificate validity check on-device, or reboot test has been performed. No flash, erase, or eFuse operation was performed.
