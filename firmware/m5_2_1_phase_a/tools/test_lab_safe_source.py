@@ -48,12 +48,14 @@ class LabSafeFirmwareSourceTests(unittest.TestCase):
         self.assertLess(cleanup.index("clear_application_secrets()"),
                         cleanup.index("esp_wifi_disconnect()"))
         self.assertLess(cleanup.index("esp_wifi_disconnect()"),
+                        cleanup.index("esp_wifi_set_storage(WIFI_STORAGE_RAM)"))
+        self.assertLess(cleanup.index("esp_wifi_set_storage(WIFI_STORAGE_RAM)"),
+                        cleanup.index("esp_wifi_set_config(WIFI_IF_STA, &empty_config)"))
+        self.assertLess(cleanup.index("esp_wifi_set_config(WIFI_IF_STA, &empty_config)"),
                         cleanup.index("esp_wifi_stop()"))
         self.assertLess(cleanup.index("esp_wifi_stop()"),
                         cleanup.index("esp_event_handler_instance_unregister("))
-        self.assertLess(cleanup.index("esp_wifi_stop()"),
-                        cleanup.index("esp_wifi_set_config(WIFI_IF_STA, &empty_config)"))
-        self.assertLess(cleanup.index("esp_wifi_set_config(WIFI_IF_STA, &empty_config)"),
+        self.assertLess(cleanup.index("esp_event_handler_instance_unregister("),
                         cleanup.index("esp_wifi_deinit()"))
         self.assertLess(cleanup.index("esp_wifi_deinit()"),
                         cleanup.index("esp_netif_destroy_default_wifi"))
@@ -63,6 +65,33 @@ class LabSafeFirmwareSourceTests(unittest.TestCase):
                            "s_wifi_event_registered", "s_ip_event_registered",
                            "s_event_loop_created"):
             self.assertIn(owned_flag, cleanup)
+        self.assertIn('remember_first_error("esp_wifi_set_config(empty STA)"', cleanup)
+        self.assertIn('remember_first_error("esp_wifi_set_storage(WIFI_STORAGE_RAM)"', cleanup)
+        self.assertIn("if (stop_err == ESP_OK) s_wifi_started = false", cleanup)
+        self.assertIn("if (deinit_err == ESP_OK) s_wifi_initialized = false", cleanup)
+        self.assertIn("if (s_wifi_config_pending)", cleanup)
+        self.assertIn("s_wifi_config_pending = false", cleanup)
+        self.assertIn("may_stop_wifi = !s_wifi_config_pending", cleanup)
+        stop_guard = cleanup.split("if (may_stop_wifi)", 1)[1].split(
+            "if (!s_wifi_started && s_wifi_event_registered)", 1
+        )[0]
+        self.assertIn("esp_wifi_stop()", stop_guard)
+        self.assertIn("!s_wifi_config_pending", cleanup)
+
+    def test_driver_config_clear_failure_is_reported_not_hidden(self):
+        cleanup = TEXT.split("static esp_err_t cleanup_session_resources(void)\n{", 1)[1].split(
+            "static void shutdown_cleanup_handler", 1
+        )[0]
+        clear_call = cleanup.index("esp_wifi_set_config(WIFI_IF_STA, &empty_config)")
+        stop_call = cleanup.index("esp_wifi_stop()")
+        self.assertLess(clear_call, stop_call)
+        self.assertIn('remember_first_error("esp_wifi_set_config(empty STA)",', cleanup)
+        error_helper = TEXT.split("static void remember_first_error", 1)[1].split(
+            "static void clear_application_secrets", 1
+        )[0]
+        self.assertIn('ESP_LOGE(TAG, "Teardown %s failed', error_helper)
+        self.assertIn("if (*first_error == ESP_OK) *first_error = candidate", error_helper)
+        self.assertIn("return first_error", cleanup)
 
     def test_uart_timeout_and_disconnect_are_bounded_failures(self):
         reader = TEXT.split("static esp_err_t read_uart_line", 1)[1].split(

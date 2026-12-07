@@ -9,18 +9,18 @@ The Lab-safe entry point now attempts bounded session teardown for invalid seria
 The teardown sequence is:
 
 1. Zeroize application-owned UART line/body, Wi-Fi config, CSR text, device ID, and initialized private-key context.
-2. Unregister the owned Wi-Fi and IP event-handler instances.
-3. If Wi-Fi is started, request disconnect, then stop it.
-4. Once stopped, set RAM storage and submit an empty STA configuration, then request Wi-Fi deinit.
-5. Destroy the default station netif only after Wi-Fi deinit succeeds; delete the default event loop only after dependent resources/handlers are released; delete the event group only when teardown preconditions are met.
+2. If Wi-Fi is started, request disconnect. When the disconnect request succeeds, wait up to five seconds for the station-disconnected event; an already-disconnected/not-started response is treated as disconnected per the ESP-IDF status result.
+3. While the station is disconnected but still started and its interface/control block remains available, set `WIFI_STORAGE_RAM` and submit an empty `WIFI_IF_STA` config. This call is before `esp_wifi_stop()` because ESP-IDF 5.5.2 documents that stop frees the station control block, while `esp_wifi_set_config()` requires the selected interface to be enabled.
+4. If the empty-config call fails, log and retain the pending-config state, and do not stop/deinitialize Wi-Fi or destroy its dependent netif/event resources as if the clear succeeded. Once config is cleared, stop Wi-Fi; only on successful stop unregister the owned Wi-Fi/IP event handlers.
+5. Request Wi-Fi deinit only when stopped and no STA config clear remains pending. Destroy the default station netif only after Wi-Fi deinit succeeds; delete the default event loop only after dependent resources/handlers are released; delete the event group only when teardown preconditions are met.
 6. On controlled failure/restart, log incomplete cleanup and call `esp_restart()`. A shutdown handler is registered before session initialization and performs another cleanup attempt on ESP-IDF's controlled restart path.
 
-Cleanup is best-effort and idempotent by tracked ownership/state. The source logs the first API error while continuing independent cleanup steps; if a resource cannot be released, state flags preserve that fact and later dependent resources are not removed. ESP-IDF documents its shutdown handler for `esp_restart()`; abrupt power loss, panic, watchdog reset, or other reset paths are not claimed to invoke this cleanup.
+Cleanup is best-effort and idempotent by tracked ownership/state. Teardown API errors, including setting RAM storage, clearing config, waiting for disconnect, stopping, and deinitializing, are logged with the operation and returned as a non-OK cleanup result; they are not reported as success. The source preserves resource flags and pending configuration after failures and gates dependent release calls. A later controlled-shutdown cleanup may retry. ESP-IDF documents its shutdown handler for `esp_restart()`; abrupt power loss, panic, watchdog reset, or other reset paths are not claimed to invoke this cleanup.
 
 ## Security boundaries and nonclaims
 
 - `mbedtls_platform_zeroize()` targets application-owned buffers and key context. It does not prove that copies in driver/internal allocations, CPU registers, allocator remnants, or silicon memory are erased.
-- `WIFI_STORAGE_RAM`, empty config submission, Wi-Fi stop/deinit, and `wifi_init.nvs_enable = 0` do not establish that every Wi-Fi/ESP-IDF component has erased all credential copies or that PHY/system persistence is absent.
+- `WIFI_STORAGE_RAM`, a successful empty-config API call, Wi-Fi stop/deinit, and `wifi_init.nvs_enable = 0` do not establish that every Wi-Fi/ESP-IDF component has erased all credential copies or that PHY/system persistence is absent. API success is not a secure-erasure guarantee.
 - No NVS erase/reset API is called. No broad “zero flash writes” claim is made. PHY calibration persistence remains separate and unresolved.
 - CSR output is public and remains captured externally if a host records it; application cleanup clears only the resident CSR buffer.
 - Error cleanup followed by restart attempts to shorten sensitive-data lifetime but is not a secure-erase guarantee. Physical memory inspection, driver-state observation, and runtime failure testing remain unperformed.
@@ -32,12 +32,12 @@ Using `espressif/idf:v5.5.2`, both profile builds and validators passed. The boo
 
 | Profile | Bootloader | Limit | Headroom | App | Factory free |
 |---|---:|---:|---:|---:|---:|
-| `lab-safe` | `0x66c0` | `0x7000` | `0x940` | `0xb9170` | `0x146e90` |
+| `lab-safe` | `0x66c0` | `0x7000` | `0x940` | `0xb93a0` | `0x146c60` |
 | `production-security` | `0x6ef0` | `0x7000` | `0x110` | `0x103600` | `0xfca00` |
 
-`py_compile` passed for the serial helper and lab-certificate validator; **58/58** firmware host tests passed, including source-policy tests for cleanup order, ownership/idempotence, restart/shutdown paths, buffer zeroization, and forbidden NVS erase/reset calls/unsupported erasure claims. `git diff --check` passed. A full GitHub Actions workflow was not run.
+`py_compile` passed for the serial helper and lab-certificate validator; **59/59** firmware host tests passed, including source-policy tests for cleanup order, ownership/idempotence, restart/shutdown paths, buffer zeroization, and forbidden NVS erase/reset calls/unsupported erasure claims. `git diff --check` passed. A full GitHub Actions workflow was not run.
 
-These checks establish compilation and host/source-level policy only; they do not prove the event order succeeds on hardware, UART polling semantics in the target runtime, real Wi-Fi driver cleanup, PHY/NVS behavior, CSR generation on a board, or reboot zeroization.
+These checks establish compilation and host/source-level policy only; they do not prove the disconnect event arrives within the runtime deadline, the empty STA config is accepted on hardware, Wi-Fi driver/internal copies are erased, PHY/NVS behavior, CSR generation on a board, or reboot zeroization. The empty-config call is only an API request and its success does not prove secure credential erasure. PR #13 CI for the prior head `14d3b064` was green (7/7); CI for this change is triggered after its commit is pushed and is recorded in the PR description.
 
 ## Physical gate
 

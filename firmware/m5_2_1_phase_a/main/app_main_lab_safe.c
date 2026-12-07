@@ -56,6 +56,7 @@ static esp_event_handler_instance_t s_ip_event_instance;
 static esp_netif_t *s_station_netif;
 static bool s_wifi_initialized;
 static bool s_wifi_started;
+static bool s_wifi_config_pending;
 static bool s_shutdown_handler_registered;
 static bool s_monitor_wifi_disconnect;
 
@@ -330,9 +331,14 @@ static void emit_status(const char *status)
     fflush(stdout);
 }
 
-static void remember_first_error(esp_err_t candidate, esp_err_t *first_error)
+static void remember_first_error(const char *operation, esp_err_t candidate,
+                                 esp_err_t *first_error)
 {
-    if (candidate != ESP_OK && *first_error == ESP_OK) *first_error = candidate;
+    if (candidate != ESP_OK) {
+        ESP_LOGE(TAG, "Teardown %s failed (error 0x%x)", operation,
+                 (unsigned)candidate);
+        if (*first_error == ESP_OK) *first_error = candidate;
+    }
 }
 
 static void clear_application_secrets(void)
@@ -357,42 +363,79 @@ static esp_err_t cleanup_session_resources(void)
     clear_application_secrets();
 
     if (s_wifi_initialized && s_wifi_started) {
-        const esp_err_t disconnect_err = esp_wifi_disconnect();
-        if (disconnect_err != ESP_ERR_WIFI_NOT_CONNECT &&
-            disconnect_err != ESP_ERR_WIFI_NOT_STARTED) {
-            remember_first_error(disconnect_err, &first_error);
+        if (s_events != NULL) {
+            (void)xEventGroupClearBits(s_events, WIFI_DISCONNECTED);
         }
-        const esp_err_t stop_err = esp_wifi_stop();
-        remember_first_error(stop_err, &first_error);
-        if (stop_err == ESP_OK) s_wifi_started = false;
+        const esp_err_t disconnect_err = esp_wifi_disconnect();
+        bool disconnected = false;
+        if (disconnect_err == ESP_OK) {
+            if (s_events != NULL &&
+                (xEventGroupWaitBits(s_events, WIFI_DISCONNECTED, pdFALSE, pdTRUE,
+                                     pdMS_TO_TICKS(5000)) & WIFI_DISCONNECTED) != 0U) {
+                disconnected = true;
+            } else {
+                remember_first_error("wait for Wi-Fi disconnect",
+                                     ESP_ERR_TIMEOUT, &first_error);
+            }
+        } else if (disconnect_err == ESP_ERR_WIFI_NOT_CONNECT ||
+                   disconnect_err == ESP_ERR_WIFI_NOT_STARTED) {
+            disconnected = true;
+        } else {
+            remember_first_error("esp_wifi_disconnect", disconnect_err,
+                                 &first_error);
+        }
+
+        bool may_stop_wifi = false;
+        if (disconnected) {
+            const esp_err_t storage_err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+            remember_first_error("esp_wifi_set_storage(WIFI_STORAGE_RAM)",
+                                 storage_err, &first_error);
+            if (storage_err == ESP_OK) {
+                if (s_wifi_config_pending) {
+                    wifi_config_t empty_config = {0};
+                    const esp_err_t clear_config_err =
+                        esp_wifi_set_config(WIFI_IF_STA, &empty_config);
+                    remember_first_error("esp_wifi_set_config(empty STA)",
+                                         clear_config_err, &first_error);
+                    if (clear_config_err == ESP_OK) {
+                        s_wifi_config_pending = false;
+                    }
+                    mbedtls_platform_zeroize(&empty_config, sizeof(empty_config));
+                }
+                may_stop_wifi = !s_wifi_config_pending;
+            }
+        }
+
+        if (may_stop_wifi) {
+            const esp_err_t stop_err = esp_wifi_stop();
+            remember_first_error("esp_wifi_stop", stop_err, &first_error);
+            if (stop_err == ESP_OK) s_wifi_started = false;
+        }
     }
 
     if (!s_wifi_started && s_wifi_event_registered) {
         const esp_err_t err = esp_event_handler_instance_unregister(
             WIFI_EVENT, ESP_EVENT_ANY_ID, s_wifi_event_instance);
-        remember_first_error(err, &first_error);
+        remember_first_error("unregister Wi-Fi event handler", err,
+                             &first_error);
         if (err == ESP_OK) s_wifi_event_registered = false;
     }
     if (!s_wifi_started && s_ip_event_registered) {
         const esp_err_t err = esp_event_handler_instance_unregister(
             IP_EVENT, IP_EVENT_STA_GOT_IP, s_ip_event_instance);
-        remember_first_error(err, &first_error);
+        remember_first_error("unregister IP event handler", err,
+                             &first_error);
         if (err == ESP_OK) s_ip_event_registered = false;
     }
 
-    if (s_wifi_initialized && !s_wifi_started) {
-        wifi_config_t empty_config = {0};
-        const esp_err_t storage_err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
-        remember_first_error(storage_err, &first_error);
-        if (storage_err == ESP_OK) {
-            const esp_err_t clear_config_err =
-                esp_wifi_set_config(WIFI_IF_STA, &empty_config);
-            remember_first_error(clear_config_err, &first_error);
-        }
-        mbedtls_platform_zeroize(&empty_config, sizeof(empty_config));
+    if (s_wifi_config_pending) {
+        remember_first_error("STA configuration clear remains pending",
+                             ESP_ERR_INVALID_STATE, &first_error);
+    }
 
+    if (s_wifi_initialized && !s_wifi_started && !s_wifi_config_pending) {
         const esp_err_t deinit_err = esp_wifi_deinit();
-        remember_first_error(deinit_err, &first_error);
+        remember_first_error("esp_wifi_deinit", deinit_err, &first_error);
         if (deinit_err == ESP_OK) s_wifi_initialized = false;
     }
 
@@ -405,7 +448,8 @@ static esp_err_t cleanup_session_resources(void)
         !s_wifi_event_registered && !s_ip_event_registered &&
         s_event_loop_created) {
         const esp_err_t loop_err = esp_event_loop_delete_default();
-        remember_first_error(loop_err, &first_error);
+        remember_first_error("esp_event_loop_delete_default", loop_err,
+                             &first_error);
         if (loop_err == ESP_OK) s_event_loop_created = false;
     }
 
@@ -416,7 +460,7 @@ static esp_err_t cleanup_session_resources(void)
         s_events = NULL;
     }
 
-    s_monitor_wifi_disconnect = false;
+    s_monitor_wifi_disconnect = s_wifi_started;
     return first_error;
 }
 
@@ -747,7 +791,10 @@ void app_main(void)
     }
 
     err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
-    if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, &s_wifi_config);
+    if (err == ESP_OK) {
+        err = esp_wifi_set_config(WIFI_IF_STA, &s_wifi_config);
+        if (err == ESP_OK) s_wifi_config_pending = true;
+    }
     mbedtls_platform_zeroize(&s_wifi_config, sizeof(s_wifi_config));
     mbedtls_platform_zeroize(s_line, sizeof(s_line));
     mbedtls_platform_zeroize(s_body, sizeof(s_body));
