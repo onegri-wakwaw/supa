@@ -44,6 +44,7 @@
 - [M5.2.1 Phase A isolated ESP32/PKI software POC](milestones/m5-2-1-phase-a-poc.md)
 - [M5.2.1 Lab-safe consistency, source security and software validation audit](milestones/m5-2-1-lab-safe-consistency-audit.md)
 - [M5.2.1 Lab-safe session teardown hardening](milestones/m5-2-1-lab-safe-teardown-hardening.md)
+- [M5.2.1-A1 Lab-safe bounded session termination](milestones/m5-2-1-lab-safe-session-termination-a1.md)
 - [M5.2.1 pre-flash safety review](milestones/m5-2-1-preflash-safety-review.md)
 - [M5.2.1 physical hardware validation status](milestones/m5-2-1-hardware-validation.md)
 - [M5.2.1 post-provisioning read-only inspection](milestones/m5-2-1-post-provisioning-read-only-inspection.md)
