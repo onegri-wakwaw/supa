@@ -64,54 +64,6 @@ static esp_err_t decode_hex_exact(const char *src, size_t chars,
 }
 
 /*
- * Lab-only bootstrap: the host helper generates a unique SRP6a PoP, salt,
- * and verifier. The operator pastes only the salt/verifier line over the
- * physically attached UART. The PoP remains on the host and is never stored
- * or printed by firmware. This is not the production manufacturing flow.
- */
-static esp_err_t load_sec2_material_from_uart(void)
-{
-    char line[SEC2_LINE_SIZE] = {0};
-    esp_err_t err = ESP_ERR_INVALID_ARG;
-
-    puts("LAB ONLY: paste the one-device Security 2 salt/verifier line from the host helper.");
-    puts("The PoP stays in the host-side 0600 file; firmware will not echo the input.");
-    fflush(stdout);
-
-    if (fgets(line, sizeof(line), stdin) == NULL) {
-        goto cleanup;
-    }
-
-    const size_t length = strcspn(line, "\r\n");
-    if (length != 815U || memcmp(line, "salt=", 5U) != 0 ||
-        memcmp(line + 37U, " verifier=", 10U) != 0) {
-        err = ESP_ERR_INVALID_SIZE;
-        goto cleanup;
-    }
-
-    err = decode_hex_exact(line + 5U, 32U, s_sec2_salt, sizeof(s_sec2_salt));
-    if (err != ESP_OK) goto cleanup;
-    err = decode_hex_exact(line + 47U, 768U, s_sec2_verifier,
-                           sizeof(s_sec2_verifier));
-    if (err != ESP_OK) goto cleanup;
-
-    s_sec2_params.salt = (const char *)s_sec2_salt;
-    s_sec2_params.salt_len = sizeof(s_sec2_salt);
-    s_sec2_params.verifier = (const char *)s_sec2_verifier;
-    s_sec2_params.verifier_len = sizeof(s_sec2_verifier);
-    err = ESP_OK;
-
-cleanup:
-    mbedtls_platform_zeroize(line, sizeof(line));
-    if (err != ESP_OK) {
-        mbedtls_platform_zeroize(s_sec2_salt, sizeof(s_sec2_salt));
-        mbedtls_platform_zeroize(s_sec2_verifier, sizeof(s_sec2_verifier));
-        mbedtls_platform_zeroize(&s_sec2_params, sizeof(s_sec2_params));
-    }
-    return err;
-}
-
-/*
  * Endpoint payload is ASCII:
  *   v1:<ssid-as-hex>:<password-as-hex>
  * Hex encoding avoids delimiter ambiguity and binary transport differences.
