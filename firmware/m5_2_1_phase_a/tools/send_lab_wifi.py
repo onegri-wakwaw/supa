@@ -4,7 +4,28 @@ import asyncio
 import getpass
 import os
 import sys
+import time
+from datetime import datetime, timezone
 from pathlib import Path
+
+LAB_TIME_MIN_UNIX = 1735689600  # 2025-01-01T00:00:00Z
+LAB_TIME_MAX_UNIX = 2051222400  # 2035-01-01T00:00:00Z
+
+
+def encode_time_payload(unix_seconds: int) -> str:
+    if isinstance(unix_seconds, bool) or not isinstance(unix_seconds, int):
+        raise ValueError("UTC timestamp must be an integer Unix-seconds value")
+    if not LAB_TIME_MIN_UNIX <= unix_seconds < LAB_TIME_MAX_UNIX:
+        raise ValueError("UTC timestamp is outside the Lab-safe acceptance window")
+    return f"v1:{unix_seconds:010d}"
+
+
+def confirm_operator_clock() -> None:
+    now = datetime.now(timezone.utc)
+    print(f"Operator laptop UTC: {now.isoformat(timespec='seconds')}")
+    print("Confirm the laptop clock is synchronized (NTP or equivalent).")
+    if input("Type SYNC to authorize this UTC time for this boot: ").strip() != "SYNC":
+        raise RuntimeError("Operator did not confirm the laptop clock")
 
 
 def load_esp_prov():
@@ -51,6 +72,7 @@ async def main() -> int:
     ssid = input("Test Wi-Fi SSID: ")
     password = getpass.getpass("Test Wi-Fi password (input hidden; empty for open network): ")
     payload = encode_wifi_payload(ssid, password)
+    confirm_operator_clock()
 
     transport = await esp_prov.get_transport("ble", service_name)
     if transport is None:
@@ -69,6 +91,22 @@ async def main() -> int:
         if response.rstrip(b"\x00").decode("utf-8") != "CONFIG_ACCEPTED":
             raise RuntimeError("Device rejected the custom Wi-Fi configuration request")
         print("The device accepted the Wi-Fi configuration request.")
+
+        # Timestamp is generated only when it is about to be sent. It is
+        # protected by the same authenticated Security 2 session as Wi-Fi.
+        time_payload = encode_time_payload(int(time.time()))
+        time_request = esp_prov.prov.custom_data_request(security, time_payload)
+        encrypted_time_response = await transport.send_data("lab-time", time_request)
+        time_response_bytes = (
+            encrypted_time_response.encode("latin-1")
+            if isinstance(encrypted_time_response, str)
+            else bytes(encrypted_time_response)
+        )
+        time_response = security.decrypt_data(time_response_bytes)
+        if time_response.rstrip(b"\\x00").decode("utf-8") != "TIME_ACCEPTED":
+            raise RuntimeError("Device rejected the operator UTC time")
+        print("The device accepted operator UTC for this boot only.")
+        print("The clock value is volatile and must be supplied again after reboot.")
         print("Check the UART log for connection state; credentials are not printed here.")
         return 0
     finally:
