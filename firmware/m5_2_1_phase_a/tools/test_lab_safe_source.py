@@ -50,6 +50,7 @@ class LabSafeFirmwareSourceTests(unittest.TestCase):
         self.assertIn("settimeofday(&supplied, NULL)", TEXT)
         self.assertIn("session_id == s_wifi_session_id", TEXT)
         self.assertIn("s_wifi_config_submitted && session_id == s_wifi_session_id", TEXT)
+        self.assertIn("(xEventGroupGetBits(s_events) & WIFI_CONNECTED) != 0U", TEXT)
         self.assertIn("!s_lab_time_set", TEXT)
         self.assertIn("LAB_TIME_MIN_UNIX", TEXT)
         self.assertIn("LAB_TIME_MAX_UNIX", TEXT)
