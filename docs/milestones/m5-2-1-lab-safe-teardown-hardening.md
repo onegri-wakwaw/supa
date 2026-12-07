@@ -28,16 +28,16 @@ Cleanup is best-effort and idempotent by tracked ownership/state. Teardown API e
 
 ## Software validation
 
-Using `espressif/idf:v5.5.2`, both profile builds and validators passed. The bootloader guard remains at `0x100` minimum:
+For commit `772f44ec9bb55634a05a03e1a51f751ccebdc8bc`, both ESP-IDF 5.5.2 profile builds and validators passed, and the bootloader guard remains at `0x100` minimum:
 
 | Profile | Bootloader | Limit | Headroom | App | Factory free |
 |---|---:|---:|---:|---:|---:|
 | `lab-safe` | `0x66c0` | `0x7000` | `0x940` | `0xb93a0` | `0x146c60` |
 | `production-security` | `0x6ef0` | `0x7000` | `0x110` | `0x103600` | `0xfca00` |
 
-`py_compile` passed for the serial helper and lab-certificate validator; **59/59** firmware host tests passed, including source-policy tests for cleanup order, ownership/idempotence, restart/shutdown paths, buffer zeroization, and forbidden NVS erase/reset calls/unsupported erasure claims. `git diff --check` passed. A full GitHub Actions workflow was not run.
+For this commit, `py_compile` passed for the serial helper and lab-certificate validator; **59/59** firmware host tests passed, including source-policy tests for cleanup order, ownership/idempotence, restart/shutdown paths, buffer zeroization, and forbidden NVS erase/reset calls/unsupported erasure claims. `git diff --check` passed. GitHub Actions CI passed **7/7 jobs** for push run [#592](https://github.com/onegri-wakwaw/supa/actions/runs/47812559981) and **7/7 jobs** for the pull request run [#47812567481](https://github.com/onegri-wakwaw/supa/actions/runs/47812567481); both runs tested this commit.
 
-These checks establish compilation and host/source-level policy only; they do not prove the disconnect event arrives within the runtime deadline, the empty STA config is accepted on hardware, Wi-Fi driver/internal copies are erased, PHY/NVS behavior, CSR generation on a board, or reboot zeroization. The empty-config call is only an API request and its success does not prove secure credential erasure. PR #13 CI for the prior head `14d3b064` was green (7/7); CI for this change is triggered after its commit is pushed and is recorded in the PR description.
+These checks establish compilation and host/source-level policy only; they do not prove the disconnect event arrives within the runtime deadline, the empty STA config is accepted on hardware, Wi-Fi driver/internal credential copies are erased, PHY/NVS behavior, CSR generation on a board, or reboot zeroization. The empty-config call is only an API request and its success does not prove secure credential erasure. Driver-held credential erasure and PHY/NVS behavior remain unverified.
 
 ## Physical gate
 
