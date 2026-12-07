@@ -1,11 +1,11 @@
 #include <errno.h>
+#include <fcntl.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/select.h>
 #include <sys/time.h>
 #include <unistd.h>
 
@@ -31,7 +31,6 @@
 
 #define UART_LINE_SIZE 256U
 #define UART_FRAME_TIMEOUT_MS 120000U
-#define UART_SELECT_INTERVAL_MS 100U
 #define WIFI_CONNECTED BIT0
 #define WIFI_DISCONNECTED BIT1
 #define LAB_TIME_MIN_UNIX 1735689600ULL
@@ -193,7 +192,11 @@ static esp_err_t read_uart_line(char *line, size_t capacity, uint32_t timeout_ms
 
     mbedtls_platform_zeroize(line, capacity);
     const int fd = fileno(stdin);
-    if (fd < 0 || fd >= FD_SETSIZE) return ESP_FAIL;
+    if (fd < 0) return ESP_FAIL;
+    const int fd_flags = fcntl(fd, F_GETFL);
+    if (fd_flags < 0 || fcntl(fd, F_SETFL, fd_flags | O_NONBLOCK) < 0) {
+        return ESP_FAIL;
+    }
     const int64_t deadline_us = esp_timer_get_time() + ((int64_t)timeout_ms * 1000LL);
     size_t length = 0U;
     bool too_long = false;
@@ -205,34 +208,18 @@ static esp_err_t read_uart_line(char *line, size_t capacity, uint32_t timeout_ms
             mbedtls_platform_zeroize(line, capacity);
             return ESP_ERR_INVALID_STATE;
         }
-
-        const int64_t remaining_us = deadline_us - esp_timer_get_time();
-        if (remaining_us <= 0) {
+        if (esp_timer_get_time() >= deadline_us) {
             mbedtls_platform_zeroize(line, capacity);
             return ESP_ERR_TIMEOUT;
-        }
-        const int64_t poll_us = remaining_us <
-                                        ((int64_t)UART_SELECT_INTERVAL_MS * 1000LL)
-                                    ? remaining_us
-                                    : ((int64_t)UART_SELECT_INTERVAL_MS * 1000LL);
-        struct timeval wait = {
-            .tv_sec = (time_t)(poll_us / 1000000LL),
-            .tv_usec = (suseconds_t)(poll_us % 1000000LL),
-        };
-        fd_set read_fds;
-        FD_ZERO(&read_fds);
-        FD_SET(fd, &read_fds);
-        const int ready = select(fd + 1, &read_fds, NULL, NULL, &wait);
-        if (ready == 0) continue;
-        if (ready < 0) {
-            if (errno == EINTR) continue;
-            mbedtls_platform_zeroize(line, capacity);
-            return ESP_FAIL;
         }
 
         uint8_t byte = 0U;
         const ssize_t count = read(fd, &byte, sizeof(byte));
-        if (count < 0 && (errno == EINTR || errno == EAGAIN)) continue;
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+            continue;
+        }
         if (count != 1) {
             mbedtls_platform_zeroize(line, capacity);
             return ESP_FAIL;

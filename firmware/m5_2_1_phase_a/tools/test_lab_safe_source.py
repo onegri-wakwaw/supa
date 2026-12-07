@@ -99,8 +99,9 @@ class LabSafeFirmwareSourceTests(unittest.TestCase):
         )[0]
         self.assertIn("UART_FRAME_TIMEOUT_MS 120000U", TEXT)
         self.assertIn("esp_timer_get_time()", reader)
-        self.assertIn("select(fd + 1", reader)
-        self.assertIn("UART_SELECT_INTERVAL_MS", reader)
+        self.assertIn("fcntl(fd, F_SETFL, fd_flags | O_NONBLOCK)", reader)
+        self.assertIn("vTaskDelay(pdMS_TO_TICKS(10))", reader)
+        self.assertNotIn("select(", reader)
         self.assertIn("WIFI_DISCONNECTED", reader)
         self.assertIn("ESP_ERR_TIMEOUT", reader)
         self.assertIn("reject_uart_input(err)", TEXT)
