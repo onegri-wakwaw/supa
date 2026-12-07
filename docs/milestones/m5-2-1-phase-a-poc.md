@@ -284,7 +284,7 @@ The template update and signing commands apply only to the temporary `supa-step-
 The Product Owner approved a temporary lab clock source: the operator laptop supplies UTC over the already authenticated BLE Security 2 session. This is a Lab-safe-only procedure and does not select the production time architecture.
 
 - The host helper displays UTC and requires the operator to type `SYNC` after confirming NTP or equivalent synchronization.
-- After the Wi-Fi configuration is accepted, the helper sends a fresh `v1:<10-digit-unix-seconds>` payload to the dedicated `lab-time` custom endpoint over the same Security 2 session.
+- After the operator sees the firmware's UART `Wi-Fi connected` message and confirms it in the helper, the helper sends a fresh `v1:<10-digit-unix-seconds>` payload to the dedicated `lab-time` custom endpoint over the same Security 2 session. Firmware requires the Wi-Fi-connected event and the same protocomm session ID that submitted the Wi-Fi configuration.
 - Firmware accepts it only after Wi-Fi configuration, only once per boot, and only in the bounded interval 2025-01-01 inclusive to 2035-01-01 exclusive. It calls `settimeofday()`, reads the value back, and returns `TIME_ACCEPTED` only when the result is within three seconds.
 - The time value is volatile and is not stored in NVS/flash. Reboot requires a new authenticated provisioning session and a fresh timestamp.
 - Host tests cover fixed-width encoding, integer-only input, and lower/upper time bounds. Static source tests assert the dedicated endpoint, once-per-boot guard, and non-persistent clock update.
