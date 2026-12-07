@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Provision one isolated Lab-safe ESP32 over its physically attached USB-UART port."""
 import argparse
-import getpass
 import os
 import sys
+import termios
 import time
 import zlib
 from datetime import datetime, timezone
@@ -15,21 +15,197 @@ UART_BAUD = 115200
 MAX_FRAME_BYTES = 256
 
 
-def encode_wifi_payload(ssid: str, password: str) -> str:
-    ssid_bytes = ssid.encode("utf-8")
-    password_bytes = password.encode("utf-8")
-    if not 1 <= len(ssid_bytes) <= 32:
-        raise ValueError("SSID must encode to 1..32 UTF-8 bytes")
-    if len(password_bytes) not in (0, *range(8, 64), 64):
-        raise ValueError("Wi-Fi password must be empty or 8..64 bytes")
-    if len(password_bytes) == 64:
+def _zeroize(buffer: bytearray) -> None:
+    for index in range(len(buffer)):
+        buffer[index] = 0
+
+
+def _append_hex(destination: bytearray, source: bytearray) -> None:
+    digits = b"0123456789abcdef"
+    for value in source:
+        destination.append(digits[value >> 4])
+        destination.append(digits[value & 0x0F])
+
+
+def _valid_utf8(buffer: bytearray) -> bool:
+    index = 0
+    while index < len(buffer):
+        lead = buffer[index]
+        if lead <= 0x7F:
+            index += 1
+            continue
+        if 0xC2 <= lead <= 0xDF:
+            width = 2
+        elif 0xE0 <= lead <= 0xEF:
+            width = 3
+        elif 0xF0 <= lead <= 0xF4:
+            width = 4
+        else:
+            return False
+        if index + width > len(buffer):
+            return False
+        second = buffer[index + 1]
+        if not 0x80 <= second <= 0xBF:
+            return False
+        if (lead == 0xE0 and second < 0xA0) or (lead == 0xED and second > 0x9F):
+            return False
+        if (lead == 0xF0 and second < 0x90) or (lead == 0xF4 and second > 0x8F):
+            return False
+        for offset in range(2, width):
+            if not 0x80 <= buffer[index + offset] <= 0xBF:
+                return False
+        index += width
+    return True
+
+
+def encode_wifi_payload(ssid: str, password: bytes | bytearray) -> bytearray:
+    """Return the firmware's ASCII WIFI body; caller must zeroize the result."""
+    ssid_bytes = bytearray()
+    password_bytes = bytearray()
+    payload = bytearray()
+    try:
         try:
-            text = password_bytes.decode("ascii")
-        except UnicodeDecodeError as error:
-            raise ValueError("64-byte Wi-Fi password must be ASCII hex") from error
-        if any(char not in "0123456789abcdefABCDEF" for char in text):
-            raise ValueError("64-byte Wi-Fi password must be hexadecimal")
-    return f"WIFI|{ssid_bytes.hex()}|{password_bytes.hex()}"
+            ssid_bytes = bytearray(ssid, "utf-8")
+            password_bytes = bytearray(password)
+        except (TypeError, ValueError, UnicodeEncodeError):
+            raise ValueError("SSID must be text and password must be hidden-input bytes") from None
+        if not _valid_utf8(password_bytes):
+            raise ValueError("Password must be valid UTF-8")
+        if not 1 <= len(ssid_bytes) <= 32:
+            raise ValueError("SSID must encode to 1..32 UTF-8 bytes")
+        if len(password_bytes) != 0 and not 8 <= len(password_bytes) <= 64:
+            raise ValueError("Wi-Fi password must be empty or 8..64 bytes")
+        if len(password_bytes) == 64 and any(
+            value not in b"0123456789abcdefABCDEF" for value in password_bytes
+        ):
+            raise ValueError("64-byte Wi-Fi password must be hexadecimal ASCII")
+
+        payload.extend(b"WIFI|")
+        _append_hex(payload, ssid_bytes)
+        payload.append(ord("|"))
+        _append_hex(payload, password_bytes)
+        return payload
+    except BaseException:
+        _zeroize(payload)
+        raise
+    finally:
+        _zeroize(ssid_bytes)
+        _zeroize(password_bytes)
+
+
+def _write_all(fd: int, data: bytes, write=None) -> None:
+    write = os.write if write is None else write
+    view = memoryview(data)
+    while view:
+        written = write(fd, view)
+        if written <= 0:
+            raise OSError("TTY write did not make progress")
+        view = view[written:]
+
+
+def read_hidden_password(
+    prompt: str = "Test Wi-Fi password (hidden; empty for open network): ",
+    *,
+    _open=None,
+    _tcgetattr=None,
+    _tcsetattr=None,
+    _read=None,
+    _write=None,
+    _close=None,
+) -> bytearray:
+    """Read password bytes from a controlling TTY while terminal echo is disabled."""
+    _open = os.open if _open is None else _open
+    _tcgetattr = termios.tcgetattr if _tcgetattr is None else _tcgetattr
+    _tcsetattr = termios.tcsetattr if _tcsetattr is None else _tcsetattr
+    _read = os.read if _read is None else _read
+    _write = os.write if _write is None else _write
+    _close = os.close if _close is None else _close
+    try:
+        fd = _open("/dev/tty", os.O_RDWR | os.O_NOCTTY)
+    except OSError:
+        raise RuntimeError("A controlling terminal is required for hidden password input") from None
+
+    password = bytearray()
+    old_settings = None
+    echo_disabled = False
+    try:
+        old_settings = _tcgetattr(fd)
+        new_settings = old_settings[:]
+        new_settings[3] &= ~(termios.ECHO | termios.ECHONL)
+        echo_disabled = True
+        _tcsetattr(fd, termios.TCSAFLUSH, new_settings)
+        _write_all(fd, prompt.encode("utf-8"), _write)
+
+        too_long = False
+        while True:
+            value = _read(fd, 1)
+            if not value:
+                raise RuntimeError("Password input ended before Enter was pressed")
+            if value in (b"\n", b"\r"):
+                break
+            if not too_long:
+                if len(password) < 64:
+                    password.extend(value)
+                else:
+                    _zeroize(password)
+                    too_long = True
+        _write_all(fd, b"\n", _write)
+        if too_long:
+            raise ValueError("Wi-Fi password must be at most 64 UTF-8 bytes")
+        if not _valid_utf8(password):
+            raise ValueError("Wi-Fi password must be valid UTF-8")
+        return password
+    except BaseException:
+        _zeroize(password)
+        raise
+    finally:
+        cleanup_error = None
+        try:
+            if echo_disabled and old_settings is not None:
+                _tcsetattr(fd, termios.TCSADRAIN, old_settings)
+        except BaseException as error:
+            cleanup_error = error
+        try:
+            _close(fd)
+        except BaseException as error:
+            if cleanup_error is None:
+                cleanup_error = error
+        if cleanup_error is not None:
+            _zeroize(password)
+            raise cleanup_error
+
+
+def read_wifi_credentials(input_func=None, password_reader=None) -> tuple[str, bytearray]:
+    """Read and validate SSID/password locally; never accept password from argv/env."""
+    input_func = input if input_func is None else input_func
+    password_reader = read_hidden_password if password_reader is None else password_reader
+    ssid = input_func("Test Wi-Fi SSID: ")
+    password = password_reader()
+    if not isinstance(password, bytearray):
+        raise TypeError("Hidden password reader must return a mutable bytearray")
+    payload = bytearray()
+    try:
+        payload = encode_wifi_payload(ssid, password)
+        return ssid, password
+    except BaseException:
+        _zeroize(password)
+        raise
+    finally:
+        _zeroize(payload)
+
+
+def send_wifi_credentials(port, ssid: str, password: bytearray) -> None:
+    payload = bytearray()
+    frame = bytearray()
+    try:
+        payload = encode_wifi_payload(ssid, password)
+        frame = encode_frame(payload)
+        port.write(frame)
+        port.flush()
+    finally:
+        _zeroize(password)
+        _zeroize(payload)
+        _zeroize(frame)
 
 
 def encode_time_payload(unix_seconds: int) -> str:
@@ -40,15 +216,28 @@ def encode_time_payload(unix_seconds: int) -> str:
     return f"TIME|{unix_seconds:010d}"
 
 
-def encode_frame(body: str) -> bytes:
+def encode_frame(body: str | bytes | bytearray) -> bytearray:
+    encoded = bytearray()
+    frame = bytearray()
     try:
-        encoded = body.encode("ascii")
-    except UnicodeEncodeError as error:
-        raise ValueError("Serial frame body must be ASCII") from error
-    frame = b"SUPA1|" + encoded + b"|" + f"{zlib.crc32(encoded) & 0xffffffff:08x}".encode("ascii")
-    if len(frame) > MAX_FRAME_BYTES:
-        raise ValueError("Serial frame exceeds the firmware line limit")
-    return frame + b"\n"
+        try:
+            encoded = bytearray(body.encode("ascii") if isinstance(body, str) else body)
+            encoded.decode("ascii")
+        except (UnicodeDecodeError, UnicodeEncodeError):
+            raise ValueError("Serial frame body must be ASCII") from None
+        frame.extend(b"SUPA1|")
+        frame.extend(encoded)
+        frame.append(ord("|"))
+        frame.extend(f"{zlib.crc32(encoded) & 0xffffffff:08x}".encode("ascii"))
+        if len(frame) > MAX_FRAME_BYTES:
+            raise ValueError("Serial frame exceeds the firmware line limit")
+        frame.append(ord("\n"))
+        return frame
+    except BaseException:
+        _zeroize(frame)
+        raise
+    finally:
+        _zeroize(encoded)
 
 
 def decode_status(line: bytes) -> str:
@@ -124,13 +313,18 @@ def write_public_csr_outside_repository(path_text: str, csr: str) -> Path:
     return target
 
 
-def main() -> int:
+def build_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", default=os.environ.get("SUPA_SERIAL_PORT"),
                         help="USB-UART device path (or SUPA_SERIAL_PORT)")
     parser.add_argument("--baud", type=int, default=UART_BAUD)
     parser.add_argument("--csr-output", required=True,
                         help="new CSR file path outside the Git working tree")
+    return parser
+
+
+def main() -> int:
+    parser = build_argument_parser()
     args = parser.parse_args()
     if not args.port:
         parser.error("provide --port or set SUPA_SERIAL_PORT")
@@ -146,11 +340,8 @@ def main() -> int:
         print("Waiting for SUPA Lab-safe USB-UART firmware...")
         wait_for_ready(port, timeout=30)
         print("Device ready. Physical USB-UART access is the Lab-safe trust boundary.")
-        ssid = input("Test Wi-Fi SSID: ")
-        password = getpass.getpass("Test Wi-Fi password (hidden; empty for open network): ")
-        frame = encode_frame(encode_wifi_payload(ssid, password))
-        port.write(frame)
-        port.flush()
+        ssid, password = read_wifi_credentials()
+        send_wifi_credentials(port, ssid, password)
         wait_for_status(port, "SUPA1|WIFI_ACCEPTED")
         wait_for_status(port, "SUPA1|WIFI_CONNECTED", timeout=60)
 
@@ -168,7 +359,8 @@ def main() -> int:
         wait_for_status(port, "SUPA1|CSR_READY", timeout=5)
         print(f"Public firmware CSR captured: {output}")
         print("The private key remains in device RAM; no private key is exported.")
-        print("Wi-Fi credentials and operator UTC are session-only and not persisted.")
+        print("The helper did not save Wi-Fi credentials to a file.")
+        print("Firmware RAM/driver cleanup and PHY/system persistence are not guaranteed by this message.")
         return 0
 
 

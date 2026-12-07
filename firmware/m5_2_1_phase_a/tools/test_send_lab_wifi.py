@@ -1,47 +1,215 @@
+import contextlib
+import io
 import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
 
+import send_lab_wifi as client
 from send_lab_wifi import (
     LAB_TIME_MAX_UNIX,
     LAB_TIME_MIN_UNIX,
+    _zeroize,
+    build_argument_parser,
     decode_status,
     encode_frame,
     encode_time_payload,
     encode_wifi_payload,
+    read_hidden_password,
+    read_wifi_credentials,
     receive_csr,
+    send_wifi_credentials,
     write_public_csr_outside_repository,
 )
 
 
 class FakePort:
-    def __init__(self, lines):
+    def __init__(self, lines=()):
         self.lines = iter(lines)
+        self.writes = []
 
     def readline(self):
         return next(self.lines, b"")
 
+    def write(self, data):
+        self.writes.append(bytes(data))
+        return len(data)
+
+    def flush(self):
+        pass
+
 
 class LabSerialProtocolTests(unittest.TestCase):
     def test_wifi_frame_is_ascii_crc32_framed_and_contains_no_plaintext(self):
-        body = encode_wifi_payload("supa-lab", "secret-pass")
-        frame = encode_frame(body)
-        prefix, checksum = frame.rstrip(b"\n").rsplit(b"|", 1)
-        self.assertEqual(prefix, b"SUPA1|" + body.encode("ascii"))
-        self.assertEqual(int(checksum, 16), zlib.crc32(body.encode("ascii")) & 0xffffffff)
-        self.assertNotIn(b"supa-lab", frame)
-        self.assertNotIn(b"secret-pass", frame)
+        body = encode_wifi_payload("supa-lab", bytearray(b"secret-pass"))
+        try:
+            frame = encode_frame(body)
+            prefix, checksum = frame.rstrip(b"\n").rsplit(b"|", 1)
+            self.assertEqual(prefix, b"SUPA1|" + body)
+            self.assertEqual(int(checksum, 16), zlib.crc32(body) & 0xFFFFFFFF)
+            self.assertNotIn(b"supa-lab", frame)
+            self.assertNotIn(b"secret-pass", frame)
+        finally:
+            _zeroize(body)
 
     def test_supports_open_network(self):
-        self.assertEqual(encode_wifi_payload("open-net", ""), "WIFI|6f70656e2d6e6574|")
+        self.assertEqual(encode_wifi_payload("open-net", b""), b"WIFI|6f70656e2d6e6574|")
 
-    def test_rejects_invalid_wifi_credentials(self):
-        for ssid, password in (("", "password8"), ("x" * 33, "password8"),
-                                ("ssid", "short"), ("ssid", "z" * 64)):
-            with self.subTest(ssid_length=len(ssid), password_length=len(password)):
+    def test_ssid_utf8_bytes_are_hex_encoded_and_bounded(self):
+        body = encode_wifi_payload("é", bytearray(b"password8"))
+        try:
+            self.assertTrue(body.startswith(b"WIFI|c3a9|"))
+        finally:
+            _zeroize(body)
+        for ssid in ("", "x" * 33, "é" * 17):
+            with self.subTest(ssid_bytes=len(ssid.encode("utf-8"))):
+                with self.assertRaisesRegex(ValueError, "SSID"):
+                    encode_wifi_payload(ssid, bytearray(b"password8"))
+
+    def test_wifi_password_bounds_and_64_byte_hex_rule(self):
+        for password in (b"", b"12345678", b"x" * 63, b"a" * 64):
+            with self.subTest(password_length=len(password)):
+                body = encode_wifi_payload("lab", bytearray(password))
+                _zeroize(body)
+        for password in (b"short", b"x" * 65, b"g" * 64):
+            with self.subTest(password_length=len(password)):
                 with self.assertRaises(ValueError):
-                    encode_wifi_payload(ssid, password)
+                    encode_wifi_payload("lab", bytearray(password))
+
+    def test_invalid_utf8_password_rejected(self):
+        with self.assertRaisesRegex(ValueError, "UTF-8"):
+            encode_wifi_payload("lab", bytearray(b"password\xff"))
+
+    def test_hidden_password_reader_disables_echo_and_never_writes_value(self):
+        state = [0, 0, 0, 0xFFFF, 0, 0, [0] * 32]
+        writes = []
+        reads = iter([b"s", b"e", b"c", b"r", b"e", b"t", b"1", b"2", b"\n"])
+        tcset_calls = []
+
+        def tcsetattr(fd, when, settings):
+            tcset_calls.append((when, settings[3]))
+
+        with mock.patch.object(client.os, "open", return_value=17), \
+             mock.patch.object(client.os, "read", side_effect=lambda _fd, _size: next(reads)), \
+             mock.patch.object(client.os, "write", side_effect=lambda _fd, data: writes.append(bytes(data)) or len(data)), \
+             mock.patch.object(client.os, "close") as close, \
+             mock.patch.object(client.termios, "tcgetattr", return_value=state), \
+             mock.patch.object(client.termios, "tcsetattr", side_effect=tcsetattr):
+            password = read_hidden_password()
+
+        self.assertEqual(password, bytearray(b"secret12"))
+        self.assertEqual(len(tcset_calls), 2)
+        self.assertFalse(tcset_calls[0][1] & client.termios.ECHO)
+        self.assertFalse(tcset_calls[0][1] & client.termios.ECHONL)
+        self.assertEqual(tcset_calls[1], (client.termios.TCSADRAIN, state[3]))
+        self.assertEqual(writes, [b"Test Wi-Fi password (hidden; empty for open network): ", b"\n"])
+        self.assertNotIn(b"secret12", b"".join(writes))
+        close.assert_called_once_with(17)
+        _zeroize(password)
+
+    def test_hidden_password_requires_controlling_tty(self):
+        with mock.patch.object(client.os, "open", side_effect=OSError):
+            with self.assertRaisesRegex(RuntimeError, "controlling terminal"):
+                read_hidden_password()
+
+    def test_hidden_password_accepts_empty_password_and_zeroizes_overlong_input(self):
+        empty_password = read_hidden_password_with_bytes(b"")
+        self.assertEqual(empty_password, bytearray())
+        self.assertEqual(encode_wifi_payload("open-lab", empty_password),
+                         b"WIFI|6f70656e2d6c6162|")
+
+        with self.assertRaisesRegex(ValueError, "at most 64"):
+            read_hidden_password_with_bytes(b"x" * 65)
+
+    def test_interactive_prompts_validate_and_do_not_echo_password(self):
+        prompts = []
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured):
+            ssid, password = read_wifi_credentials(
+                input_func=lambda prompt: prompts.append(prompt) or "isolated-lab",
+                password_reader=lambda: bytearray(b"local-secret"),
+            )
+        self.assertEqual(prompts, ["Test Wi-Fi SSID: "])
+        self.assertEqual(ssid, "isolated-lab")
+        self.assertEqual(password, bytearray(b"local-secret"))
+        self.assertNotIn("local-secret", captured.getvalue())
+        _zeroize(password)
+
+    def test_invalid_interactive_input_zeroizes_password(self):
+        password = bytearray(b"short")
+        with self.assertRaises(ValueError):
+            read_wifi_credentials(lambda _prompt: "lab", lambda: password)
+        self.assertEqual(password, bytearray(len(password)))
+
+    def test_terminal_restore_failure_zeroizes_password_and_closes_tty(self):
+        state = [0, 0, 0, 0xFFFF, 0, 0, [0] * 32]
+        writes = []
+        secrets_seen = []
+        original_zeroize = _zeroize
+        tcset_calls = 0
+
+        def zeroize_and_capture(buffer):
+            secrets_seen.append((bytes(buffer), buffer))
+            original_zeroize(buffer)
+
+        def tcsetattr(_fd, _when, _settings):
+            nonlocal tcset_calls
+            tcset_calls += 1
+            if tcset_calls == 2:
+                raise OSError("restore failed")
+
+        with (
+            mock.patch.object(client.os, "open", return_value=17),
+            mock.patch.object(client.os, "read", side_effect=[b"s", b"e", b"c", b"r", b"e", b"t", b"1", b"2", b"\n"]),
+            mock.patch.object(client.os, "write", side_effect=lambda _fd, data: writes.append(bytes(data)) or len(data)),
+            mock.patch.object(client.os, "close") as close,
+            mock.patch.object(client.termios, "tcgetattr", return_value=state),
+            mock.patch.object(client.termios, "tcsetattr", side_effect=tcsetattr),
+            mock.patch.object(client, "_zeroize", side_effect=zeroize_and_capture),
+        ):
+            with self.assertRaisesRegex(OSError, "restore failed"):
+                read_hidden_password()
+
+        self.assertNotIn(b"secret12", b"".join(writes))
+        self.assertTrue(any(
+            prior == b"secret12" and current == bytearray(len(current))
+            for prior, current in secrets_seen
+        ))
+        close.assert_called_once_with(17)
+
+    def test_send_zeroizes_password_payload_and_frame_after_write(self):
+        password = bytearray(b"secret-pass")
+        port = FakePort()
+        send_wifi_credentials(port, "lab", password)
+        self.assertEqual(password, bytearray(len(password)))
+        self.assertEqual(len(port.writes), 1)
+        frame = port.writes[0]
+        self.assertTrue(frame.startswith(b"SUPA1|WIFI|6c6162|"))
+        self.assertNotIn(b"secret-pass", frame)
+        prefix, checksum = frame.rstrip(b"\n").rsplit(b"|", 1)
+        body = prefix[len(b"SUPA1|"):]
+        self.assertEqual(int(checksum, 16), zlib.crc32(body) & 0xFFFFFFFF)
+
+    def test_no_password_cli_option_or_environment_input_and_no_file_creation(self):
+        parser = build_argument_parser()
+        option_strings = {
+            option
+            for action in parser._actions
+            for option in action.option_strings
+        }
+        self.assertFalse(any("password" in option.lower() for option in option_strings))
+        self.assertNotIn("password", client.os.environ)
+        with tempfile.TemporaryDirectory() as directory:
+            before = set(Path(directory).iterdir())
+            with contextlib.chdir(directory):
+                password = bytearray(b"local-secret")
+                ssid, returned = read_wifi_credentials(
+                    lambda _prompt: "lab", lambda: password
+                )
+                send_wifi_credentials(FakePort(), ssid, returned)
+            self.assertEqual(set(Path(directory).iterdir()), before)
+            self.assertEqual(password, bytearray(len(password)))
 
     def test_time_frame_has_fixed_width_and_enforces_bounds(self):
         self.assertEqual(encode_time_payload(1796640000), "TIME|1796640000")
@@ -86,6 +254,18 @@ class LabSerialProtocolTests(unittest.TestCase):
             self.assertEqual(target.stat().st_mode & 0o777, 0o600)
             with self.assertRaises(FileExistsError):
                 write_public_csr_outside_repository(str(target), "another csr\n")
+
+
+def read_hidden_password_with_bytes(value: bytes) -> bytearray:
+    state = [0, 0, 0, 0xFFFF, 0, 0, [0] * 32]
+    stream = iter([bytes((byte,)) for byte in value] + [b"\n"])
+    with mock.patch.object(client.os, "open", return_value=17), \
+         mock.patch.object(client.os, "read", side_effect=lambda _fd, _size: next(stream)), \
+         mock.patch.object(client.os, "write", return_value=1), \
+         mock.patch.object(client.os, "close"), \
+         mock.patch.object(client.termios, "tcgetattr", return_value=state), \
+         mock.patch.object(client.termios, "tcsetattr"):
+        return read_hidden_password()
 
 
 if __name__ == "__main__":
