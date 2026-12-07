@@ -1,5 +1,7 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/time.h>
 
 #include "esp_check.h"
 #include "esp_event.h"
@@ -25,6 +27,9 @@
 #define SEC2_VERIFIER_SIZE 384U
 #define SEC2_LINE_SIZE 817U
 #define WIFI_ENDPOINT "custom-data"
+#define TIME_ENDPOINT "lab-time"
+#define LAB_TIME_MIN_UNIX 1735689600ULL /* 2025-01-01T00:00:00Z */
+#define LAB_TIME_MAX_UNIX 2051222400ULL /* 2035-01-01T00:00:00Z */
 #define WIFI_ENDPOINT_READY BIT0
 #define WIFI_ENDPOINT_FAILED BIT1
 #define WIFI_CONNECTED BIT2
@@ -36,6 +41,7 @@ static uint8_t s_sec2_verifier[SEC2_VERIFIER_SIZE];
 static network_prov_security2_params_t s_sec2_params;
 static EventGroupHandle_t s_events;
 static bool s_wifi_config_submitted;
+static bool s_lab_time_set;
 static SemaphoreHandle_t s_wifi_config_mutex;
 static char s_device_id[37];
 static char s_csr_pem[4096];
@@ -222,6 +228,91 @@ static esp_err_t wifi_config_endpoint(uint32_t session_id, const uint8_t *input,
     }
 
     mbedtls_platform_zeroize(&config, sizeof(config));
+    *output = (uint8_t *)strdup(response);
+    if (*output == NULL) return ESP_ERR_NO_MEM;
+    *output_len = (ssize_t)strlen(response) + 1;
+    return ESP_OK;
+}
+
+
+/*
+ * Lab-only clock bootstrap. The host supplies UTC seconds over the already
+ * authenticated Security 2 BLE session. This is an operator-trusted clock,
+ * not a hardware-backed or production time source. It is accepted once per
+ * boot, only after Wi-Fi configuration was accepted, and never persisted.
+ */
+static esp_err_t decode_lab_time_payload(const uint8_t *input,
+                                         ssize_t input_len,
+                                         uint64_t *unix_seconds)
+{
+    if (input == NULL || unix_seconds == NULL || input_len != 13 ||
+        memcmp(input, "v1:", 3U) != 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    uint64_t value = 0U;
+    for (size_t i = 3U; i < 13U; i++) {
+        if (input[i] < '0' || input[i] > '9') {
+            return ESP_ERR_INVALID_ARG;
+        }
+        value = (value * 10U) + (uint64_t)(input[i] - '0');
+    }
+
+    if (value < LAB_TIME_MIN_UNIX || value >= LAB_TIME_MAX_UNIX) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *unix_seconds = value;
+    return ESP_OK;
+}
+
+static esp_err_t lab_time_endpoint(uint32_t session_id, const uint8_t *input,
+                                   ssize_t input_len, uint8_t **output,
+                                   ssize_t *output_len, void *user_ctx)
+{
+    (void)session_id;
+    (void)user_ctx;
+
+    static const char accepted[] = "TIME_ACCEPTED";
+    static const char rejected[] = "TIME_REJECTED";
+    const char *response = rejected;
+    uint64_t unix_seconds = 0U;
+    esp_err_t err = ESP_ERR_INVALID_STATE;
+
+    if (output == NULL || output_len == NULL) return ESP_ERR_INVALID_ARG;
+    *output = NULL;
+    *output_len = 0;
+
+    if (s_wifi_config_mutex == NULL ||
+        xSemaphoreTake(s_wifi_config_mutex, portMAX_DELAY) != pdTRUE) {
+        err = ESP_ERR_INVALID_STATE;
+    } else {
+        if (s_wifi_config_submitted && !s_lab_time_set) {
+            err = decode_lab_time_payload(input, input_len, &unix_seconds);
+            if (err == ESP_OK) {
+                const struct timeval supplied = {
+                    .tv_sec = (time_t)unix_seconds,
+                    .tv_usec = 0,
+                };
+                err = settimeofday(&supplied, NULL) == 0
+                    ? ESP_OK : ESP_FAIL;
+                if (err == ESP_OK) {
+                    struct timeval observed = {0};
+                    if (gettimeofday(&observed, NULL) != 0 ||
+                        observed.tv_sec < supplied.tv_sec ||
+                        (uint64_t)(observed.tv_sec - supplied.tv_sec) > 3U) {
+                        err = ESP_FAIL;
+                    }
+                }
+                if (err == ESP_OK) {
+                    s_lab_time_set = true;
+                    response = accepted;
+                    ESP_LOGI(TAG, "Operator-supplied UTC accepted for this boot; not persisted");
+                }
+            }
+        }
+        xSemaphoreGive(s_wifi_config_mutex);
+    }
+
     *output = (uint8_t *)strdup(response);
     if (*output == NULL) return ESP_ERR_NO_MEM;
     *output_len = (ssize_t)strlen(response) + 1;
@@ -437,8 +528,12 @@ static void event_handler(void *arg, esp_event_base_t base,
         const esp_err_t err = network_prov_mgr_endpoint_register(
             WIFI_ENDPOINT, wifi_config_endpoint, NULL);
         if (err == ESP_OK) {
+            err = network_prov_mgr_endpoint_register(
+                TIME_ENDPOINT, lab_time_endpoint, NULL);
+        }
+        if (err == ESP_OK) {
             xEventGroupSetBits(s_events, WIFI_ENDPOINT_READY);
-            ESP_LOGI(TAG, "Secure BLE session ready; custom Wi-Fi endpoint registered");
+            ESP_LOGI(TAG, "Secure BLE session ready; Wi-Fi and lab-time endpoints registered");
         } else {
             xEventGroupSetBits(s_events, WIFI_ENDPOINT_FAILED);
             ESP_LOGE(TAG, "Could not register custom endpoint (0x%x)", (unsigned)err);
@@ -495,6 +590,7 @@ void app_main(void)
     };
     ESP_ERROR_CHECK(network_prov_mgr_init(manager_config));
     ESP_ERROR_CHECK(network_prov_mgr_endpoint_create(WIFI_ENDPOINT));
+    ESP_ERROR_CHECK(network_prov_mgr_endpoint_create(TIME_ENDPOINT));
     ESP_ERROR_CHECK(network_prov_mgr_start_provisioning(
         NETWORK_PROV_SECURITY_2, &s_sec2_params, service_name, NULL));
 
