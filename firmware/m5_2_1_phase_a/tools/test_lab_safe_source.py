@@ -160,6 +160,44 @@ class LabSafeFirmwareSourceTests(unittest.TestCase):
         self.assertNotIn("mbedtls_pk_write_key_pem", TEXT)
         self.assertNotIn("nvs_set_", TEXT)
 
+    def test_post_csr_session_is_bounded_and_requires_matching_digest(self):
+        matcher = TEXT.split("static bool session_end_matches_csr", 1)[1].split(
+            "static void emit_status", 1
+        )[0]
+        self.assertIn('strncmp(body, "END|", 4U)', matcher)
+        self.assertIn("s_csr_sha256_ready", matcher)
+        self.assertIn("strlen(body + 4U) != 64U", matcher)
+        self.assertIn("body[4U + i] != s_csr_sha256_hex[i]", matcher)
+        self.assertIn("CSR_SESSION_TIMEOUT_MS 120000U", TEXT)
+        self.assertIn("remaining_us = session_deadline_us - esp_timer_get_time()", TEXT)
+        self.assertIn("read_uart_line(s_line, sizeof(s_line), poll_timeout_ms)", TEXT)
+        lifecycle = TEXT.split('emit_status("CSR_READY")', 1)[1]
+        self.assertIn("session_end_matches_csr(s_body)", lifecycle)
+        self.assertIn('restart_session("SESSION_TIMEOUT", ESP_ERR_TIMEOUT)', TEXT)
+        self.assertIn('restart_session("SESSION_WIFI_DISCONNECTED", err)', TEXT)
+        self.assertIn("cleanup_session_resources()", lifecycle)
+        self.assertIn('emit_status("SESSION_ENDED")', lifecycle)
+        self.assertLess(lifecycle.index("cleanup_session_resources()"),
+                        lifecycle.index('emit_status("SESSION_ENDED")'))
+
+    def test_transient_time_and_uart_byte_buffers_are_zeroized(self):
+        time_parser = TEXT.split("static esp_err_t parse_time_frame", 1)[1].split(
+            "static bool session_end_matches_csr", 1
+        )[0]
+        self.assertIn("mbedtls_platform_zeroize(payload, sizeof(payload))", time_parser)
+        reader = TEXT.split("static esp_err_t read_uart_line", 1)[1].split(
+            "static esp_err_t decode_serial_frame", 1
+        )[0]
+        self.assertGreaterEqual(reader.count("mbedtls_platform_zeroize(&byte, sizeof(byte))"), 4)
+        self.assertIn("mbedtls_platform_zeroize(&unix_seconds, sizeof(unix_seconds))", TEXT)
+        self.assertIn("mbedtls_platform_zeroize(&supplied, sizeof(supplied))", TEXT)
+        csr = TEXT.split("static esp_err_t generate_ram_device_csr", 1)[1].split(
+            "static void event_handler", 1
+        )[0]
+        self.assertIn("mbedtls_platform_zeroize(&rng, sizeof(rng))", csr)
+        self.assertIn("mbedtls_platform_zeroize(&entropy, sizeof(entropy))", csr)
+        self.assertIn("mbedtls_platform_zeroize(s_csr_sha256_hex", TEXT)
+
     def test_operator_utc_is_bounded_and_non_persistent(self):
         self.assertIn("decode_lab_time_payload", TEXT)
         self.assertIn("settimeofday(&supplied, NULL)", TEXT)

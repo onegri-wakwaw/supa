@@ -1,4 +1,6 @@
+import base64
 import contextlib
+import hashlib
 import io
 import tempfile
 import unittest
@@ -12,8 +14,10 @@ from send_lab_wifi import (
     LAB_TIME_MIN_UNIX,
     _zeroize,
     build_argument_parser,
+    complete_csr_session,
     decode_status,
     encode_frame,
+    encode_session_end_payload,
     encode_time_payload,
     encode_wifi_payload,
     read_hidden_password,
@@ -245,6 +249,83 @@ class LabSerialProtocolTests(unittest.TestCase):
         csr = receive_csr(port)
         self.assertIn("BEGIN CERTIFICATE REQUEST", csr)
         self.assertTrue(csr.endswith("\n"))
+
+    def test_session_end_digest_matches_csr_der_and_rejects_bad_pem(self):
+        csr_der = b"synthetic CSR DER"
+        csr = (
+            "-----BEGIN CERTIFICATE REQUEST-----\n"
+            + base64.b64encode(csr_der).decode("ascii")
+            + "\n-----END CERTIFICATE REQUEST-----\n"
+        )
+        payload = encode_session_end_payload(csr)
+        try:
+            self.assertEqual(payload, b"END|" + hashlib.sha256(csr_der).hexdigest().encode("ascii"))
+        finally:
+            _zeroize(payload)
+        with self.assertRaisesRegex(ValueError, "valid ASCII PEM"):
+            encode_session_end_payload("not a CSR")
+
+    def test_explicit_csr_session_end_sends_digest_and_waits_for_cleanup(self):
+        csr_der = b"synthetic CSR DER"
+        csr = (
+            "-----BEGIN CERTIFICATE REQUEST-----\n"
+            + base64.b64encode(csr_der).decode("ascii")
+            + "\n-----END CERTIFICATE REQUEST-----\n"
+        )
+        end_payload = encode_session_end_payload(csr)
+        expected_frame = bytes(encode_frame(end_payload))
+        _zeroize(end_payload)
+        port = FakePort([b"SUPA1|CSR_READY\n", b"SUPA1|WIFI_DISCONNECTED\n", b"SUPA1|SESSION_ENDED\n"])
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "device.csr"
+            written = complete_csr_session(port, csr, str(output))
+            self.assertEqual(written, output.resolve())
+            self.assertEqual(output.read_text(encoding="ascii"), csr)
+        self.assertEqual(port.writes, [expected_frame])
+
+    def test_explicit_csr_session_end_timeout_after_ready_reports_missing_cleanup(self):
+        csr = (
+            "-----BEGIN CERTIFICATE REQUEST-----\n"
+            + base64.b64encode(b"synthetic CSR DER").decode("ascii")
+            + "\n-----END CERTIFICATE REQUEST-----\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(TimeoutError, "SESSION_ENDED"):
+                complete_csr_session(
+                    FakePort([b"SUPA1|CSR_READY\n"]),
+                    csr,
+                    str(Path(directory) / "cleanup-timeout.csr"),
+                )
+
+    def test_explicit_csr_session_end_reports_device_timeout_or_disconnect(self):
+        csr = (
+            "-----BEGIN CERTIFICATE REQUEST-----\n"
+            + base64.b64encode(b"synthetic CSR DER").decode("ascii")
+            + "\n-----END CERTIFICATE REQUEST-----\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(TimeoutError, "CSR_READY"):
+                complete_csr_session(FakePort(), csr, str(Path(directory) / "timeout.csr"))
+            disconnected = FakePort([b"SUPA1|SESSION_WIFI_DISCONNECTED\n"])
+            with self.assertRaisesRegex(RuntimeError, "session failure"):
+                complete_csr_session(
+                    disconnected, csr, str(Path(directory) / "disconnect.csr")
+                )
+
+    def test_csr_session_readiness_timeout_does_not_send_end_frame(self):
+        csr = (
+            "-----BEGIN CERTIFICATE REQUEST-----\n"
+            + base64.b64encode(b"synthetic CSR DER").decode("ascii")
+            + "\n-----END CERTIFICATE REQUEST-----\n"
+        )
+        port = FakePort()
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.object(client, "wait_for_status", side_effect=TimeoutError("CSR_READY")):
+                with self.assertRaisesRegex(TimeoutError, "CSR_READY"):
+                    complete_csr_session(
+                        port, csr, str(Path(directory) / "not-ready.csr")
+                    )
+        self.assertEqual(port.writes, [])
 
     def test_public_csr_writer_uses_exclusive_creation_and_private_mode(self):
         with tempfile.TemporaryDirectory() as directory:

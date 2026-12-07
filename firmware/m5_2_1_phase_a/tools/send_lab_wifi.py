@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Provision one isolated Lab-safe ESP32 over its physically attached USB-UART port."""
 import argparse
+import base64
+import hashlib
 import os
 import sys
 import termios
 import time
 import zlib
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 LAB_TIME_MIN_UNIX = 1735689600
@@ -260,7 +262,9 @@ def wait_for_ready(port, timeout: float = 30.0) -> None:
     raise TimeoutError("Timed out waiting for Lab-safe USB-UART firmware readiness")
 
 
-def wait_for_status(port, expected: str, timeout: float = 60.0) -> None:
+def wait_for_status(
+    port, expected: str, timeout: float = 60.0, *, allow_wifi_disconnect: bool = False
+) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         line = port.readline()
@@ -269,9 +273,46 @@ def wait_for_status(port, expected: str, timeout: float = 60.0) -> None:
         status = decode_status(line)
         if status == expected:
             return
-        if status.startswith("SUPA1|WIFI_FAILED") or status.startswith("SUPA1|WIFI_DISCONNECTED"):
-            raise RuntimeError(f"Device reported Wi-Fi failure: {status}")
+        if status.startswith("SUPA1|WIFI_DISCONNECTED") and allow_wifi_disconnect:
+            continue
+        if status.startswith((
+            "SUPA1|WIFI_FAILED", "SUPA1|WIFI_DISCONNECTED",
+            "SUPA1|SESSION_FAILED", "SUPA1|SESSION_TIMEOUT",
+            "SUPA1|SESSION_WIFI_DISCONNECTED",
+        )):
+            raise RuntimeError(f"Device reported session failure: {status}")
     raise TimeoutError(f"Timed out waiting for device status {expected!r}")
+
+
+def encode_session_end_payload(csr: str) -> bytearray:
+    """Bind explicit session termination to the captured public CSR digest."""
+    csr_bytes = bytearray()
+    encoded_der = bytearray()
+    csr_der = bytearray()
+    payload = bytearray()
+    try:
+        csr_bytes = bytearray(csr, "ascii")
+        begin = b"-----BEGIN CERTIFICATE REQUEST-----"
+        end = b"-----END CERTIFICATE REQUEST-----"
+        lines = csr_bytes.splitlines()
+        if len(lines) < 3 or lines[0] != begin or lines[-1] != end:
+            raise ValueError("CSR PEM markers are invalid")
+        for line in lines[1:-1]:
+            encoded_der.extend(byte for byte in line if byte not in b" \t\r\n")
+        csr_der = bytearray(base64.b64decode(encoded_der, validate=True))
+        if not csr_der:
+            raise ValueError("CSR DER is empty")
+        digest = hashlib.sha256(csr_der).hexdigest().encode("ascii")
+        payload.extend(b"END|")
+        payload.extend(digest)
+        return payload
+    except (UnicodeEncodeError, TypeError, ValueError, base64.binascii.Error):
+        _zeroize(payload)
+        raise ValueError("Captured CSR must be valid ASCII PEM") from None
+    finally:
+        _zeroize(csr_bytes)
+        _zeroize(encoded_der)
+        _zeroize(csr_der)
 
 
 def receive_csr(port, timeout: float = 15.0) -> str:
@@ -313,6 +354,27 @@ def write_public_csr_outside_repository(path_text: str, csr: str) -> Path:
     return target
 
 
+def complete_csr_session(port, csr: str, output_path: str) -> Path:
+    """Store the public CSR, then explicitly end and await cleanup of its session."""
+    output = write_public_csr_outside_repository(output_path, csr)
+    wait_for_status(
+        port, "SUPA1|CSR_READY", timeout=5, allow_wifi_disconnect=True
+    )
+    end_payload = encode_session_end_payload(csr)
+    end_frame = bytearray()
+    try:
+        end_frame = encode_frame(end_payload)
+        port.write(end_frame)
+        port.flush()
+    finally:
+        _zeroize(end_payload)
+        _zeroize(end_frame)
+    wait_for_status(
+        port, "SUPA1|SESSION_ENDED", timeout=15, allow_wifi_disconnect=True
+    )
+    return output
+
+
 def build_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", default=os.environ.get("SUPA_SERIAL_PORT"),
@@ -345,19 +407,25 @@ def main() -> int:
         wait_for_status(port, "SUPA1|WIFI_ACCEPTED")
         wait_for_status(port, "SUPA1|WIFI_CONNECTED", timeout=60)
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         print(f"Operator laptop UTC: {now.isoformat(timespec='seconds')}")
         print("Confirm the laptop clock is synchronized (NTP or equivalent).")
         if input("Type SYNC to authorize this UTC time for this boot: ").strip() != "SYNC":
             raise RuntimeError("Operator did not confirm the laptop clock")
-        time_frame = encode_frame(encode_time_payload(int(time.time())))
-        port.write(time_frame)
-        port.flush()
+        time_payload = bytearray(encode_time_payload(int(time.time())), "ascii")
+        time_frame = bytearray()
+        try:
+            time_frame = encode_frame(time_payload)
+            port.write(time_frame)
+            port.flush()
+        finally:
+            _zeroize(time_payload)
+            _zeroize(time_frame)
         wait_for_status(port, "SUPA1|TIME_ACCEPTED")
         csr = receive_csr(port)
-        output = write_public_csr_outside_repository(args.csr_output, csr)
-        wait_for_status(port, "SUPA1|CSR_READY", timeout=5)
+        output = complete_csr_session(port, csr, args.csr_output)
         print(f"Public firmware CSR captured: {output}")
+        print("Lab-safe firmware session ended and requested best-effort cleanup.")
         print("The private key remains in device RAM; no private key is exported.")
         print("The helper did not save Wi-Fi credentials to a file.")
         print("Firmware RAM/driver cleanup and PHY/system persistence are not guaranteed by this message.")
@@ -369,4 +437,4 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except (OSError, RuntimeError, TimeoutError, ValueError) as error:
         print(f"LAB USB-UART PROVISIONING FAILED: {error}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from None

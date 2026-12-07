@@ -31,6 +31,7 @@
 
 #define UART_LINE_SIZE 256U
 #define UART_FRAME_TIMEOUT_MS 120000U
+#define CSR_SESSION_TIMEOUT_MS 120000U
 #define WIFI_CONNECTED BIT0
 #define WIFI_DISCONNECTED BIT1
 #define LAB_TIME_MIN_UNIX 1735689600ULL
@@ -44,6 +45,8 @@ static wifi_config_t s_wifi_config;
 static char s_device_id[37];
 static char s_csr_pem[4096];
 static size_t s_csr_pem_len;
+static char s_csr_sha256_hex[65];
+static bool s_csr_sha256_ready;
 static mbedtls_pk_context s_device_key;
 static bool s_device_key_initialized;
 static bool s_device_key_ready;
@@ -215,16 +218,22 @@ static esp_err_t read_uart_line(char *line, size_t capacity, uint32_t timeout_ms
 
         uint8_t byte = 0U;
         const ssize_t count = read(fd, &byte, sizeof(byte));
-        if (count < 0 && errno == EINTR) continue;
+        if (count < 0 && errno == EINTR) {
+            mbedtls_platform_zeroize(&byte, sizeof(byte));
+            continue;
+        }
         if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            mbedtls_platform_zeroize(&byte, sizeof(byte));
             vTaskDelay(pdMS_TO_TICKS(10));
             continue;
         }
         if (count != 1) {
+            mbedtls_platform_zeroize(&byte, sizeof(byte));
             mbedtls_platform_zeroize(line, capacity);
             return ESP_FAIL;
         }
         if (byte == '\n') {
+            mbedtls_platform_zeroize(&byte, sizeof(byte));
             if (too_long || invalid_byte) {
                 mbedtls_platform_zeroize(line, capacity);
                 return too_long ? ESP_ERR_INVALID_SIZE : ESP_ERR_INVALID_ARG;
@@ -239,13 +248,16 @@ static esp_err_t read_uart_line(char *line, size_t capacity, uint32_t timeout_ms
         }
         if (byte == '\0') {
             invalid_byte = true;
+            mbedtls_platform_zeroize(&byte, sizeof(byte));
             continue;
         }
         if (length >= capacity - 1U) {
             too_long = true;
+            mbedtls_platform_zeroize(&byte, sizeof(byte));
             continue;
         }
         if (!too_long && !invalid_byte) line[length++] = (char)byte;
+        mbedtls_platform_zeroize(&byte, sizeof(byte));
     }
 }
 
@@ -309,7 +321,24 @@ static esp_err_t parse_time_frame(char *body, uint64_t *unix_seconds)
     char payload[14] = "v1:";
     memcpy(payload + 3U, body + 5U, 10U);
     payload[13] = '\0';
-    return decode_lab_time_payload((const uint8_t *)payload, 13, unix_seconds);
+    const esp_err_t err = decode_lab_time_payload(
+        (const uint8_t *)payload, 13, unix_seconds);
+    mbedtls_platform_zeroize(payload, sizeof(payload));
+    return err;
+}
+
+static bool session_end_matches_csr(const char *body)
+{
+    if (body == NULL || !s_csr_sha256_ready || strncmp(body, "END|", 4U) != 0 ||
+        strlen(body + 4U) != 64U) {
+        return false;
+    }
+    for (size_t i = 0; i < 64U; i++) {
+        if (hex_value(body[4U + i]) < 0 || body[4U + i] != s_csr_sha256_hex[i]) {
+            return false;
+        }
+    }
+    return true;
 }
 
 static void emit_status(const char *status)
@@ -334,8 +363,10 @@ static void clear_application_secrets(void)
     mbedtls_platform_zeroize(s_body, sizeof(s_body));
     mbedtls_platform_zeroize(&s_wifi_config, sizeof(s_wifi_config));
     mbedtls_platform_zeroize(s_csr_pem, sizeof(s_csr_pem));
+    mbedtls_platform_zeroize(s_csr_sha256_hex, sizeof(s_csr_sha256_hex));
     mbedtls_platform_zeroize(s_device_id, sizeof(s_device_id));
     s_csr_pem_len = 0U;
+    s_csr_sha256_ready = false;
     if (s_device_key_initialized) {
         mbedtls_pk_free(&s_device_key);
         mbedtls_platform_zeroize(&s_device_key, sizeof(s_device_key));
@@ -652,12 +683,15 @@ static esp_err_t generate_ram_device_csr(void)
         ret = MBEDTLS_ERR_X509_BAD_INPUT_DATA;
         goto cleanup;
     }
-    ret = mbedtls_md(sha256, parsed_csr.raw.p, parsed_csr.raw.len, csr_digest);
+    ret = mbedtls_md(sha256, parsed_csr.raw.p, parsed_csr.raw.len,
+                     csr_digest);
     if (ret != 0) goto cleanup;
 
     for (size_t i = 0; i < sizeof(csr_digest); i++) {
         (void)snprintf(&digest_hex[i * 2U], 3U, "%02x", csr_digest[i]);
     }
+    memcpy(s_csr_sha256_hex, digest_hex, sizeof(s_csr_sha256_hex));
+    s_csr_sha256_ready = true;
 
     s_device_key_ready = true;
     csr_valid = true;
@@ -677,6 +711,8 @@ cleanup:
     if (!csr_valid) {
         s_csr_pem_len = 0;
         mbedtls_platform_zeroize(s_csr_pem, sizeof(s_csr_pem));
+        mbedtls_platform_zeroize(s_csr_sha256_hex, sizeof(s_csr_sha256_hex));
+        s_csr_sha256_ready = false;
         mbedtls_platform_zeroize(s_device_id, sizeof(s_device_id));
         if (key_initialized) {
             mbedtls_pk_free(&s_device_key);
@@ -686,7 +722,9 @@ cleanup:
         s_device_key_ready = false;
     }
     mbedtls_ctr_drbg_free(&rng);
+    mbedtls_platform_zeroize(&rng, sizeof(rng));
     mbedtls_entropy_free(&entropy);
+    mbedtls_platform_zeroize(&entropy, sizeof(entropy));
     mbedtls_platform_zeroize(csr_digest, sizeof(csr_digest));
     mbedtls_platform_zeroize(signature_digest, sizeof(signature_digest));
     mbedtls_platform_zeroize(uuid, sizeof(uuid));
@@ -808,19 +846,26 @@ void app_main(void)
     if (err != ESP_OK) reject_uart_input(err);
     uint64_t unix_seconds = 0U;
     err = parse_time_frame(s_body, &unix_seconds);
-    if (err != ESP_OK) reject_uart_input(err);
+    if (err != ESP_OK) {
+        mbedtls_platform_zeroize(&unix_seconds, sizeof(unix_seconds));
+        reject_uart_input(err);
+    }
 
-    const struct timeval supplied = {
+    struct timeval supplied = {
         .tv_sec = (time_t)unix_seconds,
         .tv_usec = 0,
     };
-    if (settimeofday(&supplied, NULL) != 0) fail_closed(ESP_FAIL);
     struct timeval observed = {0};
-    if (gettimeofday(&observed, NULL) != 0 ||
-        observed.tv_sec < supplied.tv_sec ||
-        (uint64_t)(observed.tv_sec - supplied.tv_sec) > 3U) {
-        fail_closed(ESP_FAIL);
+    bool time_valid = settimeofday(&supplied, NULL) == 0;
+    if (time_valid) {
+        time_valid = gettimeofday(&observed, NULL) == 0 &&
+                     observed.tv_sec >= supplied.tv_sec &&
+                     (uint64_t)(observed.tv_sec - supplied.tv_sec) <= 3U;
     }
+    mbedtls_platform_zeroize(&unix_seconds, sizeof(unix_seconds));
+    mbedtls_platform_zeroize(&supplied, sizeof(supplied));
+    mbedtls_platform_zeroize(&observed, sizeof(observed));
+    if (!time_valid) fail_closed(ESP_FAIL);
     mbedtls_platform_zeroize(s_line, sizeof(s_line));
     mbedtls_platform_zeroize(s_body, sizeof(s_body));
     emit_status("TIME_ACCEPTED");
@@ -831,9 +876,40 @@ void app_main(void)
     s_monitor_wifi_disconnect = false;
     emit_status("CSR_READY");
     ESP_LOGI(TAG, "Lab-safe USB-UART POC reached RAM-only CSR-ready state");
+    s_monitor_wifi_disconnect = true;
+    const int64_t session_deadline_us = esp_timer_get_time() +
+        ((int64_t)CSR_SESSION_TIMEOUT_MS * 1000LL);
     for (;;) {
-        const EventBits_t bits = xEventGroupWaitBits(
-            s_events, WIFI_DISCONNECTED, pdTRUE, pdFALSE, pdMS_TO_TICKS(1000));
-        if ((bits & WIFI_DISCONNECTED) != 0U) fail_closed(ESP_ERR_INVALID_STATE);
+        const int64_t remaining_us = session_deadline_us - esp_timer_get_time();
+        if (remaining_us <= 0) {
+            restart_session("SESSION_TIMEOUT", ESP_ERR_TIMEOUT);
+        }
+        uint32_t poll_timeout_ms = 1000U;
+        if (remaining_us < (int64_t)poll_timeout_ms * 1000LL) {
+            poll_timeout_ms = (uint32_t)((remaining_us + 999LL) / 1000LL);
+        }
+        err = read_uart_line(s_line, sizeof(s_line), poll_timeout_ms);
+        if (err == ESP_ERR_TIMEOUT) continue;
+        if (err == ESP_ERR_INVALID_STATE) {
+            restart_session("SESSION_WIFI_DISCONNECTED", err);
+        }
+        if (err != ESP_OK) fail_closed(err);
+        break;
     }
+    err = decode_serial_frame(s_line, s_body, sizeof(s_body));
+    if (err != ESP_OK || !session_end_matches_csr(s_body)) {
+        reject_uart_input(err != ESP_OK ? err : ESP_ERR_INVALID_ARG);
+    }
+    mbedtls_platform_zeroize(s_line, sizeof(s_line));
+    mbedtls_platform_zeroize(s_body, sizeof(s_body));
+    err = cleanup_session_resources();
+    if (err != ESP_OK) restart_session("SESSION_FAILED", err);
+    if (s_shutdown_handler_registered) {
+        err = esp_unregister_shutdown_handler(shutdown_cleanup_handler);
+        if (err != ESP_OK) restart_session("SESSION_FAILED", err);
+        s_shutdown_handler_registered = false;
+    }
+    emit_status("SESSION_ENDED");
+    vTaskDelay(pdMS_TO_TICKS(100));
+    esp_restart();
 }
