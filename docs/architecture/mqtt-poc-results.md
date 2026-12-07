@@ -61,6 +61,12 @@ An ACL reload prevents an existing session from using revoked topic permissions,
 
 CRL rejection was tested for a new connection after broker restart. Hot-reloading a changed CRL without restart was **not** tested. Do not claim immediate CRL propagation until that behavior or an alternative revocation mechanism is verified.
 
+## M5.2.1 software-only Registry ACL slice
+
+`backend/platform_core/devices/mqtt_acl.py` now exposes a deterministic tenant ACL renderer. It emits per-device, exact-topic grants only when the tenant is active, the device is currently active and assigned to that tenant, and a currently valid, non-revoked active certificate credential exists. Pending, expired, revoked, suspended, released, or cross-tenant identities receive no grant (Mosquitto default deny). The new backend tests cover pending-to-active credential transitions, lifecycle suspension, expiry, inactive tenant, and tenant isolation.
+
+The disposable broker harness now seeds a fresh SQLite Registry with synthetic active tenants, assignments, and credentials; it obtains device ACLs from this renderer and composes them with a separate test-only service ACL. It tests broker delivery/isolation and verifies that Registry credential revocation followed by ACL re-render and SIGHUP removes an existing subscription's access. This is a synthetic end-to-end software POC, not a production Registry-to-Mosquitto publisher, atomic/monitored synchronization path, or hardware enrollment path. Certificate profile validation is run against both disposable device certificates, including P-256 key, exact SUPA URI SAN, clientAuth-only EKU, digitalSignature-only KeyUsage, key/CSR match, and trust-chain checks. Keys/CSRs are synthetic host artifacts, not ESP32 enrollment artifacts.
+
 ## Not covered
 
 - Django Registry-to-broker synchronization or authorization-cache outage behavior;
@@ -68,6 +74,7 @@ CRL rejection was tested for a new connection after broker restart. Hot-reloadin
 - CA software, root/intermediate key custody, enrollment bootstrap, or certificate renewal;
 - hot CRL reload, OCSP, or a production revocation-latency objective;
 - hardware-backed private keys and ESP32 TLS interoperability;
+- production Registry-to-broker publishing, atomic synchronization, monitoring, and recovery;
 - production load, availability, backup/restore, or broker failover;
 - MQTT ingestion worker, freshness, deduplication, telemetry schema, or complete command lifecycle.
 

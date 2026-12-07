@@ -99,6 +99,12 @@ Backend bearer integration is implemented for Authentik: Django validates RS256 
 
 The replay engine is implemented and tested as a domain component. The initial worker transport remains a retry-only safe placeholder until authenticated mutation endpoints and module-specific offline policies are defined.
 
+## M5.2.1 A4 BLE Security 2 test preparation
+
+The Android app currently has no BLE provisioning client. Do not treat its presence as ESP-IDF Unified Provisioning support. Before any A4 PoP-bearing test, select/review a client whose Security 2 implementation does not log, persist, or expose the PoP; the previously reviewed Espressif Android `lib-2.4.4` path remains held pending a source-level logging review/remediation. Never use production PoP, Wi-Fi credentials, CA material, or enrollment tokens.
+
+A4 acceptance is a physical Android 17 + ESP32 interoperability test, not an emulator/build check. Record Android build/API level, device and firmware/profile revisions, isolated disposable PoP and network use (without recording the PoP value), and the observed outcomes: correct PoP establishes the authenticated provisioning session; incorrect PoP is rejected without credential provisioning. Verify logcat and app storage contain no PoP, Wi-Fi password, certificate private key, or bearer token. No such physical run is claimed by this repository change, and no Android provisioning integration has been implemented.
+
 ## Build and test
 
 ```bash

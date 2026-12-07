@@ -27,6 +27,7 @@ def check_orm_rls(
         attach_device_credential,
         resolve_mtls_device_principal,
     )
+    from platform_core.devices.mqtt_acl import render_mqtt_device_acl
     from platform_core.devices.models import (
         Device,
         DeviceAssignment,
@@ -176,6 +177,9 @@ def check_orm_rls(
         )
         assert principal.device_id == str(scoped_device.id)
         assert principal.tenant_id == str(tenant_b)
+        tenant_b_acl = render_mqtt_device_acl(tenant=tenant_b_record)
+        assert f"user {scoped_device.id}" in tenant_b_acl
+        assert render_mqtt_device_acl(tenant=tenant_a_record) == ""
         try:
             resolve_mtls_device_principal(
                 certificate_fingerprint="c" * 64,

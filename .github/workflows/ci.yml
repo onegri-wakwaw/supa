@@ -91,8 +91,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Install MQTT client tools
-        run: sudo apt-get update && sudo apt-get install -y mosquitto-clients openssl
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install MQTT and certificate-validation test dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y mosquitto-clients openssl
+          python -m pip install "cryptography>=44,<52"
       - name: Run isolated mTLS, topic ACL, CRL, and live-reload tests
         run: bash infrastructure/mqtt/poc/run.sh
 

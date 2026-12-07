@@ -4,9 +4,11 @@ set -Eeuo pipefail
 IMAGE="${MQTT_POC_IMAGE:-eclipse-mosquitto:2.1.4-alpine}"
 PORT="${MQTT_POC_PORT:-18883}"
 CONTAINER="supa-mqtt-poc-$RANDOM-$$"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 WORKDIR="$(mktemp -d)"
 CA_DIR="$WORKDIR/ca"
 BROKER_DIR="$WORKDIR/broker"
+REGISTRY_DB="$WORKDIR/registry.sqlite3"
 PASS=0
 
 cleanup() {
@@ -34,8 +36,9 @@ for command in docker openssl mosquitto_pub mosquitto_sub; do
   require_command "$command"
 done
 
+umask 077
 mkdir -p "$CA_DIR/newcerts" "$BROKER_DIR"
-chmod 755 "$WORKDIR" "$CA_DIR" "$CA_DIR/newcerts" "$BROKER_DIR"
+chmod 755 "$BROKER_DIR"
 : > "$CA_DIR/index.txt"
 printf '1000\n' > "$CA_DIR/serial"
 printf '1000\n' > "$CA_DIR/crlnumber"
@@ -91,7 +94,31 @@ issue_certificate() {
   openssl ca -batch -notext -config "$WORKDIR/openssl-ca.cnf" \
     -extensions "$profile" -in "$WORKDIR/$name.csr" \
     -out "$WORKDIR/$name.crt" >/dev/null 2>&1
-  chmod 644 "$WORKDIR/$name.key" "$WORKDIR/$name.crt"
+  chmod 600 "$WORKDIR/$name.key"
+  chmod 644 "$WORKDIR/$name.crt"
+}
+
+issue_supa_device_certificate() {
+  local name="$1"
+  local device_id="$2"
+  openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+    -keyout "$WORKDIR/$name.key" -out "$WORKDIR/$name.csr" \
+    -subj "/CN=$device_id" \
+    -addext "subjectAltName=URI:urn:supa:device:$device_id" \
+    -addext "keyUsage=critical,digitalSignature" \
+    -addext "extendedKeyUsage=clientAuth" >/dev/null 2>&1
+  openssl ca -batch -notext -config "$WORKDIR/openssl-ca.cnf" \
+    -extensions client_cert -in "$WORKDIR/$name.csr" \
+    -out "$WORKDIR/$name.crt" >/dev/null 2>&1
+  chmod 600 "$WORKDIR/$name.key"
+  chmod 644 "$WORKDIR/$name.crt"
+  python "$REPO_ROOT/firmware/m5_2_1_phase_a/tools/validate_lab_certificate.py" \
+    --csr "$WORKDIR/$name.csr" \
+    --certificate "$WORKDIR/$name.crt" \
+    --intermediate "$CA_DIR/ca.crt" \
+    --root "$CA_DIR/ca.crt" \
+    --device-id "$device_id" \
+    --max-validity-hours 2160 >/dev/null
 }
 
 DEVICE_A="11111111-1111-4111-8111-111111111111"
@@ -101,8 +128,8 @@ TENANT_A="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 TENANT_B="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 
 issue_certificate server localhost server_cert
-issue_certificate device-a "$DEVICE_A" client_cert
-issue_certificate device-b "$DEVICE_B" client_cert
+issue_supa_device_certificate device-a "$DEVICE_A"
+issue_supa_device_certificate device-b "$DEVICE_B"
 issue_certificate platform-publisher "$PUBLISHER" client_cert
 
 openssl req -new -newkey rsa:2048 -nodes \
@@ -111,7 +138,8 @@ openssl req -new -newkey rsa:2048 -nodes \
 openssl ca -batch -notext -startdate 20250101000000Z -enddate 20250102000000Z \
   -config "$WORKDIR/openssl-ca.cnf" -extensions client_cert \
   -in "$WORKDIR/expired-device.csr" -out "$WORKDIR/expired-device.crt" >/dev/null 2>&1
-chmod 644 "$WORKDIR/expired-device.key" "$WORKDIR/expired-device.crt"
+chmod 600 "$WORKDIR/expired-device.key"
+chmod 644 "$WORKDIR/expired-device.crt"
 
 openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 30 \
   -keyout "$WORKDIR/rogue-ca.key" -out "$WORKDIR/rogue-ca.crt" \
@@ -126,7 +154,8 @@ openssl x509 -req -in "$WORKDIR/rogue-device.csr" \
   -CAcreateserial -out "$WORKDIR/rogue-device.crt" -days 30 -sha256 \
   -extfile <(printf '[default]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\n') \
   >/dev/null 2>&1
-chmod 644 "$WORKDIR/rogue-device.key" "$WORKDIR/rogue-device.crt"
+chmod 600 "$WORKDIR/rogue-device.key"
+chmod 644 "$WORKDIR/rogue-device.crt"
 
 openssl ca -batch -config "$WORKDIR/openssl-ca.cnf" -gencrl \
   -out "$WORKDIR/ca.crl" >/dev/null 2>&1
@@ -135,24 +164,22 @@ cp "$WORKDIR/server.crt" "$BROKER_DIR/server.crt"
 cp "$WORKDIR/server.key" "$BROKER_DIR/server.key"
 cp "$WORKDIR/ca.crl" "$BROKER_DIR/ca.crl"
 chmod 644 "$BROKER_DIR"/*
+docker run --rm --user 0:0 \
+  -v "$BROKER_DIR:/mosquitto/poc" \
+  --entrypoint /bin/sh "$IMAGE" \
+  -c 'chown 1883:1883 /mosquitto/poc/server.key && chmod 0600 /mosquitto/poc/server.key'
 
-cat > "$WORKDIR/aclfile.initial" <<EOF
-user $DEVICE_A
-topic write platform/$TENANT_A/devices/$DEVICE_A/telemetry
-topic write platform/$TENANT_A/devices/$DEVICE_A/heartbeat
-topic write platform/$TENANT_A/devices/$DEVICE_A/status
-topic read platform/$TENANT_A/devices/$DEVICE_A/command
-topic read platform/$TENANT_A/devices/$DEVICE_A/configuration
-topic write platform/$TENANT_A/devices/$DEVICE_A/command_ack
-
-user $DEVICE_B
-topic write platform/$TENANT_B/devices/$DEVICE_B/telemetry
-topic write platform/$TENANT_B/devices/$DEVICE_B/heartbeat
-topic write platform/$TENANT_B/devices/$DEVICE_B/status
-topic read platform/$TENANT_B/devices/$DEVICE_B/command
-topic read platform/$TENANT_B/devices/$DEVICE_B/configuration
-topic write platform/$TENANT_B/devices/$DEVICE_B/command_ack
-
+python "$REPO_ROOT/infrastructure/mqtt/poc/render_registry_acl.py" \
+  --database "$REGISTRY_DB" \
+  --tenant-a "$TENANT_A" --tenant-b "$TENANT_B" \
+  --device-a "$DEVICE_A" --device-b "$DEVICE_B" \
+  --certificate-a "$WORKDIR/device-a.crt" \
+  --certificate-b "$WORKDIR/device-b.crt" \
+  --output "$WORKDIR/aclfile.initial.devices"
+write_full_acl() {
+  local device_acl="$1" full_acl="$2"
+  cp "$device_acl" "$full_acl"
+  cat >> "$full_acl" <<EOF
 user $PUBLISHER
 topic write platform/+/devices/+/command
 topic write platform/+/devices/+/configuration
@@ -161,6 +188,8 @@ topic read platform/+/devices/+/heartbeat
 topic read platform/+/devices/+/status
 topic read platform/+/devices/+/command_ack
 EOF
+}
+write_full_acl "$WORKDIR/aclfile.initial.devices" "$WORKDIR/aclfile.initial"
 
 cat > "$BROKER_DIR/mosquitto.conf" <<'EOF'
 persistence false
@@ -260,7 +289,7 @@ mqtt_pub device-a "platform/$TENANT_A/devices/$DEVICE_A/telemetry" "device-a-own
   -u "$DEVICE_B" -P "ignored-by-mtls"
 wait "$SUB_PID" || fail "platform subscriber did not receive device A's own telemetry"
 grep -q "device-a-own" "$OUT" || fail "device A's own telemetry was not delivered"
-pass "certificate CN maps to device principal, overrides CONNECT username, and own-topic publish is delivered"
+pass "Registry-rendered certificate identity, CN-derived username, and own-topic publish are accepted"
 
 OUT="$WORKDIR/sub-b-own.out"
 mqtt_sub platform-publisher "platform/$TENANT_B/devices/$DEVICE_B/telemetry" -C 1 -W 5 >"$OUT" 2>&1 &
@@ -337,21 +366,19 @@ expect_rejected "revoked certificate is rejected on a new connection" \
   --key "$WORKDIR/device-b.key" -t "platform/$TENANT_B/devices/$DEVICE_B/telemetry" \
   -m "must-not-connect"
 
-# Remove device A's ACL while its subscription is already active. SIGHUP reloads
-# the ACL file and Mosquitto revalidates existing subscriptions.
+# Revoke device A's Registry credential while its subscription is already active.
+# Re-rendering through the production ACL function and SIGHUP must remove it.
 OUT="$WORKDIR/sub-revoked.out"
 mqtt_sub device-a "platform/$TENANT_A/devices/$DEVICE_A/command" -C 1 -W 4 >"$OUT" 2>&1 &
 SUB_PID=$!
 sleep 1
-cat > "$WORKDIR/aclfile.revoked" <<EOF
-user $PUBLISHER
-topic write platform/+/devices/+/command
-topic write platform/+/devices/+/configuration
-topic read platform/+/devices/+/telemetry
-topic read platform/+/devices/+/heartbeat
-topic read platform/+/devices/+/status
-topic read platform/+/devices/+/command_ack
-EOF
+python "$REPO_ROOT/infrastructure/mqtt/poc/render_registry_acl.py" \
+  --database "$REGISTRY_DB" \
+  --tenant-a "$TENANT_A" --tenant-b "$TENANT_B" \
+  --device-a "$DEVICE_A" --device-b "$DEVICE_B" \
+  --revoke-device "$DEVICE_A" \
+  --output "$WORKDIR/aclfile.revoked.devices"
+write_full_acl "$WORKDIR/aclfile.revoked.devices" "$WORKDIR/aclfile.revoked"
 install_acl_file "$WORKDIR/aclfile.revoked"
 docker kill --signal HUP "$CONTAINER" >/dev/null
 sleep 1

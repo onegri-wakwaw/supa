@@ -11,6 +11,7 @@ from platform_core.devices.credentials import (
     resolve_mtls_device_principal,
     revoke_device_credential,
 )
+from platform_core.devices.mqtt_acl import render_mqtt_device_acl
 from platform_core.devices.models import (
     DeviceAssignment,
     DeviceAssignmentStatus,
@@ -23,8 +24,8 @@ from platform_core.devices.models import (
 )
 from platform_core.devices.services import (
     register_device,
-    release_device_assignment,
     reassign_device,
+    release_device_assignment,
     transition_device_lifecycle,
     update_device_status,
     upsert_device_capability,
@@ -224,6 +225,106 @@ def test_lifecycle_requires_valid_certificate_and_revocation_blocks_authenticati
 
 
 @pytest.mark.django_db
+def test_registry_mqtt_acl_grants_only_currently_eligible_device_identity(
+    tenant_admin, tenant, registered_device
+):
+    now = timezone.now()
+    pending = attach_device_credential(
+        actor=tenant_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        certificate_serial_number="serial-acl-pending",
+        certificate_fingerprint="f" * 64,
+        issuer_reference="ca://supa/acl-test",
+        valid_from=now - timedelta(minutes=1),
+        expires_at=now + timedelta(days=30),
+    )
+    assert pending.status == DeviceCredentialStatus.PENDING
+    assert render_mqtt_device_acl(tenant=tenant) == ""
+
+    activate_device_credential(credential_id=pending.id, tenant=tenant, verifier=AcceptCertificate())
+    transition_device_lifecycle(
+        actor=tenant_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        target_status=DeviceLifecycleStatus.PROVISIONING,
+    )
+    transition_device_lifecycle(
+        actor=tenant_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        target_status=DeviceLifecycleStatus.ACTIVE,
+    )
+
+    acl = render_mqtt_device_acl(tenant=tenant)
+    topic_root = f"platform/{tenant.id}/devices/{registered_device.id}"
+    assert f"user {registered_device.id}" in acl
+    assert f"topic write {topic_root}/telemetry" in acl
+    assert f"topic read {topic_root}/command" in acl
+    assert f"topic write {topic_root}/command_ack" in acl
+    assert "platform/+/" not in acl
+    assert acl.count("user ") == 1
+    other_tenant = Tenant.objects.create(
+        name="Other MQTT Tenant", slug="other-mqtt-tenant", status=TenantStatus.ACTIVE
+    )
+    assert render_mqtt_device_acl(tenant=other_tenant) == ""
+
+    # The registry remains authoritative: assignment-preserving suspension also
+    # removes the device's broker grant from the next deterministic render.
+    transition_device_lifecycle(
+        actor=tenant_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        target_status=DeviceLifecycleStatus.SUSPENDED,
+    )
+    assert render_mqtt_device_acl(tenant=tenant) == ""
+
+    transition_device_lifecycle(
+        actor=tenant_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        target_status=DeviceLifecycleStatus.ACTIVE,
+    )
+    release_device_assignment(
+        actor=tenant_admin, tenant=tenant, device_id=registered_device.id
+    )
+    assert render_mqtt_device_acl(tenant=tenant) == ""
+
+
+def test_registry_mqtt_acl_rejects_expired_credentials_and_suspended_tenants(
+    tenant_admin, tenant, registered_device
+):
+    now = timezone.now()
+    credential = attach_device_credential(
+        actor=tenant_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        certificate_serial_number="serial-acl-expiring",
+        certificate_fingerprint="9" * 64,
+        issuer_reference="ca://supa/acl-expiring",
+        valid_from=now - timedelta(minutes=1),
+        expires_at=now + timedelta(days=1),
+    )
+    activate_device_credential(credential_id=credential.id, tenant=tenant, verifier=AcceptCertificate())
+    transition_device_lifecycle(
+        actor=tenant_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        target_status=DeviceLifecycleStatus.PROVISIONING,
+    )
+    transition_device_lifecycle(
+        actor=tenant_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        target_status=DeviceLifecycleStatus.ACTIVE,
+    )
+
+    assert render_mqtt_device_acl(tenant=tenant, now=now + timedelta(days=2)) == ""
+    tenant.status = TenantStatus.SUSPENDED
+    tenant.save(update_fields=("status", "updated_at"))
+    assert render_mqtt_device_acl(tenant=tenant) == ""
+
+
 def test_certificate_rotation_preserves_history_and_old_certificate_can_be_revoked(
     tenant_admin, tenant, registered_device
 ):
