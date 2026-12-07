@@ -292,3 +292,10 @@ The Product Owner approved a temporary lab clock source: the operator laptop sup
 **Security limitation:** Security 2 authenticates the client/PoP and protects the timestamp in transit; it does not prove that the laptop clock is accurate. The operator's `SYNC` confirmation is procedural, not cryptographic attestation. This endpoint is not production-approved. The firmware does not yet consume this clock in certificate validation; the host-side certificate validator still uses the host clock.
 
 **Hardware evidence:** No physical BLE time exchange, NTP state verification, ESP32 clock readback, certificate validity check on-device, or reboot test has been performed. No flash, erase, or eFuse operation was performed.
+
+
+## Lab-safe USB-UART transport adaptation
+
+The development laptop has no Bluetooth adapter, so the Lab-safe POC transport is being adapted to the existing CP210x USB-UART cable. This is a lab-only substitution; production provisioning remains BLE Security 2 with per-device PoP. The firmware protocol uses bounded `SUPA1` frames with CRC32 for accidental-corruption detection (not authentication), RAM-only Wi-Fi storage, operator-confirmed volatile UTC, and public CSR output only. No private key leaves device RAM. The helper requires an explicit CSR output path outside the Git worktree.
+
+No physical flash, erase, or eFuse operation is included. CI must validate both firmware profiles and the serial host tests before this transport adaptation is considered software-complete.

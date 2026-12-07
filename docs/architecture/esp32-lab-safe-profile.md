@@ -1,6 +1,6 @@
 # ESP32 Lab-Safe Firmware Profile — M5.2.1 Phase A
 
-**Status:** Lab-safe software slice implemented and CI-validated (run #573); not yet hardware-accepted or approved for flashing. The separate `production-security` profile remains unchanged.
+**Status:** Lab-safe USB-UART software slice implemented; awaiting CI and hardware acceptance. No Bluetooth capability is required for the Lab-safe transport. The separate `production-security` profile remains unchanged.
 
 ## 1. Kondisi hardware dan batas keamanan
 
@@ -343,3 +343,28 @@ Host unit tests validate timestamp encoding and range rejection; static source-p
 
 
 The operator UTC bootstrap was added in the Lab-safe-only lab-time endpoint. CI run #573 validates the build and host/static tests; it does not demonstrate a physical BLE time exchange or prove the laptop clock is correct. The helper waits for the UART Wi-Fi-connected message before sending the current UTC timestamp over the same Security 2 session.
+
+
+## Lab-safe transport update — USB Serial (no Bluetooth required)
+
+The operator confirmed that the development laptop has no Bluetooth capability. The Lab-safe implementation therefore uses the existing physical USB cable and CP210x USB-to-UART bridge. This is a Lab-only transport substitution; it does not change the approved production provisioning direction (BLE Security 2 with per-device PoP).
+
+- The active Lab-safe entry point is still `main/app_main_lab_safe.c`, but it no longer starts NimBLE, BLE, Protocomm, or Network Provisioning. The Lab-safe profile disables Bluetooth/NimBLE and does not depend on the network_provisioning component.
+- Firmware waits for a bounded ASCII UART frame at 115200 baud. Frames use `SUPA1|<body>|<CRC32>`; the CRC32 detects accidental corruption and is **not authentication**. The physical USB-UART connection and controlled lab operator are the trust boundary.
+- The host helper is `tools/send_lab_wifi.py` (historical filename retained for compatibility; its current transport is USB Serial). It uses pinned `pyserial==3.5`, accepts `--port` or `SUPA_SERIAL_PORT`, and never places Wi-Fi credentials in command-line arguments.
+- Wi-Fi SSID/password are hex-encoded inside the bounded frame. Firmware validates the frame checksum and field sizes, reasserts `WIFI_STORAGE_RAM`, uses `wifi_init.nvs_enable=0`, and zeroizes the application credential struct after handing it to the Wi-Fi driver.
+- After the device reports Wi-Fi connected, the host displays laptop UTC and requires explicit `SYNC`. A fresh UTC timestamp is sent in a second CRC32-framed UART message. Firmware enforces the 2025–2035 window, updates the volatile clock with `settimeofday()`, reads it back, and fails closed on mismatch.
+- The device generates the ephemeral UUID, P-256 private key, and CSR in RAM. Only the public CSR is printed between `SUPA_CSR_BEGIN` / `SUPA_CSR_END`. The helper requires an explicit `--csr-output` path outside the Git working tree and creates the public CSR file exclusively with mode `0600`; it never receives or exports the private key.
+- Host tests cover frame CRC, payload bounds, plaintext absence in encoded Wi-fi data, timestamp bounds, malformed UART data, CSR framing, and safe CSR file creation.
+
+Example (run from the repository root after installing `pyserial==3.5`):
+
+```sh
+python firmware/m5_2_1_phase_a/tools/send_lab_wifi.py \
+  --port /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0 \
+  --csr-output /tmp/supa-lab-device.csr
+```
+
+**Security boundary:** CRC32 provides integrity detection against line noise only; it does not authenticate the host, encrypt UART traffic, or protect against anyone with physical access to the USB/UART pins. Use only a controlled, isolated lab network and disposable test credentials. This transport is not approved for production, and must never carry production enrollment tokens, production CA secrets, or tenant device credentials. Do not connect a live production device to this workflow.
+
+**Hardware evidence:** This implementation is software/CI scope only. It has not been flashed or exercised on the physical ESP32. No flash erase, eFuse write, or merge is authorized by this change. The existing baseline backup/NVS inspection gates remain in force.

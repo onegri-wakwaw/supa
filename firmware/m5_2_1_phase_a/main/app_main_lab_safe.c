@@ -1,3 +1,6 @@
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7,10 +10,10 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_random.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
-#include "freertos/semphr.h"
 #include "mbedtls/platform_util.h"
 #include "mbedtls/ctr_drbg.h"
 #include "mbedtls/entropy.h"
@@ -19,31 +22,15 @@
 #include "mbedtls/pk.h"
 #include "mbedtls/x509.h"
 #include "mbedtls/x509_csr.h"
-#include "esp_random.h"
-#include "network_provisioning/manager.h"
-#include "network_provisioning/scheme_ble.h"
 
-#define SEC2_SALT_SIZE 16U
-#define SEC2_VERIFIER_SIZE 384U
-#define SEC2_LINE_SIZE 817U
-#define WIFI_ENDPOINT "custom-data"
-#define TIME_ENDPOINT "lab-time"
-#define LAB_TIME_MIN_UNIX 1735689600ULL /* 2025-01-01T00:00:00Z */
-#define LAB_TIME_MAX_UNIX 2051222400ULL /* 2035-01-01T00:00:00Z */
-#define WIFI_ENDPOINT_READY BIT0
-#define WIFI_ENDPOINT_FAILED BIT1
-#define WIFI_CONNECTED BIT2
-#define WIFI_DISCONNECTED BIT3
+#define UART_LINE_SIZE 256U
+#define WIFI_CONNECTED BIT0
+#define WIFI_DISCONNECTED BIT1
+#define LAB_TIME_MIN_UNIX 1735689600ULL
+#define LAB_TIME_MAX_UNIX 2051222400ULL
 
-static const char *TAG = "supa_lab_safe";
-static uint8_t s_sec2_salt[SEC2_SALT_SIZE];
-static uint8_t s_sec2_verifier[SEC2_VERIFIER_SIZE];
-static network_prov_security2_params_t s_sec2_params;
+static const char *TAG = "supa_lab_serial";
 static EventGroupHandle_t s_events;
-static bool s_wifi_config_submitted;
-static bool s_lab_time_set;
-static uint32_t s_wifi_session_id;
-static SemaphoreHandle_t s_wifi_config_mutex;
 static char s_device_id[37];
 static char s_csr_pem[4096];
 static size_t s_csr_pem_len;
@@ -182,67 +169,6 @@ static esp_err_t decode_wifi_payload(const uint8_t *input, ssize_t input_len,
     return ESP_OK;
 }
 
-static esp_err_t wifi_config_endpoint(uint32_t session_id, const uint8_t *input,
-                                      ssize_t input_len, uint8_t **output,
-                                      ssize_t *output_len, void *user_ctx)
-{
-    (void)user_ctx;
-
-    static const char accepted[] = "CONFIG_ACCEPTED";
-    static const char rejected[] = "CONFIG_REJECTED";
-    const char *response = rejected;
-    wifi_config_t config = {0};
-    esp_err_t err = ESP_ERR_INVALID_STATE;
-
-    if (output == NULL || output_len == NULL) return ESP_ERR_INVALID_ARG;
-    *output = NULL;
-    *output_len = 0;
-
-    if (s_wifi_config_mutex == NULL ||
-        xSemaphoreTake(s_wifi_config_mutex, portMAX_DELAY) != pdTRUE) {
-        err = ESP_ERR_INVALID_STATE;
-    } else {
-        if (!s_wifi_config_submitted) {
-            err = decode_wifi_payload(input, input_len, &config);
-            if (err == ESP_OK) {
-                /*
-                 * Reassert RAM storage immediately before every config write.
-                 * Wi-Fi NVS support is also disabled in sdkconfig and init config.
-                 */
-                err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
-                if (err == ESP_OK) {
-                    err = esp_wifi_set_config(WIFI_IF_STA, &config);
-                }
-                if (err == ESP_OK) {
-                    s_wifi_config_submitted = true;
-                    s_wifi_session_id = session_id;
-                    response = accepted;
-                    err = esp_wifi_connect();
-                    if (err != ESP_OK) {
-                        s_wifi_config_submitted = false;
-                        s_wifi_session_id = 0U;
-                        response = rejected;
-                    }
-                }
-            }
-        }
-        xSemaphoreGive(s_wifi_config_mutex);
-    }
-
-    mbedtls_platform_zeroize(&config, sizeof(config));
-    *output = (uint8_t *)strdup(response);
-    if (*output == NULL) return ESP_ERR_NO_MEM;
-    *output_len = (ssize_t)strlen(response) + 1;
-    return ESP_OK;
-}
-
-
-/*
- * Lab-only clock bootstrap. The host supplies UTC seconds over the already
- * authenticated Security 2 BLE session. This is an operator-trusted clock,
- * not a hardware-backed or production time source. It is accepted once per
- * boot, only after Wi-Fi configuration was accepted, and never persisted.
- */
 static esp_err_t decode_lab_time_payload(const uint8_t *input,
                                          ssize_t input_len,
                                          uint64_t *unix_seconds)
@@ -267,61 +193,107 @@ static esp_err_t decode_lab_time_payload(const uint8_t *input,
     return ESP_OK;
 }
 
-static esp_err_t lab_time_endpoint(uint32_t session_id, const uint8_t *input,
-                                   ssize_t input_len, uint8_t **output,
-                                   ssize_t *output_len, void *user_ctx)
+static uint32_t crc32_ieee(const uint8_t *data, size_t length)
 {
-    (void)user_ctx;
-
-    static const char accepted[] = "TIME_ACCEPTED";
-    static const char rejected[] = "TIME_REJECTED";
-    const char *response = rejected;
-    uint64_t unix_seconds = 0U;
-    esp_err_t err = ESP_ERR_INVALID_STATE;
-
-    if (output == NULL || output_len == NULL) return ESP_ERR_INVALID_ARG;
-    *output = NULL;
-    *output_len = 0;
-
-    if (s_wifi_config_mutex == NULL ||
-        xSemaphoreTake(s_wifi_config_mutex, portMAX_DELAY) != pdTRUE) {
-        err = ESP_ERR_INVALID_STATE;
-    } else {
-        if (s_wifi_config_submitted && session_id == s_wifi_session_id &&
-            (xEventGroupGetBits(s_events) & WIFI_CONNECTED) != 0U &&
-            !s_lab_time_set) {
-            err = decode_lab_time_payload(input, input_len, &unix_seconds);
-            if (err == ESP_OK) {
-                const struct timeval supplied = {
-                    .tv_sec = (time_t)unix_seconds,
-                    .tv_usec = 0,
-                };
-                err = settimeofday(&supplied, NULL) == 0
-                    ? ESP_OK : ESP_FAIL;
-                if (err == ESP_OK) {
-                    struct timeval observed = {0};
-                    if (gettimeofday(&observed, NULL) != 0 ||
-                        observed.tv_sec < supplied.tv_sec ||
-                        (uint64_t)(observed.tv_sec - supplied.tv_sec) > 3U) {
-                        err = ESP_FAIL;
-                    }
-                }
-                if (err == ESP_OK) {
-                    s_lab_time_set = true;
-                    response = accepted;
-                    ESP_LOGI(TAG, "Operator-supplied UTC accepted for this boot; not persisted");
-                }
-            }
+    uint32_t crc = 0xffffffffU;
+    for (size_t i = 0; i < length; i++) {
+        crc ^= data[i];
+        for (unsigned bit = 0; bit < 8U; bit++) {
+            const uint32_t mask = (uint32_t)-(int32_t)(crc & 1U);
+            crc = (crc >> 1U) ^ (0xedb88320U & mask);
         }
-        xSemaphoreGive(s_wifi_config_mutex);
     }
+    return ~crc;
+}
 
-    *output = (uint8_t *)strdup(response);
-    if (*output == NULL) return ESP_ERR_NO_MEM;
-    *output_len = (ssize_t)strlen(response) + 1;
+/* Frame: SUPA1|<body>|<CRC32(body), eight hex chars> */
+static esp_err_t read_uart_line(char *line, size_t capacity)
+{
+    if (line == NULL || capacity < 2U || fgets(line, (int)capacity, stdin) == NULL) {
+        return ESP_FAIL;
+    }
+    const size_t length = strcspn(line, "\r\n");
+    if (line[length] != '\r' && line[length] != '\n') {
+        int ch;
+        while ((ch = getchar()) != '\n' && ch != EOF) { }
+        mbedtls_platform_zeroize(line, capacity);
+        return ESP_ERR_INVALID_SIZE;
+    }
+    if (length == 0U) {
+        mbedtls_platform_zeroize(line, capacity);
+        return ESP_ERR_INVALID_ARG;
+    }
+    line[length] = '\0';
     return ESP_OK;
 }
 
+static esp_err_t decode_serial_frame(char *line, char *body, size_t body_capacity)
+{
+    if (line == NULL || body == NULL || strncmp(line, "SUPA1|", 6U) != 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    char *crc_separator = strrchr(line + 6U, '|');
+    if (crc_separator == NULL || strlen(crc_separator + 1U) != 8U) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    const size_t body_length = (size_t)(crc_separator - (line + 6U));
+    if (body_length == 0U || body_length >= body_capacity) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    uint32_t supplied_crc = 0U;
+    for (size_t i = 0; i < 8U; i++) {
+        const int digit = hex_value(crc_separator[1U + i]);
+        if (digit < 0) return ESP_ERR_INVALID_ARG;
+        supplied_crc = (supplied_crc << 4U) | (uint32_t)digit;
+    }
+    if (crc32_ieee((const uint8_t *)(line + 6U), body_length) != supplied_crc) {
+        return ESP_ERR_INVALID_CRC;
+    }
+    memcpy(body, line + 6U, body_length);
+    body[body_length] = '\0';
+    return ESP_OK;
+}
+
+static esp_err_t parse_wifi_frame(char *body, wifi_config_t *config)
+{
+    if (body == NULL || config == NULL || strncmp(body, "WIFI|", 5U) != 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    char *ssid_hex = body + 5U;
+    char *separator = strchr(ssid_hex, '|');
+    if (separator == NULL || strchr(separator + 1U, '|') != NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *separator = '\0';
+    char payload[198] = {0};
+    const int written = snprintf(payload, sizeof(payload), "v1:%s:%s",
+                                 ssid_hex, separator + 1U);
+    if (written < 0 || (size_t)written >= sizeof(payload)) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    const esp_err_t err = decode_wifi_payload(
+        (const uint8_t *)payload, (ssize_t)written, config);
+    mbedtls_platform_zeroize(payload, sizeof(payload));
+    return err;
+}
+
+static esp_err_t parse_time_frame(char *body, uint64_t *unix_seconds)
+{
+    if (body == NULL || unix_seconds == NULL || strncmp(body, "TIME|", 5U) != 0 ||
+        strlen(body + 5U) != 10U) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    char payload[14] = "v1:";
+    memcpy(payload + 3U, body + 5U, 10U);
+    payload[13] = '\0';
+    return decode_lab_time_payload((const uint8_t *)payload, 13, unix_seconds);
+}
+
+static void emit_status(const char *status)
+{
+    printf("SUPA1|%s\n", status);
+    fflush(stdout);
+}
 
 static esp_err_t generate_ram_device_csr(void)
 {
@@ -526,46 +498,32 @@ static void event_handler(void *arg, esp_event_base_t base,
 {
     (void)arg;
     (void)event_data;
-
-    if (base == NETWORK_PROV_EVENT && event_id == NETWORK_PROV_START) {
-        esp_err_t err = network_prov_mgr_endpoint_register(
-            WIFI_ENDPOINT, wifi_config_endpoint, NULL);
-        if (err == ESP_OK) {
-            err = network_prov_mgr_endpoint_register(
-                TIME_ENDPOINT, lab_time_endpoint, NULL);
-        }
-        if (err == ESP_OK) {
-            xEventGroupSetBits(s_events, WIFI_ENDPOINT_READY);
-            ESP_LOGI(TAG, "Secure BLE session ready; Wi-Fi and lab-time endpoints registered");
-        } else {
-            xEventGroupSetBits(s_events, WIFI_ENDPOINT_FAILED);
-            ESP_LOGE(TAG, "Could not register custom endpoint (0x%x)", (unsigned)err);
-        }
-    } else if (base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
+    if (base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
         xEventGroupSetBits(s_events, WIFI_DISCONNECTED);
+        emit_status("WIFI_DISCONNECTED");
         ESP_LOGW(TAG, "Wi-Fi disconnected; credentials remain volatile");
     } else if (base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         xEventGroupSetBits(s_events, WIFI_CONNECTED);
+        emit_status("WIFI_CONNECTED");
         ESP_LOGI(TAG, "Wi-Fi connected; credentials remain volatile until reset");
     }
 }
 
 void app_main(void)
 {
-    ESP_ERROR_CHECK(load_sec2_material_from_uart());
+    char line[UART_LINE_SIZE] = {0};
+    char body[UART_LINE_SIZE] = {0};
+    wifi_config_t wifi_config = {0};
+    esp_err_t err;
 
     s_events = xEventGroupCreate();
     ESP_ERROR_CHECK(s_events == NULL ? ESP_ERR_NO_MEM : ESP_OK);
-    s_wifi_config_mutex = xSemaphoreCreateMutex();
-    ESP_ERROR_CHECK(s_wifi_config_mutex == NULL ? ESP_ERR_NO_MEM : ESP_OK);
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     ESP_ERROR_CHECK(esp_event_handler_register(
         WIFI_EVENT, ESP_EVENT_ANY_ID, event_handler, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(
         IP_EVENT, IP_EVENT_STA_GOT_IP, event_handler, NULL));
-    ESP_ERROR_CHECK(esp_event_handler_register(
-        NETWORK_PROV_EVENT, ESP_EVENT_ANY_ID, event_handler, NULL));
 
     esp_netif_t *station_netif = esp_netif_create_default_wifi_sta();
     ESP_ERROR_CHECK(station_netif == NULL ? ESP_FAIL : ESP_OK);
@@ -576,53 +534,67 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_start());
 
-    uint8_t mac[6] = {0};
-    ESP_ERROR_CHECK(esp_wifi_get_mac(WIFI_IF_STA, mac));
-    char service_name[24] = {0};
-    const int name_len = snprintf(service_name, sizeof(service_name),
-                                  "SUPA_%02X%02X%02X", mac[3], mac[4], mac[5]);
-    mbedtls_platform_zeroize(mac, sizeof(mac));
-    ESP_ERROR_CHECK(name_len > 0 && (size_t)name_len < sizeof(service_name)
-                        ? ESP_OK : ESP_ERR_INVALID_SIZE);
+    ESP_LOGW(TAG, "LAB ONLY: physical USB-UART access is the provisioning trust boundary");
+    ESP_LOGW(TAG, "No BLE, NVS credential persistence, flash writes, or production secrets");
+    emit_status("READY|LAB_SERIAL_ONLY");
 
-    const network_prov_mgr_config_t manager_config = {
-        .scheme = network_prov_scheme_ble,
-        .mode = NETWORK_PROV_MODE_SESSION_ONLY,
-        .scheme_event_handler = NETWORK_PROV_SCHEME_BLE_EVENT_HANDLER_FREE_BLE,
-        .app_event_handler = NETWORK_PROV_EVENT_HANDLER_NONE,
+    err = read_uart_line(line, sizeof(line));
+    ESP_ERROR_CHECK(err);
+    err = decode_serial_frame(line, body, sizeof(body));
+    ESP_ERROR_CHECK(err);
+    err = parse_wifi_frame(body, &wifi_config);
+    ESP_ERROR_CHECK(err);
+    err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+    if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
+    mbedtls_platform_zeroize(&wifi_config, sizeof(wifi_config));
+    mbedtls_platform_zeroize(line, sizeof(line));
+    mbedtls_platform_zeroize(body, sizeof(body));
+    ESP_ERROR_CHECK(err);
+    emit_status("WIFI_ACCEPTED");
+    ESP_ERROR_CHECK(esp_wifi_connect());
+
+    const EventBits_t wifi_result = xEventGroupWaitBits(
+        s_events, WIFI_CONNECTED | WIFI_DISCONNECTED,
+        pdTRUE, pdFALSE, pdMS_TO_TICKS(60000));
+    if ((wifi_result & WIFI_CONNECTED) == 0U) {
+        ESP_LOGE(TAG, "Wi-Fi did not connect within the lab timeout; refusing to continue");
+        emit_status("WIFI_FAILED");
+        ESP_ERROR_CHECK(ESP_FAIL);
+    }
+
+    memset(line, 0, sizeof(line));
+    memset(body, 0, sizeof(body));
+    emit_status("TIME_REQUIRED");
+    err = read_uart_line(line, sizeof(line));
+    ESP_ERROR_CHECK(err);
+    err = decode_serial_frame(line, body, sizeof(body));
+    ESP_ERROR_CHECK(err);
+    uint64_t unix_seconds = 0U;
+    err = parse_time_frame(body, &unix_seconds);
+    ESP_ERROR_CHECK(err);
+    const struct timeval supplied = {
+        .tv_sec = (time_t)unix_seconds,
+        .tv_usec = 0,
     };
-    ESP_ERROR_CHECK(network_prov_mgr_init(manager_config));
-    ESP_ERROR_CHECK(network_prov_mgr_endpoint_create(WIFI_ENDPOINT));
-    ESP_ERROR_CHECK(network_prov_mgr_endpoint_create(TIME_ENDPOINT));
-    ESP_ERROR_CHECK(network_prov_mgr_start_provisioning(
-        NETWORK_PROV_SECURITY_2, &s_sec2_params, service_name, NULL));
+    ESP_ERROR_CHECK(settimeofday(&supplied, NULL) == 0 ? ESP_OK : ESP_FAIL);
+    struct timeval observed = {0};
+    ESP_ERROR_CHECK(gettimeofday(&observed, NULL) == 0 &&
+                    observed.tv_sec >= supplied.tv_sec &&
+                    (uint64_t)(observed.tv_sec - supplied.tv_sec) <= 3U
+                        ? ESP_OK : ESP_FAIL);
+    mbedtls_platform_zeroize(line, sizeof(line));
+    mbedtls_platform_zeroize(body, sizeof(body));
+    emit_status("TIME_ACCEPTED");
+    ESP_LOGI(TAG, "Operator UTC accepted for this boot only; not persisted");
 
-    const EventBits_t bits = xEventGroupWaitBits(
-        s_events, WIFI_ENDPOINT_READY | WIFI_ENDPOINT_FAILED,
-        pdFALSE, pdFALSE, pdMS_TO_TICKS(10000));
-    if ((bits & WIFI_ENDPOINT_READY) == 0U) {
-        ESP_LOGE(TAG, "Lab-safe BLE endpoint did not become ready");
-        ESP_ERROR_CHECK(ESP_FAIL);
-    }
-
-    ESP_LOGI(TAG, "LAB ONLY: session is volatile; reboot starts a fresh enrollment session");
-    ESP_LOGI(TAG, "No NVS initialization or application credential persistence is used");
-
-    const EventBits_t connected = xEventGroupWaitBits(
-        s_events, WIFI_CONNECTED, pdFALSE, pdTRUE, portMAX_DELAY);
-    if ((connected & WIFI_CONNECTED) == 0U) {
-        ESP_LOGE(TAG, "Wi-Fi connection event missing; refusing to create device CSR");
-        ESP_ERROR_CHECK(ESP_FAIL);
-    }
-
-    esp_err_t err = generate_ram_device_csr();
+    err = generate_ram_device_csr();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "RAM-only P-256 key/CSR generation failed closed (0x%x)",
                  (unsigned)err);
         ESP_ERROR_CHECK(err);
     }
-
-    ESP_LOGI(TAG, "Lab-safe POC reached RAM-only CSR-ready state; no key/CSR was persisted and no issuer call was made");
+    emit_status("CSR_READY");
+    ESP_LOGI(TAG, "Lab-safe USB-UART POC reached RAM-only CSR-ready state");
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(1000));
     }

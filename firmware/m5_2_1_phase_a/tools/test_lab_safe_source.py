@@ -6,26 +6,27 @@ TEXT = SOURCE.read_text(encoding="utf-8")
 
 
 class LabSafeFirmwareSourceTests(unittest.TestCase):
-    def test_session_only_security2_and_custom_endpoint_are_required(self):
-        self.assertIn("NETWORK_PROV_MODE_SESSION_ONLY", TEXT)
-        self.assertIn("NETWORK_PROV_SECURITY_2", TEXT)
-        self.assertIn("network_prov_mgr_endpoint_create", TEXT)
-        self.assertIn("network_prov_mgr_endpoint_register", TEXT)
+    def test_lab_profile_uses_physical_usb_uart_not_ble(self):
+        self.assertIn('emit_status("READY|LAB_SERIAL_ONLY")', TEXT)
+        self.assertIn('strncmp(line, "SUPA1|", 6U)', TEXT)
+        self.assertIn("crc32_ieee", TEXT)
+        self.assertIn("parse_wifi_frame", TEXT)
+        self.assertIn("parse_time_frame", TEXT)
+        self.assertNotIn("network_prov_mgr", TEXT)
+        self.assertNotIn("NETWORK_PROV_SECURITY_2", TEXT)
+        self.assertNotIn("scheme_ble", TEXT)
 
-    def test_wifi_config_is_ram_only_and_no_full_provisioning_api(self):
+    def test_wifi_config_is_ram_only_and_no_flash_storage(self):
         self.assertIn("WIFI_STORAGE_RAM", TEXT)
         self.assertIn("wifi_init.nvs_enable = 0", TEXT)
         self.assertNotIn("WIFI_STORAGE_FLASH", TEXT)
-        self.assertNotIn("network_prov_mgr_enable_provisioning", TEXT)
-        self.assertNotIn("network_prov_mgr_is_wifi_provisioned", TEXT)
-        self.assertNotIn("network_prov_mgr_reset_wifi_provisioning", TEXT)
         self.assertNotIn("esp_wifi_restore", TEXT)
 
     def test_no_nvs_or_private_material_serialization_in_lab_entrypoint(self):
         forbidden = (
             "nvs_flash", "nvs_set_", "nvs_get_", "nvs_open",
             "mbedtls_pk_write_key_pem", "device_key_pem",
-            "sec2_verifier=", "password :",
+            "password :", "esp_wifi_restore",
         )
         for token in forbidden:
             with self.subTest(token=token):
@@ -42,16 +43,9 @@ class LabSafeFirmwareSourceTests(unittest.TestCase):
         self.assertNotIn("mbedtls_pk_write_key_pem", TEXT)
         self.assertNotIn("nvs_set_", TEXT)
 
-    def test_operator_utc_is_received_only_over_second_authenticated_endpoint(self):
-        self.assertIn('TIME_ENDPOINT "lab-time"', TEXT)
-        self.assertIn("network_prov_mgr_endpoint_create(TIME_ENDPOINT)", TEXT)
-        self.assertIn("network_prov_mgr_endpoint_register(", TEXT)
-        self.assertIn("lab_time_endpoint", TEXT)
+    def test_operator_utc_is_bounded_and_non_persistent(self):
+        self.assertIn("decode_lab_time_payload", TEXT)
         self.assertIn("settimeofday(&supplied, NULL)", TEXT)
-        self.assertIn("session_id == s_wifi_session_id", TEXT)
-        self.assertIn("s_wifi_config_submitted && session_id == s_wifi_session_id", TEXT)
-        self.assertIn("(xEventGroupGetBits(s_events) & WIFI_CONNECTED) != 0U", TEXT)
-        self.assertIn("!s_lab_time_set", TEXT)
         self.assertIn("LAB_TIME_MIN_UNIX", TEXT)
         self.assertIn("LAB_TIME_MAX_UNIX", TEXT)
         self.assertNotIn("esp_sntp", TEXT)
@@ -61,9 +55,8 @@ class LabSafeFirmwareSourceTests(unittest.TestCase):
         self.assertIn("input_len > 197", TEXT)
         self.assertIn("ssid_hex_len > 64U", TEXT)
         self.assertIn("password_hex_len > 128U", TEXT)
-        self.assertIn("mbedtls_platform_zeroize(&config, sizeof(config))", TEXT)
-        self.assertIn("xSemaphoreTake(s_wifi_config_mutex", TEXT)
-        self.assertIn("xSemaphoreGive(s_wifi_config_mutex)", TEXT)
+        self.assertIn("mbedtls_platform_zeroize(&wifi_config, sizeof(wifi_config))", TEXT)
+        self.assertIn("WIFI_STORAGE_RAM", TEXT)
 
 
 if __name__ == "__main__":
