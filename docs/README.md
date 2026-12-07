@@ -47,6 +47,7 @@
 - [M5.2.1 Lab-safe session teardown hardening](milestones/m5-2-1-lab-safe-teardown-hardening.md)
 - [M5.2.1-A1 Lab-safe bounded session termination](milestones/m5-2-1-lab-safe-session-termination-a1.md)
 - [M5.2.1-A2 Secure Enrollment Vertical Slice](milestones/m5-2-1-a2-secure-enrollment.md)
+- [A2.1 Device Enrollment and Revocation Recovery Runbook](security/device-enrollment-recovery-runbook.md)
 - [M5.2.1 pre-flash safety review](milestones/m5-2-1-preflash-safety-review.md)
 - [M5.2.1 physical hardware validation status](milestones/m5-2-1-hardware-validation.md)
 - [M5.2.1 post-provisioning read-only inspection](milestones/m5-2-1-post-provisioning-read-only-inspection.md)

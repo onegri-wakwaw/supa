@@ -33,6 +33,16 @@ Delivery is at least once. The outbox/inbox pattern does not claim exactly-once 
 - Swagger UI: `/api/docs/`.
 - Tenant context remains a selector only. The server validates membership and binds the database context before tenant-scoped queries.
 
+## CA-neutral device enrollment issuer contract (A2.1)
+
+`CertificateIssuer` is an internal adapter boundary, not an HTTP endpoint or selected CA product. `issue(request_reference, csr_pem, profile_version)` and `reconcile(request_reference)` share one durable request reference. A reconciliation result may be `issued`, `definitively_not_issued`, or `unknown`; the last is retained without retry. `definitively_not_issued` is valid only when the issuer proves that no certificate exists and no earlier request can still complete.
+
+An `issued` result must provide the same request reference plus an issuer-authoritative issuer identity, opaque exact certificate reference, certificate serial, and SHA-256 fingerprint. Those values must come from the authoritative issuer record and identify a single issued certificate; do not derive revocation identity from a CSR, guessed serial, or merely parsed/unverified certificate response. The leaf and chain remain subject to configured chain and certificate-profile validation before registry binding.
+
+For a known but unbindable issued certificate, `revoke(issuer_reference, certificate_reference, revocation_reference)` receives the exact issuer-side certificate identity and one durable per-intent idempotency reference. Its result is `confirmed`, `pending`, `rejected`, `transient`, `unknown`, or `definitively_not_submitted`, and must echo the exact issuer, certificate, and revocation references. A `confirmed` result must include a bounded authoritative evidence reference. Transient and ambiguous errors normalize to `unknown`. After the first revoke is submitted, retries call only `reconcile_revocation()` with the same three references; they never submit another revoke or signing request. `revoked` is persisted only after explicit authoritative `confirmed`; `pending`/`unknown` remain nonterminal and `rejected` is quarantined. Only an authoritative `definitively_not_submitted` reconciliation permits a fresh first submission with the same revocation reference. Missing issuance identity is quarantined without attempting revocation; a mismatched revocation response is quarantined and never treated as confirmation.
+
+Every authorization, CSR consumption/replay, issuance submission, post-issuer certificate validation, and credential-binding boundary rechecks an eligible device lifecycle and the same active tenant/device assignment. `suspended`, `revoked`, and `retired` devices are ineligible. Issuer calls occur outside database transactions; row locks and durable leases serialize workers, while audit events retain actor/tenant/correlation and stable request references. See [ADR-019](adr/0019-device-pki-trust-boundary.md), the [A2 milestone](../milestones/m5-2-1-a2-secure-enrollment.md), and the [recovery runbook](../security/device-enrollment-recovery-runbook.md).
+
 ## MQTT topic conventions
 
 Initial topic shape:
