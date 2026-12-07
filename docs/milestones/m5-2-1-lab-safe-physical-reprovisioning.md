@@ -74,22 +74,24 @@ The post-test partition-table readback parsed successfully and still contains th
 
 During the first post-boot Wi-Fi driver initialization, firmware logs reported no NVS calibration data and a fallback calibration, then reported saving new RF calibration data. The earlier readback found that the `phy_init` partition changed after boot/calibration (private readback SHA-256 `f47a8ec3e9aff2318d896942282ad4fe37d6391c82914f54a5da8a37de1300c6`). This confirms that calibration/PHY state can be written despite the Lab-safe profile disabling Wi-Fi configuration NVS persistence. It must not be described as “no flash writes” or “no persistence.” The final PING-only retry itself did not involve Wi-Fi credentials.
 
-## Stage status
+## Stage status at the initial reprovisioning checkpoint
 
-| Stage | Status | Result |
+The rows below record the initial READY/PING-only run. The later follow-up section at the end of this report supersedes the initial-run status for Wi-Fi association, SYNC, key generation, and CSR capture.
+
+| Stage | Status in initial run | Result |
 |---|---|---|
 | 1 — Backup, target, build/profile checks | **COMPLETED** | Backup hash and target checked; Lab-safe ESP-IDF 5.5.2 image validated. |
 | 2 — Full 4 MiB flash erase | **COMPLETED** | Stub erase succeeded; no eFuse/security-state operation. |
 | 3 — Write Lab-safe bootloader/table/app and verify | **COMPLETED** | First full layout installation verified; current app-only replacement independently verified. |
 | 4.1 — Boot and READY | **COMPLETED** | `SUPA1|READY|LAB_SERIAL_ONLY` observed. |
 | 4.2 — USB-UART PING handshake | **COMPLETED AFTER FIX** | Pre-fix attempt timed out/watchdogged; bounded post-fix CRC-valid PING received READY response. |
-| 4.3 — Lab Wi-Fi association | **NOT PERFORMED** | No disposable isolated-lab credentials supplied privately. |
-| 4.4 — Check credential persistence after Wi-Fi test | **NOT APPLICABLE / NOT PERFORMED** | No Wi-Fi credentials or association test; post-PING NVS parser was empty, but PHY calibration state was separately observed to change after boot. |
-| 4.5 — SYNC time exchange | **NOT PERFORMED** | No Wi-Fi session or TIME frame. |
-| 4.6 — On-device ECDSA P-256 key generation | **NOT PERFORMED** | No Wi-Fi/SYNC path reached. |
-| 4.7 — CSR CN/URI SAN profile validation | **NOT PERFORMED** | No CSR generated. |
-| 4.8 — Public CSR capture outside Git | **NOT PERFORMED** | No CSR file created. |
-| 4.9 — Private-key non-export verification | **NOT PERFORMED** | No key generated; source-level intent is not physical proof. |
+| 4.3 — Lab Wi-Fi association | **NOT PERFORMED IN INITIAL RUN** | No disposable isolated-lab credentials supplied privately. |
+| 4.4 — Check credential persistence after Wi-Fi test | **NOT APPLICABLE / NOT PERFORMED IN INITIAL RUN** | No Wi-Fi credentials or association test; post-PING NVS parser was empty, but PHY calibration state was separately observed to change after boot. |
+| 4.5 — SYNC time exchange | **NOT PERFORMED IN INITIAL RUN** | No Wi-Fi session or TIME frame. |
+| 4.6 — On-device ECDSA P-256 key generation | **NOT PERFORMED IN INITIAL RUN** | No Wi-Fi/SYNC path reached. |
+| 4.7 — CSR CN/URI SAN profile validation | **NOT PERFORMED IN INITIAL RUN** | No CSR generated. |
+| 4.8 — Public CSR capture outside Git | **NOT PERFORMED IN INITIAL RUN** | No CSR file created. |
+| 4.9 — Private-key non-export verification | **NOT PERFORMED IN INITIAL RUN** | No key generated; source-level intent is not physical proof. |
 | 5 — Post-test NVS/table inspection | **PARTIAL** | Post-PING NVS and table readback parsed as described. No complete-flash or post-test PHY audit was performed. |
 
 ## Limits and follow-up
