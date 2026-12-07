@@ -288,6 +288,7 @@ static esp_err_t lab_time_endpoint(uint32_t session_id, const uint8_t *input,
         err = ESP_ERR_INVALID_STATE;
     } else {
         if (s_wifi_config_submitted && session_id == s_wifi_session_id &&
+            (xEventGroupGetBits(s_events) & WIFI_CONNECTED) != 0U &&
             !s_lab_time_set) {
             err = decode_lab_time_payload(input, input_len, &unix_seconds);
             if (err == ESP_OK) {
