@@ -10,10 +10,10 @@
 
 ## Current implementation status — 2026-12-06
 
-CI run #528 passed all seven jobs, including both explicit ESP-IDF 5.5.2 profiles and 42 host tests per profile: [GitHub Actions run #528](https://github.com/onegri-wakwaw/supa/actions/runs/47678606575).
+CI run #573 passed all seven jobs, including both explicit ESP-IDF 5.5.2 profiles and 48 host tests per profile: [GitHub Actions run #573](https://github.com/onegri-wakwaw/supa/actions/runs/47767668121).
 
 - `production-security` retains the original encrypted-NVS POC path. Its measured bootloader is `0x6ef0` bytes with only `0x110` bytes of headroom; app `0x103600` bytes in a `0x200000` factory partition.
-- `lab-safe` is a distinct profile and entry point. Its measured bootloader is `0x66c0` bytes with `0x940` bytes of headroom; app `0xfd690` bytes in a `0x200000` factory partition.
+- `lab-safe` is a distinct profile and entry point. Its measured bootloader is `0x66c0` bytes with `0x940` bytes of headroom; app `0xfd9b0` bytes in a `0x200000` factory partition.
 - Lab-safe starts BLE Security 2 in `NETWORK_PROV_MODE_SESSION_ONLY`, accepts Wi-Fi settings only through the SUPA `custom-data` endpoint, and uses `WIFI_STORAGE_RAM`. It disables Wi-Fi NVS, sets `wifi_init.nvs_enable=0`, disables NimBLE NVS persistence, and never initializes application NVS.
 - The UART bootstrap injects only the per-device salt/verifier into RAM. The PoP remains in the host-side mode-0600 JSON file. `tools/send_lab_wifi.py` prompts for the PoP and Wi-Fi password without placing them in command-line arguments and verifies the explicit device acceptance response.
 - After Wi-Fi `GOT_IP`, Lab-safe generates an ephemeral UUID v4 and ECDSA P-256 private key in RAM, creates a CSR with CN and SAN URI `urn:supa:device:<uuid>`, validates the CSR signature/profile/key-pair, and prints only the public CSR on UART. The private key is never PEM-serialized or persisted. No CA issuance or certificate installation is implemented.
