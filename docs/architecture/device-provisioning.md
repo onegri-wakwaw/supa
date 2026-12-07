@@ -1,6 +1,6 @@
 # Device Certificate Provisioning Architecture
 
-**Status:** Provisioning design baseline; M5.2.0 validated CN-to-username mapping. PKI product and enrollment trust anchor remain open.  
+**Status:** Provisioning design baseline with a CA-neutral M5.2.1-A2 software slice; M5.2.0 validated CN-to-username mapping. PKI product, production issuer/operator, and enrollment trust anchor remain open. [ADR-019](adr/0019-device-pki-trust-boundary.md) remains Proposed.
 **Owner:** Platform Core / Device Registry.
 
 ## Purpose
@@ -48,6 +48,14 @@ This flow is a target design; implementation details are subject to the M5.2.0 p
 8. **Activation:** the credential becomes usable only through the existing trusted activation boundary, after the device has an active assignment and the credential is valid and verified.
 9. **MQTT connection:** the device connects to the dedicated mTLS listener. Broker integration maps the verified certificate identity to the device principal and checks current registry authorization.
 10. **Audit:** enrollment, issuance, verification, activation, failure, and subsequent lifecycle changes produce correlated audit events without logging secrets.
+
+## M5.2.1-A2 software slice and limits
+
+A2 implements platform-admin-only enrollment authorization for an actively assigned device, a 15-minute one-time bearer grant (digest only in storage), strict CSR proof/profile checks, a durable tenant-scoped issuance intent, a stable issuer request reference, and a CA-neutral issuer/reconciliation interface. An exact CSR/idempotency replay returns the same intent; changed submissions are rejected. The public CSR endpoint does not accept a private key. See the [A2 milestone and operator recovery boundary](../milestones/m5-2-1-a2-secure-enrollment.md).
+
+The expected CSR/certificate identity is an ECDSA P-256 key, ECDSA-SHA256, a subject with only CN equal to the immutable device UUID, and exactly one matching `urn:supa:device:{device_id}` URI SAN. Issued leaves must be non-CA, clientAuth-only EKU, digitalSignature-only KeyUsage, key-bound to the CSR, currently valid, and no longer than 90 days. A separate configured chain verifier must trust the certificate against pinned anchors.
+
+No CA adapter, trust anchor, background worker, issuer credentials, or production issuance route is configured. If an issuer response is lost or uncertain, the durable intent remains `unknown` and can only be reconciled with the same stable request reference. Retry is permitted only after an authoritative terminal result proves no certificate exists and no earlier request can still complete; otherwise preserve `unknown` or quarantine. This contract does not prove that step-ca, Vault PKI, or another candidate provides the required guarantee. Verified public metadata uses the existing `attach_device_credential` path and remains pending; no private key is persisted and no lifecycle or activation shortcut is introduced. PostgreSQL RLS and composite tenant/device foreign keys protect the enrollment records. The implementation is software-only and has no physical-device, production CA, MQTT, Phase B, or A3 acceptance.
 
 ## Certificate identity
 

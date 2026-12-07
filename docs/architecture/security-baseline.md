@@ -12,6 +12,7 @@ This is a minimum design baseline, not a completed security assessment.
 - The restricted supa_runtime role has no superuser, CREATEDB, CREATEROLE, or BYPASSRLS privileges and does not own protected tables.
 - Audit events are append-only at the PostgreSQL trigger layer.
 - PostgreSQL integration CI switches to the restricted role and verifies ORM and raw-SQL isolation, missing-context denial, forged platform-admin GUC denial, tenant-scoped platform administration, cross-tenant write rejection, and audit immutability.
+- M5.2.1-A2 enrollment authorization and issuance-intent tables include forced tenant RLS. Composite foreign keys verify authorization tenant/device against the referenced assignment, intent tenant/device against its authorization, and bound credential/device consistency; integration checks cover cross-tenant visibility and mismatched related-row writes.
 - Authenticated requests run in a transaction so transaction-local context is cleared automatically at transaction end.
 
 ## Required for every future tenant-owned table

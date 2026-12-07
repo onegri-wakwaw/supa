@@ -30,6 +30,7 @@ This roadmap is intentionally staged. A milestone is complete only when its exit
 **Exit criteria:** per-device auth/ACL; duplicate telemetry/event handling; command expiry/acknowledgement; attendance normalization/deduplication; device loss does not defeat local safety.  
 **M5.1 implementation:** see [M5.1 Device Registry](architecture/device-registry.md).  
 **M5.2 implementation plan:** see [M5.2 Device Connectivity](milestones/m5-2-device-connectivity.md).
+**M5.2.1 Phase A software POC:** see [ESP32/PKI Phase A](milestones/m5-2-1-phase-a-poc.md), [A1 bounded session termination](milestones/m5-2-1-lab-safe-session-termination-a1.md), and [A2 secure enrollment](milestones/m5-2-1-a2-secure-enrollment.md). A2 is CA-neutral software only; ADR-019 remains Proposed and does not complete production PKI acceptance.
 
 ## M6 — Realtime, notification delivery, and observability
 **Implementation:** see [M6 notification delivery](milestones/m6-notification-delivery.md).

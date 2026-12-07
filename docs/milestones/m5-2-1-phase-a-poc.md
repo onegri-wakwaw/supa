@@ -23,7 +23,7 @@
 - Production-security is still a POC, not approved manufacturing or production enrollment. Its build guard requires Flash Encryption already enabled; the previously recorded board had Flash Encryption and Secure Boot disabled. Do not flash this profile, remove its guard, burn eFuses, or change the security defaults as a shortcut.
 - BLE Security 2 and unique PoP belong to this profile; they are not properties of `lab-safe`. No new physical Security 2 interoperability or wrong-PoP test is claimed here.
 
-ADR-019 remains Proposed. Production CA/operator selection, bootstrap trust, authorization, issuance, renewal, rotation, and revocation decisions remain open. See [device certificate provisioning](../architecture/device-provisioning.md), [profile design and trust boundary](../architecture/esp32-lab-safe-profile.md), and the [Lab-safe consistency/security audit](m5-2-1-lab-safe-consistency-audit.md).
+ADR-019 remains Proposed. Production CA/operator selection, bootstrap trust, authorization, issuance, renewal, rotation, and revocation decisions remain open. The separate [M5.2.1-A2 Secure Enrollment slice](m5-2-1-a2-secure-enrollment.md) defines a CA-neutral backend contract and pending-credential binding only; it is not production issuance or physical device enrollment. See [device certificate provisioning](../architecture/device-provisioning.md), [profile design and trust boundary](../architecture/esp32-lab-safe-profile.md), and the [Lab-safe consistency/security audit](m5-2-1-lab-safe-consistency-audit.md).
 
 ## Software implementation and evidence
 
