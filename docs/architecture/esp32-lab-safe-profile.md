@@ -323,7 +323,7 @@ The Product Owner approved a temporary lab clock source: the operator laptop sup
 
 1. The operator runs `tools/send_lab_wifi.py`. The helper displays the laptop's UTC clock and requires the operator to type `SYNC` after confirming that NTP or an equivalent time synchronization service is active.
 2. After the BLE Security 2 session is established, the helper sends the Wi-Fi configuration to the existing `custom-data` endpoint.
-3. It then takes a fresh Unix-seconds timestamp from the laptop and sends `v1:<10-digit-unix-seconds>` to the separate `lab-time` custom endpoint in the same authenticated Security 2 session.
+3. After the operator sees the firmware's UART `Wi-Fi connected` message and confirms it in the helper, the helper takes a fresh Unix-seconds timestamp from the laptop and sends `v1:<10-digit-unix-seconds>` to the separate `lab-time` custom endpoint in the same authenticated Security 2 session. Firmware rejects the time endpoint until the Wi-Fi-connected event has occurred and binds it to the same protocomm session ID that submitted the Wi-Fi configuration.
 4. Firmware accepts the time only after a Wi-Fi configuration has been accepted, only once per boot, and only within the bounded UTC interval **2025-01-01 inclusive to 2035-01-01 exclusive**. It calls `settimeofday()`, reads the clock back, and acknowledges with `TIME_ACCEPTED` only if the observed value is within three seconds of the supplied epoch.
 5. The system clock is RAM/runtime state only. No time value is written to NVS or another persistent partition. Reboot returns to an unset clock and requires a new operator provisioning session.
 
