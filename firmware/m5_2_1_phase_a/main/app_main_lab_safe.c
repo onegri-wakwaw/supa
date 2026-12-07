@@ -64,10 +64,11 @@ static esp_err_t decode_hex_exact(const char *src, size_t chars,
 }
 
 /*
- * Endpoint payload is ASCII:
+ * Decoded Wi-Fi payload is ASCII:
  *   v1:<ssid-as-hex>:<password-as-hex>
- * Hex encoding avoids delimiter ambiguity and binary transport differences.
- * The request is protected by the active Security 2 protocomm session.
+ * The outer SUPA1 USB-UART frame adds a CRC32 for accidental-corruption
+ * detection. It is not authenticated or encrypted; physical cable access
+ * is the explicit Lab-only trust boundary.
  */
 static esp_err_t decode_wifi_payload(const uint8_t *input, ssize_t input_len,
                                      wifi_config_t *config)
@@ -517,7 +518,7 @@ void app_main(void)
     const EventBits_t wifi_result = xEventGroupWaitBits(
         s_events, WIFI_CONNECTED | WIFI_DISCONNECTED,
         pdTRUE, pdFALSE, pdMS_TO_TICKS(60000));
-    if ((wifi_result & WIFI_CONNECTED) == 0U) {
+    if ((wifi_result & WIFI_CONNECTED) == 0U ||\n        (wifi_result & WIFI_DISCONNECTED) != 0U) {
         ESP_LOGE(TAG, "Wi-Fi did not connect within the lab timeout; refusing to continue");
         emit_status("WIFI_FAILED");
         ESP_ERROR_CHECK(ESP_FAIL);
