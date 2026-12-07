@@ -73,3 +73,10 @@ The device-generated CSR is not yet a certificate. A separate disposable step-ca
 4. Revocation propagation, active MQTT session termination, and the 60-second target require separate end-to-end proof; A2.1 issuer-side recovery is not that proof.
 
 ADR-019 remains Proposed. Step-ca and Vault PKI remain candidates, not a final CA decision. Production trust anchors, CA key custody, eFuse hardening, production enrollment, and deployment require separate architecture and Product Owner approval. Keep PR #13 Draft/open/unmerged until its agreed review and acceptance gates are complete.
+
+
+## A3–A5 execution sequence
+
+The Product Owner approved the staged execution of **A3 (isolated CA issuance and ESP32-to-Mosquitto mTLS), A4 (physical BLE Security 2 and unique PoP validation), and A5 (end-to-end negative testing, evidence reconciliation, and final Phase A review)**. The detailed scope, exit criteria, and blockers are recorded in the [A3–A5 execution plan](m5-2-1-a3-a5-execution-plan.md).
+
+Approval of this sequence is not evidence that these gates have passed, nor blanket authorization for additional hardware resets/flashing/eFuse changes. The actual ESP32 CSR is currently outside the repository on the user's workstation; the prior step-ca issuance used a host-generated synthetic CSR only. The laptop has no Bluetooth adapter, and the production-security profile's Flash Encryption precondition is not met by the recorded board state. Preserve these as explicit blockers until their required inputs and separate hardware approvals are available.
