@@ -1,6 +1,8 @@
 # M5.2.1 Phase A — Validasi Hardware ESP32
 
-**Status keseluruhan: BLOCKED untuk validasi firmware fisik.** Audit repo, identifikasi board, pembacaan eFuse read-only, dan backup flash selesai. Firmware **tidak di-flash** karena Flash Encryption belum aktif pada board, sedangkan konfigurasi bootloader mensyaratkannya sudah aktif dan akan menolak boot. Tidak ada eFuse yang ditulis.
+**Status keseluruhan: BLOCKED untuk validasi firmware fisik.** Audit repo, identifikasi board, pembacaan eFuse read-only, dan backup flash selesai. Firmware **tidak di-flash** karena Flash Encryption belum aktif pada board, sedangkan konfigurasi `production-security` yang dicatat dalam snapshot ini mensyaratkannya sudah aktif dan akan menolak boot. Tidak ada eFuse yang ditulis.
+
+**Koreksi lingkup profile (2026-12-07):** laporan ini merekam penghalang profile `production-security` dan bukti hardware historis. Profile `lab-safe` yang terpisah kini menggunakan USB-UART serial-only dan belum diuji di hardware. Lihat [audit konsistensi Lab-safe](m5-2-1-lab-safe-consistency-audit.md); pembaruan dokumentasi/software ini tidak melakukan akses hardware atau meluluskan gate pre-flash.
 
 ## Lingkup dan batas keselamatan
 

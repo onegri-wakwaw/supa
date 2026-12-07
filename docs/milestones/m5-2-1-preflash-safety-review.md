@@ -3,6 +3,8 @@
 **Review date:** 2026-12-07
 **Recommendation:** **NO-GO** untuk meminta persetujuan flashing pada board ini saat ini. Ini rekomendasi kelayakan, bukan izin operasi perangkat.
 
+**Dokumentasi lanjutan (2026-12-07):** audit [Lab-safe consistency/source/software](m5-2-1-lab-safe-consistency-audit.md) memperbaiki konflik dokumen berikutnya yang menyebut Lab-safe BLE: entry point Lab-safe saat ini serial USB-UART-only. Catatan source pada review historis di bawah adalah snapshot saat itu; tidak ada inspeksi perangkat/NVS baru atau pelonggaran gate. NO-GO tetap berlaku.
+
 ## Ringkasan keputusan
 
 Backup flash belum diverifikasi pada media persisten yang ditentukan operator. File backup historis di `/tmp` masih tampak ada dengan ukuran 4 MiB dan mode privat, tetapi lokasi `/tmp` tidak membuktikan bahwa operator sudah memindahkan salinan ke media persisten aman. Lokasi tujuan tidak diberikan; SHA-256 tidak dihitung ulang. Sesuai gate tugas, **inspeksi perangkat/NVS tidak dilakukan**.
@@ -70,7 +72,7 @@ Review di bawah hanya membaca source/config/test yang ada pada branch; build, te
 
 ### Ketidaksesuaian source dan dokumentasi
 
-Pada tree `1296f73569dafa223a530820dced5a51c4050828`, `app_main_lab_safe.c` memakai provisioning USB-UART serial-only, sedangkan bagian “Current implementation status” dalam `docs/milestones/m5-2-1-phase-a-poc.md` masih menyebut Lab-safe BLE Security 2, endpoint `custom-data`, serta PoP. Klaim tersebut tidak sesuai entry point aktual yang ditinjau. Ini perlu direkonsiliasi dalam review implementasi/dokumentasi berikutnya; tidak diperbaiki dalam laporan ini.
+Pada tree `1296f73569dafa223a530820dced5a51c4050828`, `app_main_lab_safe.c` memakai provisioning USB-UART serial-only, sedangkan bagian “Current implementation status” dalam `docs/milestones/m5-2-1-phase-a-poc.md` masih menyebut Lab-safe BLE Security 2, endpoint `custom-data`, serta PoP. Klaim tersebut tidak sesuai entry point aktual yang ditinjau dan tidak diperbaiki pada snapshot laporan ini. Inkonsistensi historis itu telah diperbaiki oleh [audit konsistensi Lab-safe](m5-2-1-lab-safe-consistency-audit.md); profile production-security BLE tetap terpisah.
 
 ## 4. Identifikasi hardware
 

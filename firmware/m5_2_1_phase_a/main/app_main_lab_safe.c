@@ -1,17 +1,23 @@
+#include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/select.h>
 #include <sys/time.h>
+#include <unistd.h>
 
 #include "esp_check.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_random.h"
+#include "esp_system.h"
+#include "esp_timer.h"
 #include "esp_wifi.h"
+#include "esp_wifi_default.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "mbedtls/platform_util.h"
@@ -24,6 +30,8 @@
 #include "mbedtls/x509_csr.h"
 
 #define UART_LINE_SIZE 256U
+#define UART_FRAME_TIMEOUT_MS 120000U
+#define UART_SELECT_INTERVAL_MS 100U
 #define WIFI_CONNECTED BIT0
 #define WIFI_DISCONNECTED BIT1
 #define LAB_TIME_MIN_UNIX 1735689600ULL
@@ -31,11 +39,27 @@
 
 static const char *TAG = "supa_lab_serial";
 static EventGroupHandle_t s_events;
+static char s_line[UART_LINE_SIZE];
+static char s_body[UART_LINE_SIZE];
+static wifi_config_t s_wifi_config;
 static char s_device_id[37];
 static char s_csr_pem[4096];
 static size_t s_csr_pem_len;
 static mbedtls_pk_context s_device_key;
+static bool s_device_key_initialized;
 static bool s_device_key_ready;
+static bool s_event_loop_created;
+static bool s_wifi_event_registered;
+static bool s_ip_event_registered;
+static esp_event_handler_instance_t s_wifi_event_instance;
+static esp_event_handler_instance_t s_ip_event_instance;
+static esp_netif_t *s_station_netif;
+static bool s_wifi_initialized;
+static bool s_wifi_started;
+static bool s_shutdown_handler_registered;
+static bool s_monitor_wifi_disconnect;
+
+static esp_err_t cleanup_session_resources(void);
 
 static int hex_value(char c)
 {
@@ -160,24 +184,81 @@ static uint32_t crc32_ieee(const uint8_t *data, size_t length)
 }
 
 /* Frame: SUPA1|<body>|<CRC32(body), eight hex chars> */
-static esp_err_t read_uart_line(char *line, size_t capacity)
+static esp_err_t read_uart_line(char *line, size_t capacity, uint32_t timeout_ms)
 {
-    if (line == NULL || capacity < 2U || fgets(line, (int)capacity, stdin) == NULL) {
-        return ESP_FAIL;
-    }
-    const size_t length = strcspn(line, "\r\n");
-    if (line[length] != '\r' && line[length] != '\n') {
-        int ch;
-        while ((ch = getchar()) != '\n' && ch != EOF) { }
-        mbedtls_platform_zeroize(line, capacity);
-        return ESP_ERR_INVALID_SIZE;
-    }
-    if (length == 0U) {
-        mbedtls_platform_zeroize(line, capacity);
+    if (line == NULL || capacity < 2U || timeout_ms == 0U) {
         return ESP_ERR_INVALID_ARG;
     }
-    line[length] = '\0';
-    return ESP_OK;
+
+    mbedtls_platform_zeroize(line, capacity);
+    const int fd = fileno(stdin);
+    if (fd < 0 || fd >= FD_SETSIZE) return ESP_FAIL;
+    const int64_t deadline_us = esp_timer_get_time() + ((int64_t)timeout_ms * 1000LL);
+    size_t length = 0U;
+    bool too_long = false;
+    bool invalid_byte = false;
+
+    for (;;) {
+        if (s_monitor_wifi_disconnect && s_events != NULL &&
+            (xEventGroupGetBits(s_events) & WIFI_DISCONNECTED) != 0U) {
+            mbedtls_platform_zeroize(line, capacity);
+            return ESP_ERR_INVALID_STATE;
+        }
+
+        const int64_t remaining_us = deadline_us - esp_timer_get_time();
+        if (remaining_us <= 0) {
+            mbedtls_platform_zeroize(line, capacity);
+            return ESP_ERR_TIMEOUT;
+        }
+        const int64_t poll_us = remaining_us <
+                                        ((int64_t)UART_SELECT_INTERVAL_MS * 1000LL)
+                                    ? remaining_us
+                                    : ((int64_t)UART_SELECT_INTERVAL_MS * 1000LL);
+        struct timeval wait = {
+            .tv_sec = (time_t)(poll_us / 1000000LL),
+            .tv_usec = (suseconds_t)(poll_us % 1000000LL),
+        };
+        fd_set read_fds;
+        FD_ZERO(&read_fds);
+        FD_SET(fd, &read_fds);
+        const int ready = select(fd + 1, &read_fds, NULL, NULL, &wait);
+        if (ready == 0) continue;
+        if (ready < 0) {
+            if (errno == EINTR) continue;
+            mbedtls_platform_zeroize(line, capacity);
+            return ESP_FAIL;
+        }
+
+        uint8_t byte = 0U;
+        const ssize_t count = read(fd, &byte, sizeof(byte));
+        if (count < 0 && (errno == EINTR || errno == EAGAIN)) continue;
+        if (count != 1) {
+            mbedtls_platform_zeroize(line, capacity);
+            return ESP_FAIL;
+        }
+        if (byte == '\n') {
+            if (too_long || invalid_byte) {
+                mbedtls_platform_zeroize(line, capacity);
+                return too_long ? ESP_ERR_INVALID_SIZE : ESP_ERR_INVALID_ARG;
+            }
+            if (length > 0U && line[length - 1U] == '\r') length--;
+            if (length == 0U) {
+                mbedtls_platform_zeroize(line, capacity);
+                return ESP_ERR_INVALID_ARG;
+            }
+            line[length] = '\0';
+            return ESP_OK;
+        }
+        if (byte == '\0') {
+            invalid_byte = true;
+            continue;
+        }
+        if (length >= capacity - 1U) {
+            too_long = true;
+            continue;
+        }
+        if (!too_long && !invalid_byte) line[length++] = (char)byte;
+    }
 }
 
 static esp_err_t decode_serial_frame(char *line, char *body, size_t body_capacity)
@@ -222,6 +303,7 @@ static esp_err_t parse_wifi_frame(char *body, wifi_config_t *config)
     const int written = snprintf(payload, sizeof(payload), "v1:%s:%s",
                                  ssid_hex, separator + 1U);
     if (written < 0 || (size_t)written >= sizeof(payload)) {
+        mbedtls_platform_zeroize(payload, sizeof(payload));
         return ESP_ERR_INVALID_SIZE;
     }
     const esp_err_t err = decode_wifi_payload(
@@ -246,6 +328,140 @@ static void emit_status(const char *status)
 {
     printf("SUPA1|%s\n", status);
     fflush(stdout);
+}
+
+static void remember_first_error(esp_err_t candidate, esp_err_t *first_error)
+{
+    if (candidate != ESP_OK && *first_error == ESP_OK) *first_error = candidate;
+}
+
+static void clear_application_secrets(void)
+{
+    mbedtls_platform_zeroize(s_line, sizeof(s_line));
+    mbedtls_platform_zeroize(s_body, sizeof(s_body));
+    mbedtls_platform_zeroize(&s_wifi_config, sizeof(s_wifi_config));
+    mbedtls_platform_zeroize(s_csr_pem, sizeof(s_csr_pem));
+    mbedtls_platform_zeroize(s_device_id, sizeof(s_device_id));
+    s_csr_pem_len = 0U;
+    if (s_device_key_initialized) {
+        mbedtls_pk_free(&s_device_key);
+        mbedtls_platform_zeroize(&s_device_key, sizeof(s_device_key));
+        s_device_key_initialized = false;
+    }
+    s_device_key_ready = false;
+}
+
+static esp_err_t cleanup_session_resources(void)
+{
+    esp_err_t first_error = ESP_OK;
+    clear_application_secrets();
+
+    if (s_wifi_initialized && s_wifi_started) {
+        const esp_err_t disconnect_err = esp_wifi_disconnect();
+        if (disconnect_err != ESP_ERR_WIFI_NOT_CONNECT &&
+            disconnect_err != ESP_ERR_WIFI_NOT_STARTED) {
+            remember_first_error(disconnect_err, &first_error);
+        }
+        const esp_err_t stop_err = esp_wifi_stop();
+        remember_first_error(stop_err, &first_error);
+        if (stop_err == ESP_OK) s_wifi_started = false;
+    }
+
+    if (!s_wifi_started && s_wifi_event_registered) {
+        const esp_err_t err = esp_event_handler_instance_unregister(
+            WIFI_EVENT, ESP_EVENT_ANY_ID, s_wifi_event_instance);
+        remember_first_error(err, &first_error);
+        if (err == ESP_OK) s_wifi_event_registered = false;
+    }
+    if (!s_wifi_started && s_ip_event_registered) {
+        const esp_err_t err = esp_event_handler_instance_unregister(
+            IP_EVENT, IP_EVENT_STA_GOT_IP, s_ip_event_instance);
+        remember_first_error(err, &first_error);
+        if (err == ESP_OK) s_ip_event_registered = false;
+    }
+
+    if (s_wifi_initialized && !s_wifi_started) {
+        wifi_config_t empty_config = {0};
+        const esp_err_t storage_err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+        remember_first_error(storage_err, &first_error);
+        if (storage_err == ESP_OK) {
+            const esp_err_t clear_config_err =
+                esp_wifi_set_config(WIFI_IF_STA, &empty_config);
+            remember_first_error(clear_config_err, &first_error);
+        }
+        mbedtls_platform_zeroize(&empty_config, sizeof(empty_config));
+
+        const esp_err_t deinit_err = esp_wifi_deinit();
+        remember_first_error(deinit_err, &first_error);
+        if (deinit_err == ESP_OK) s_wifi_initialized = false;
+    }
+
+    if (s_station_netif != NULL && !s_wifi_initialized) {
+        esp_netif_destroy_default_wifi(s_station_netif);
+        s_station_netif = NULL;
+    }
+
+    if (!s_wifi_initialized && !s_wifi_started && s_station_netif == NULL &&
+        !s_wifi_event_registered && !s_ip_event_registered &&
+        s_event_loop_created) {
+        const esp_err_t loop_err = esp_event_loop_delete_default();
+        remember_first_error(loop_err, &first_error);
+        if (loop_err == ESP_OK) s_event_loop_created = false;
+    }
+
+    if (!s_wifi_initialized && !s_wifi_started && s_station_netif == NULL &&
+        !s_wifi_event_registered && !s_ip_event_registered &&
+        !s_event_loop_created && s_events != NULL) {
+        vEventGroupDelete(s_events);
+        s_events = NULL;
+    }
+
+    s_monitor_wifi_disconnect = false;
+    return first_error;
+}
+
+static void shutdown_cleanup_handler(void)
+{
+    const esp_err_t err = cleanup_session_resources();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Session teardown incomplete (error 0x%x)", (unsigned)err);
+    }
+}
+
+static void restart_session(const char *status, esp_err_t cause)
+    __attribute__((noreturn));
+
+static void restart_session(const char *status, esp_err_t cause)
+{
+    emit_status(status);
+    const esp_err_t cleanup_err = cleanup_session_resources();
+    if (cleanup_err == ESP_OK && s_shutdown_handler_registered) {
+        if (esp_unregister_shutdown_handler(shutdown_cleanup_handler) == ESP_OK) {
+            s_shutdown_handler_registered = false;
+        }
+    }
+    if (cleanup_err != ESP_OK) {
+        ESP_LOGE(TAG, "Session teardown incomplete after error 0x%x (cleanup 0x%x)",
+                 (unsigned)cause, (unsigned)cleanup_err);
+    }
+    vTaskDelay(pdMS_TO_TICKS(100));
+    esp_restart();
+}
+
+static void fail_closed(esp_err_t error) __attribute__((noreturn));
+
+static void fail_closed(esp_err_t error)
+{
+    ESP_LOGE(TAG, "Lab-safe session failed (error 0x%x)", (unsigned)error);
+    restart_session("SESSION_FAILED", error);
+}
+
+static void reject_uart_input(esp_err_t error)
+{
+    clear_application_secrets();
+    emit_status("INPUT_REJECTED");
+    ESP_LOGE(TAG, "UART frame rejected (error 0x%x)", (unsigned)error);
+    fail_closed(error);
 }
 
 static esp_err_t generate_ram_device_csr(void)
@@ -274,6 +490,7 @@ static esp_err_t generate_ram_device_csr(void)
     mbedtls_ctr_drbg_init(&rng);
     mbedtls_pk_init(&s_device_key);
     key_initialized = true;
+    s_device_key_initialized = true;
     mbedtls_x509write_csr_init(&request);
     mbedtls_x509_csr_init(&parsed_csr);
 
@@ -422,6 +639,10 @@ static esp_err_t generate_ram_device_csr(void)
     err = ESP_OK;
 
 cleanup:
+    mbedtls_x509_csr_free(&parsed_csr);
+    mbedtls_platform_zeroize(&parsed_csr, sizeof(parsed_csr));
+    mbedtls_x509write_csr_free(&request);
+    mbedtls_platform_zeroize(&request, sizeof(request));
     if (!csr_valid) {
         s_csr_pem_len = 0;
         mbedtls_platform_zeroize(s_csr_pem, sizeof(s_csr_pem));
@@ -429,20 +650,23 @@ cleanup:
         if (key_initialized) {
             mbedtls_pk_free(&s_device_key);
             mbedtls_platform_zeroize(&s_device_key, sizeof(s_device_key));
+            s_device_key_initialized = false;
         }
         s_device_key_ready = false;
     }
-    mbedtls_x509_csr_free(&parsed_csr);
-    mbedtls_x509write_csr_free(&request);
-    mbedtls_platform_zeroize(&request, sizeof(request));
     mbedtls_ctr_drbg_free(&rng);
     mbedtls_entropy_free(&entropy);
     mbedtls_platform_zeroize(csr_digest, sizeof(csr_digest));
     mbedtls_platform_zeroize(signature_digest, sizeof(signature_digest));
+    mbedtls_platform_zeroize(uuid, sizeof(uuid));
     mbedtls_platform_zeroize(subject, sizeof(subject));
     mbedtls_platform_zeroize(san_uri, sizeof(san_uri));
     mbedtls_platform_zeroize(parsed_subject, sizeof(parsed_subject));
     mbedtls_platform_zeroize(digest_hex, sizeof(digest_hex));
+    if (err != ESP_OK) {
+        mbedtls_platform_zeroize(s_line, sizeof(s_line));
+        mbedtls_platform_zeroize(s_body, sizeof(s_body));
+    }
     return err;
 }
 
@@ -451,114 +675,131 @@ static void event_handler(void *arg, esp_event_base_t base,
 {
     (void)arg;
     (void)event_data;
+    if (s_events == NULL) return;
     if (base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
         xEventGroupSetBits(s_events, WIFI_DISCONNECTED);
         emit_status("WIFI_DISCONNECTED");
-        ESP_LOGW(TAG, "Wi-Fi disconnected; credentials remain volatile");
+        ESP_LOGW(TAG, "Wi-Fi disconnected; application session will terminate");
     } else if (base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         xEventGroupSetBits(s_events, WIFI_CONNECTED);
         emit_status("WIFI_CONNECTED");
-        ESP_LOGI(TAG, "Wi-Fi connected; credentials remain volatile until reset");
+        ESP_LOGI(TAG, "Wi-Fi connected for volatile lab session");
     }
 }
 
 void app_main(void)
 {
-    char line[UART_LINE_SIZE] = {0};
-    char body[UART_LINE_SIZE] = {0};
-    wifi_config_t wifi_config = {0};
-    esp_err_t err;
+    esp_err_t err = esp_register_shutdown_handler(shutdown_cleanup_handler);
+    if (err != ESP_OK) fail_closed(err);
+    s_shutdown_handler_registered = true;
 
     s_events = xEventGroupCreate();
-    ESP_ERROR_CHECK(s_events == NULL ? ESP_ERR_NO_MEM : ESP_OK);
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
-    ESP_ERROR_CHECK(esp_event_handler_register(
-        WIFI_EVENT, ESP_EVENT_ANY_ID, event_handler, NULL));
-    ESP_ERROR_CHECK(esp_event_handler_register(
-        IP_EVENT, IP_EVENT_STA_GOT_IP, event_handler, NULL));
+    if (s_events == NULL) fail_closed(ESP_ERR_NO_MEM);
 
-    esp_netif_t *station_netif = esp_netif_create_default_wifi_sta();
-    ESP_ERROR_CHECK(station_netif == NULL ? ESP_FAIL : ESP_OK);
+    err = esp_netif_init();
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) fail_closed(err);
+    err = esp_event_loop_create_default();
+    if (err != ESP_OK) fail_closed(err);
+    s_event_loop_created = true;
+
+    err = esp_event_handler_instance_register(
+        WIFI_EVENT, ESP_EVENT_ANY_ID, event_handler, NULL, &s_wifi_event_instance);
+    if (err != ESP_OK) fail_closed(err);
+    s_wifi_event_registered = true;
+    err = esp_event_handler_instance_register(
+        IP_EVENT, IP_EVENT_STA_GOT_IP, event_handler, NULL, &s_ip_event_instance);
+    if (err != ESP_OK) fail_closed(err);
+    s_ip_event_registered = true;
+
+    s_station_netif = esp_netif_create_default_wifi_sta();
+    if (s_station_netif == NULL) fail_closed(ESP_FAIL);
+
     wifi_init_config_t wifi_init = WIFI_INIT_CONFIG_DEFAULT();
     wifi_init.nvs_enable = 0;
-    ESP_ERROR_CHECK(esp_wifi_init(&wifi_init));
-    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_start());
+    err = esp_wifi_init(&wifi_init);
+    if (err != ESP_OK) fail_closed(err);
+    s_wifi_initialized = true;
+    err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+    if (err == ESP_OK) err = esp_wifi_set_mode(WIFI_MODE_STA);
+    if (err == ESP_OK) err = esp_wifi_start();
+    if (err != ESP_OK) fail_closed(err);
+    s_wifi_started = true;
+    s_monitor_wifi_disconnect = true;
 
     ESP_LOGW(TAG, "LAB ONLY: physical USB-UART access is the provisioning trust boundary");
-    ESP_LOGW(TAG, "No BLE, NVS credential persistence, flash writes, or production secrets");
+    ESP_LOGW(TAG, "No BLE or application credential persistence; PHY storage is separate");
     emit_status("READY|LAB_SERIAL_ONLY");
 
     for (;;) {
-        err = read_uart_line(line, sizeof(line));
-        ESP_ERROR_CHECK(err);
-        err = decode_serial_frame(line, body, sizeof(body));
-        ESP_ERROR_CHECK(err);
-        if (strcmp(body, "PING") == 0) {
-            mbedtls_platform_zeroize(line, sizeof(line));
-            mbedtls_platform_zeroize(body, sizeof(body));
+        err = read_uart_line(s_line, sizeof(s_line), UART_FRAME_TIMEOUT_MS);
+        if (err != ESP_OK) reject_uart_input(err);
+        err = decode_serial_frame(s_line, s_body, sizeof(s_body));
+        if (err != ESP_OK) reject_uart_input(err);
+        if (strcmp(s_body, "PING") == 0) {
+            mbedtls_platform_zeroize(s_line, sizeof(s_line));
+            mbedtls_platform_zeroize(s_body, sizeof(s_body));
             emit_status("READY|LAB_SERIAL_ONLY");
             continue;
         }
-        err = parse_wifi_frame(body, &wifi_config);
-        ESP_ERROR_CHECK(err);
+        err = parse_wifi_frame(s_body, &s_wifi_config);
+        if (err != ESP_OK) reject_uart_input(err);
         break;
     }
+
     err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
-    if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
-    mbedtls_platform_zeroize(&wifi_config, sizeof(wifi_config));
-    mbedtls_platform_zeroize(line, sizeof(line));
-    mbedtls_platform_zeroize(body, sizeof(body));
-    ESP_ERROR_CHECK(err);
+    if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, &s_wifi_config);
+    mbedtls_platform_zeroize(&s_wifi_config, sizeof(s_wifi_config));
+    mbedtls_platform_zeroize(s_line, sizeof(s_line));
+    mbedtls_platform_zeroize(s_body, sizeof(s_body));
+    if (err != ESP_OK) fail_closed(err);
     emit_status("WIFI_ACCEPTED");
-    ESP_ERROR_CHECK(esp_wifi_connect());
+    err = esp_wifi_connect();
+    if (err != ESP_OK) fail_closed(err);
 
     const EventBits_t wifi_result = xEventGroupWaitBits(
         s_events, WIFI_CONNECTED | WIFI_DISCONNECTED,
         pdTRUE, pdFALSE, pdMS_TO_TICKS(60000));
     if ((wifi_result & WIFI_CONNECTED) == 0U ||
         (wifi_result & WIFI_DISCONNECTED) != 0U) {
-        ESP_LOGE(TAG, "Wi-Fi did not connect within the lab timeout; refusing to continue");
-        emit_status("WIFI_FAILED");
-        ESP_ERROR_CHECK(ESP_FAIL);
+        fail_closed(ESP_ERR_TIMEOUT);
+    }
+    if ((xEventGroupGetBits(s_events) & WIFI_DISCONNECTED) != 0U) {
+        fail_closed(ESP_ERR_INVALID_STATE);
     }
 
-    memset(line, 0, sizeof(line));
-    memset(body, 0, sizeof(body));
     emit_status("TIME_REQUIRED");
-    err = read_uart_line(line, sizeof(line));
-    ESP_ERROR_CHECK(err);
-    err = decode_serial_frame(line, body, sizeof(body));
-    ESP_ERROR_CHECK(err);
+    err = read_uart_line(s_line, sizeof(s_line), UART_FRAME_TIMEOUT_MS);
+    if (err != ESP_OK) reject_uart_input(err);
+    err = decode_serial_frame(s_line, s_body, sizeof(s_body));
+    if (err != ESP_OK) reject_uart_input(err);
     uint64_t unix_seconds = 0U;
-    err = parse_time_frame(body, &unix_seconds);
-    ESP_ERROR_CHECK(err);
+    err = parse_time_frame(s_body, &unix_seconds);
+    if (err != ESP_OK) reject_uart_input(err);
+
     const struct timeval supplied = {
         .tv_sec = (time_t)unix_seconds,
         .tv_usec = 0,
     };
-    ESP_ERROR_CHECK(settimeofday(&supplied, NULL) == 0 ? ESP_OK : ESP_FAIL);
+    if (settimeofday(&supplied, NULL) != 0) fail_closed(ESP_FAIL);
     struct timeval observed = {0};
-    ESP_ERROR_CHECK(gettimeofday(&observed, NULL) == 0 &&
-                    observed.tv_sec >= supplied.tv_sec &&
-                    (uint64_t)(observed.tv_sec - supplied.tv_sec) <= 3U
-                        ? ESP_OK : ESP_FAIL);
-    mbedtls_platform_zeroize(line, sizeof(line));
-    mbedtls_platform_zeroize(body, sizeof(body));
+    if (gettimeofday(&observed, NULL) != 0 ||
+        observed.tv_sec < supplied.tv_sec ||
+        (uint64_t)(observed.tv_sec - supplied.tv_sec) > 3U) {
+        fail_closed(ESP_FAIL);
+    }
+    mbedtls_platform_zeroize(s_line, sizeof(s_line));
+    mbedtls_platform_zeroize(s_body, sizeof(s_body));
     emit_status("TIME_ACCEPTED");
     ESP_LOGI(TAG, "Operator UTC accepted for this boot only; not persisted");
 
     err = generate_ram_device_csr();
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "RAM-only P-256 key/CSR generation failed closed (0x%x)",
-                 (unsigned)err);
-        ESP_ERROR_CHECK(err);
-    }
+    if (err != ESP_OK) fail_closed(err);
+    s_monitor_wifi_disconnect = false;
     emit_status("CSR_READY");
     ESP_LOGI(TAG, "Lab-safe USB-UART POC reached RAM-only CSR-ready state");
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(1000));
+        const EventBits_t bits = xEventGroupWaitBits(
+            s_events, WIFI_DISCONNECTED, pdTRUE, pdFALSE, pdMS_TO_TICKS(1000));
+        if ((bits & WIFI_DISCONNECTED) != 0U) fail_closed(ESP_ERR_INVALID_STATE);
     }
 }

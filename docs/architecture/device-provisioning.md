@@ -7,6 +7,8 @@
 
 Define how a physical device obtains, proves, renews, rotates, and revokes its cryptographic identity before it is allowed to connect to SUPA over MQTT.
 
+**Profile distinction:** this document describes the target production-security trust model, not the isolated `lab-safe` test transport. The production-security POC uses ESP-IDF Unified Provisioning over BLE with Security 2 and a unique per-device PoP/SRP password. The separate Lab-safe POC uses USB-UART with CRC32-framed, hex-encoded Wi-Fi credentials; CRC32 is not authentication or encryption, so that flow is restricted to isolated labs and disposable credentials. Lab-safe is not device enrollment or production provisioning. Neither profile has received physical acceptance or production approval; see the [Phase A consistency audit](../milestones/m5-2-1-lab-safe-consistency-audit.md).
+
 M5.1 provides the platform device identity, tenant assignment history, credential metadata, lifecycle, and the trusted `DeviceCertificateVerifier` integration boundary. It does not issue certificates or operate a CA.
 
 ## Security invariants

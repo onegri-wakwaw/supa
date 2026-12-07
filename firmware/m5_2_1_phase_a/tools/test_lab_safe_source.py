@@ -21,6 +21,93 @@ class LabSafeFirmwareSourceTests(unittest.TestCase):
         self.assertIn("wifi_init.nvs_enable = 0", TEXT)
         self.assertNotIn("WIFI_STORAGE_FLASH", TEXT)
         self.assertNotIn("esp_wifi_restore", TEXT)
+        self.assertIn("PHY storage is separate", TEXT)
+        self.assertNotIn("No BLE, NVS credential persistence, flash writes", TEXT)
+
+    def test_rejected_uart_frames_zeroize_owned_buffers_before_reporting(self):
+        handler = TEXT.split("static void reject_uart_input", 1)[1].split(
+            "static esp_err_t generate_ram_device_csr", 1
+        )[0]
+        status_offset = handler.index("emit_status")
+        self.assertLess(handler.index("clear_application_secrets()"), status_offset)
+        clear = TEXT.split("static void clear_application_secrets(void)\n{", 1)[1].split(
+            "static esp_err_t cleanup_session_resources", 1
+        )[0]
+        self.assertIn("mbedtls_platform_zeroize(s_line", clear)
+        self.assertIn("mbedtls_platform_zeroize(s_body", clear)
+        self.assertIn("mbedtls_platform_zeroize(&s_wifi_config", clear)
+        self.assertIn('emit_status("INPUT_REJECTED")', handler)
+        self.assertIn('ESP_LOGE(TAG, "UART frame rejected', handler)
+        self.assertNotIn("printf", handler)
+        self.assertIn("reject_uart_input(err)", TEXT)
+
+    def test_cleanup_is_ordered_ownership_aware_and_idempotent(self):
+        cleanup = TEXT.split("static esp_err_t cleanup_session_resources(void)\n{", 1)[1].split(
+            "static void shutdown_cleanup_handler", 1
+        )[0]
+        self.assertLess(cleanup.index("clear_application_secrets()"),
+                        cleanup.index("esp_wifi_disconnect()"))
+        self.assertLess(cleanup.index("esp_wifi_disconnect()"),
+                        cleanup.index("esp_wifi_stop()"))
+        self.assertLess(cleanup.index("esp_wifi_stop()"),
+                        cleanup.index("esp_event_handler_instance_unregister("))
+        self.assertLess(cleanup.index("esp_wifi_stop()"),
+                        cleanup.index("esp_wifi_set_config(WIFI_IF_STA, &empty_config)"))
+        self.assertLess(cleanup.index("esp_wifi_set_config(WIFI_IF_STA, &empty_config)"),
+                        cleanup.index("esp_wifi_deinit()"))
+        self.assertLess(cleanup.index("esp_wifi_deinit()"),
+                        cleanup.index("esp_netif_destroy_default_wifi"))
+        self.assertLess(cleanup.index("esp_event_loop_delete_default()"),
+                        cleanup.index("vEventGroupDelete(s_events)"))
+        for owned_flag in ("s_wifi_initialized", "s_wifi_started",
+                           "s_wifi_event_registered", "s_ip_event_registered",
+                           "s_event_loop_created"):
+            self.assertIn(owned_flag, cleanup)
+
+    def test_uart_timeout_and_disconnect_are_bounded_failures(self):
+        reader = TEXT.split("static esp_err_t read_uart_line", 1)[1].split(
+            "static esp_err_t decode_serial_frame", 1
+        )[0]
+        self.assertIn("UART_FRAME_TIMEOUT_MS 120000U", TEXT)
+        self.assertIn("esp_timer_get_time()", reader)
+        self.assertIn("select(fd + 1", reader)
+        self.assertIn("UART_SELECT_INTERVAL_MS", reader)
+        self.assertIn("WIFI_DISCONNECTED", reader)
+        self.assertIn("ESP_ERR_TIMEOUT", reader)
+        self.assertIn("reject_uart_input(err)", TEXT)
+
+    def test_failures_and_controlled_restart_use_teardown(self):
+        fail_closed = TEXT.split("static void fail_closed(esp_err_t error)\n{", 1)[1].split(
+            "static void reject_uart_input", 1
+        )[0]
+        restart = TEXT.split("static void restart_session(const char *status, esp_err_t cause)\n{", 1)[1].split(
+            "static void fail_closed", 1
+        )[0]
+        shutdown = TEXT.split("static void shutdown_cleanup_handler(void)\n{", 1)[1].split(
+            "static void restart_session", 1
+        )[0]
+        self.assertIn("restart_session(\"SESSION_FAILED\", error)", fail_closed)
+        self.assertIn("cleanup_session_resources()", restart)
+        self.assertIn("esp_unregister_shutdown_handler", restart)
+        self.assertIn("esp_restart()", restart)
+        self.assertIn("cleanup_session_resources()", shutdown)
+        self.assertIn("esp_register_shutdown_handler(shutdown_cleanup_handler)", TEXT)
+
+    def test_no_nvs_erase_reset_or_driver_phy_zeroization_claims(self):
+        forbidden = (
+            "nvs_flash_erase", "nvs_erase_all", "nvs_erase_key",
+            "esp_wifi_restore", "PHY data erased", "driver credentials erased",
+        )
+        for token in forbidden:
+            with self.subTest(token=token):
+                self.assertNotIn(token, TEXT)
+
+    def test_oversized_wifi_frame_clears_temporary_payload(self):
+        parser = TEXT.split("static esp_err_t parse_wifi_frame", 1)[1].split(
+            "static esp_err_t parse_time_frame", 1
+        )[0]
+        overflow = parser.split("if (written < 0", 1)[1].split("}", 1)[0]
+        self.assertIn("mbedtls_platform_zeroize(payload, sizeof(payload))", overflow)
 
     def test_no_nvs_or_private_material_serialization_in_lab_entrypoint(self):
         forbidden = (
@@ -55,7 +142,8 @@ class LabSafeFirmwareSourceTests(unittest.TestCase):
         self.assertIn("input_len > 197", TEXT)
         self.assertIn("ssid_hex_len > 64U", TEXT)
         self.assertIn("password_hex_len > 128U", TEXT)
-        self.assertIn("mbedtls_platform_zeroize(&wifi_config, sizeof(wifi_config))", TEXT)
+        self.assertIn("mbedtls_platform_zeroize(&s_wifi_config, sizeof(s_wifi_config))", TEXT)
+        self.assertIn("mbedtls_platform_zeroize(&empty_config, sizeof(empty_config))", TEXT)
         self.assertIn("WIFI_STORAGE_RAM", TEXT)
 
 
