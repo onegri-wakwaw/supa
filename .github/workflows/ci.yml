@@ -130,7 +130,7 @@ jobs:
           . "$IDF_PATH/export.sh"
           python -m pip install "cryptography==44.0.2"
           python -m py_compile send_lab_wifi.py validate_lab_certificate.py
-          python -m unittest -v test_csr_profile.py test_sec2_lab.py test_size_guard.py test_sec2_lab_integration.py test_validate_profile.py test_lab_safe_source.py test_send_lab_wifi.py test_validate_lab_certificate.py
+          python -m unittest -v test_csr_profile.py test_sec2_lab.py test_size_guard.py test_sec2_lab_integration.py test_validate_profile.py test_lab_safe_source.py test_send_lab_wifi.py test_send_lab_time.py test_validate_lab_certificate.py
 
   android:
     name: Android native build and unit tests
