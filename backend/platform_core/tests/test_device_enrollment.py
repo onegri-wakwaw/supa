@@ -1,5 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import timedelta
 import hashlib
+import threading
 import uuid
 
 import pytest
@@ -8,6 +11,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import close_old_connections, connections
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -16,6 +20,8 @@ from platform_core.devices.enrollment import (
     IssuedCertificate,
     ReconciliationOutcome,
     ReconciliationResult,
+    RevocationOutcome,
+    RevocationResult,
     create_enrollment_authorization,
     process_issuance_intent,
     submit_enrollment_csr,
@@ -105,6 +111,13 @@ class FakeIssuer:
         self.csr_factory = csr_factory
         self.issue_calls = []
         self.reconcile_calls = []
+        self.revoke_calls = []
+        self.reconcile_revocation_calls = []
+        self.revocation_outcome = RevocationOutcome.CONFIRMED
+        self.reconciliation_revocation_outcome = RevocationOutcome.CONFIRMED
+        self.on_revoke = None
+        self.revoke_started = None
+        self.revoke_release = None
         self.after_issue = "issued"
         self.prepared = None
 
@@ -112,7 +125,15 @@ class FakeIssuer:
         self.issue_calls.append((request_reference, csr_pem, profile_version))
         if self.after_issue == "reject":
             raise DefinitiveIssuerRejection()
-        self.prepared = self.csr_factory()
+        issued = self.csr_factory()
+        certificate = x509.load_pem_x509_certificate(issued.certificate_pem)
+        self.prepared = replace(
+            issued,
+            issuer_request_reference=request_reference,
+            certificate_reference=f"test-certificate:{certificate.serial_number}",
+            certificate_serial_number=str(certificate.serial_number),
+            certificate_fingerprint=certificate.fingerprint(hashes.SHA256()).hex(),
+        )
         if self.after_issue == "timeout_after_issue":
             raise TimeoutError("synthetic ambiguous response loss")
         if self.after_issue == "transport_error":
@@ -128,6 +149,35 @@ class FakeIssuer:
         if self.prepared is None:
             return ReconciliationResult(ReconciliationOutcome.DEFINITIVELY_NOT_ISSUED)
         return ReconciliationResult(ReconciliationOutcome.ISSUED, self.prepared)
+
+    def revoke(self, *, issuer_reference, certificate_reference, revocation_reference):
+        self.revoke_calls.append((issuer_reference, certificate_reference, revocation_reference))
+        if self.revoke_started is not None:
+            self.revoke_started.set()
+            self.revoke_release.wait(timeout=10)
+        if self.on_revoke is not None:
+            self.on_revoke()
+        if isinstance(self.revocation_outcome, Exception):
+            raise self.revocation_outcome
+        return RevocationResult(
+            self.revocation_outcome,
+            issuer_reference,
+            certificate_reference,
+            revocation_reference,
+            "test-revocation-evidence" if self.revocation_outcome == RevocationOutcome.CONFIRMED else "",
+        )
+
+    def reconcile_revocation(self, *, issuer_reference, certificate_reference, revocation_reference):
+        self.reconcile_revocation_calls.append((issuer_reference, certificate_reference, revocation_reference))
+        if isinstance(self.reconciliation_revocation_outcome, Exception):
+            raise self.reconciliation_revocation_outcome
+        return RevocationResult(
+            self.reconciliation_revocation_outcome,
+            issuer_reference,
+            certificate_reference,
+            revocation_reference,
+            "test-revocation-evidence" if self.reconciliation_revocation_outcome == RevocationOutcome.CONFIRMED else "",
+        )
 
 
 class FakeChainVerifier:
@@ -393,6 +443,7 @@ def test_public_enrollment_api_requires_platform_authorization_and_is_idempotent
     admin_status = admin_client.get(status_path)
     assert admin_status.status_code == 200
     assert admin_status.data["status"] == EnrollmentIntentStatus.READY
+    assert admin_status.data["revocation_evidence_reference"] == ""
     assert "csr_pem" not in admin_status.data
     assert "enrollment_token" not in admin_status.data
 
@@ -432,6 +483,57 @@ def test_foreign_tenant_or_tampered_authorization_cannot_submit(
     with pytest.raises(ValidationError, match="CN"):
         submit_enrollment_csr(token=other_token, idempotency_key="wrong-csr", csr_pem=wrong_csr)
     assert DeviceEnrollmentAuthorization.objects.filter(pk=_other_authorization.id, consumed_at__isnull=True).exists()
+
+
+def test_suspended_device_is_rejected_at_authorization_and_submission_boundaries(
+    platform_admin, tenant, registered_device
+):
+    registered_device.lifecycle_status = DeviceLifecycleStatus.SUSPENDED
+    registered_device.save(update_fields=("lifecycle_status", "updated_at"))
+    with pytest.raises(ValidationError, match="suspended"):
+        create_enrollment_authorization(
+            actor=platform_admin,
+            tenant_id=tenant.id,
+            device_id=registered_device.id,
+            idempotency_key="suspended-device-auth",
+        )
+
+
+def test_authorization_created_before_suspension_cannot_be_consumed_or_replayed(
+    platform_admin, tenant, registered_device
+):
+    _authorization, token = create_enrollment_authorization(
+        actor=platform_admin,
+        tenant_id=tenant.id,
+        device_id=registered_device.id,
+        idempotency_key="suspend-before-submit-auth",
+    )
+    _key, csr_pem = make_csr(registered_device.id)
+    registered_device.lifecycle_status = DeviceLifecycleStatus.SUSPENDED
+    registered_device.save(update_fields=("lifecycle_status", "updated_at"))
+    with pytest.raises(PermissionDenied, match="no longer valid"):
+        submit_enrollment_csr(token=token, idempotency_key="suspend-before-submit", csr_pem=csr_pem)
+    assert not DeviceIssuanceIntent.objects.exists()
+
+
+def test_exact_replay_is_denied_after_device_is_suspended(
+    platform_admin, tenant, registered_device
+):
+    _authorization, token = create_enrollment_authorization(
+        actor=platform_admin,
+        tenant_id=tenant.id,
+        device_id=registered_device.id,
+        idempotency_key="suspend-replay-auth",
+    )
+    _key, csr_pem = make_csr(registered_device.id)
+    intent, _created = submit_enrollment_csr(
+        token=token, idempotency_key="suspend-replay-submit", csr_pem=csr_pem
+    )
+    registered_device.lifecycle_status = DeviceLifecycleStatus.SUSPENDED
+    registered_device.save(update_fields=("lifecycle_status", "updated_at"))
+    with pytest.raises(PermissionDenied, match="no longer eligible"):
+        submit_enrollment_csr(token=token, idempotency_key="suspend-replay-submit", csr_pem=csr_pem)
+    assert DeviceIssuanceIntent.objects.get(pk=intent.id).status == EnrollmentIntentStatus.READY
 
 
 def test_exact_replay_is_denied_after_assignment_is_released(
@@ -490,14 +592,14 @@ def test_assignment_release_before_issuance_prevents_issuer_call(
         verifier=FakeChainVerifier(root),
     )
     assert result.status == EnrollmentIntentStatus.REJECTED
-    assert result.last_error_code == "assignment_or_device_state_changed"
+    assert result.last_error_code == "active_assignment_unavailable"
     assert not issuer.issue_calls
     authorization.refresh_from_db()
     assert authorization.consumed_at is not None
     assert not DeviceCredential.objects.filter(device=registered_device).exists()
 
 
-def test_assignment_release_during_issuance_quarantines_before_binding(
+def test_assignment_release_during_issuance_revokes_before_binding(
     platform_admin, tenant, registered_device, certificate_material
 ):
     from platform_core.devices.services import release_device_assignment
@@ -533,9 +635,52 @@ def test_assignment_release_during_issuance_quarantines_before_binding(
         issuer=issuer,
         verifier=FakeChainVerifier(root),
     )
-    assert result.status == EnrollmentIntentStatus.QUARANTINED
-    assert result.last_error_code == "assignment_or_device_state_changed_before_binding"
+    assert result.status == EnrollmentIntentStatus.REVOKED
+    assert result.recovery_reason_code == "active_assignment_unavailable"
     assert len(issuer.issue_calls) == 1
+    assert len(issuer.revoke_calls) == 1
+    assert not DeviceCredential.objects.filter(device=registered_device).exists()
+
+
+def test_suspended_device_before_issuance_prevents_issuer_call(
+    enrollment_context, registered_device, tenant, certificate_material
+):
+    _authorization, _token, _csr_pem, intent = enrollment_context
+    root, _build_issued = certificate_material
+    registered_device.lifecycle_status = DeviceLifecycleStatus.SUSPENDED
+    registered_device.save(update_fields=("lifecycle_status", "updated_at"))
+    issuer = FakeIssuer(lambda: None)
+    result = process_issuance_intent(
+        tenant_id=tenant.id, intent_id=intent.id, issuer=issuer, verifier=FakeChainVerifier(root)
+    )
+    assert result.status == EnrollmentIntentStatus.REJECTED
+    assert result.last_error_code == "device_lifecycle_ineligible"
+    assert not issuer.issue_calls
+
+
+def test_suspension_during_certificate_validation_revokes_before_binding(
+    enrollment_context, registered_device, tenant, certificate_material
+):
+    _authorization, _token, csr_pem, intent = enrollment_context
+    root, build_issued = certificate_material
+    issuer = FakeIssuer(lambda: build_issued(registered_device.id, csr_pem))
+
+    class SuspendingVerifier(FakeChainVerifier):
+        def verify_chain(self, *, certificate_pem, chain_pem):
+            result = super().verify_chain(certificate_pem=certificate_pem, chain_pem=chain_pem)
+            registered_device.lifecycle_status = DeviceLifecycleStatus.SUSPENDED
+            registered_device.save(update_fields=("lifecycle_status", "updated_at"))
+            return result
+
+    result = process_issuance_intent(
+        tenant_id=tenant.id,
+        intent_id=intent.id,
+        issuer=issuer,
+        verifier=SuspendingVerifier(root),
+    )
+    assert result.status == EnrollmentIntentStatus.REVOKED
+    assert result.recovery_reason_code == "device_lifecycle_ineligible"
+    assert len(issuer.revoke_calls) == 1
     assert not DeviceCredential.objects.filter(device=registered_device).exists()
 
 
@@ -594,6 +739,55 @@ def test_unknown_issuer_result_is_reconciled_not_blindly_resubmitted(
     assert reconciled.status == EnrollmentIntentStatus.BOUND
     assert len(issuer.issue_calls) == 1
     assert issuer.reconcile_calls == [intent.issuer_request_reference]
+
+
+def test_suspension_during_ambiguous_issuance_reconciles_then_revokes(
+    enrollment_context, registered_device, tenant, certificate_material
+):
+    _authorization, _token, csr_pem, intent = enrollment_context
+    root, build_issued = certificate_material
+    issuer = FakeIssuer(lambda: build_issued(registered_device.id, csr_pem))
+    issuer.after_issue = "timeout_after_issue"
+    verifier = FakeChainVerifier(root)
+    assert process_issuance_intent(
+        tenant_id=tenant.id, intent_id=intent.id, issuer=issuer, verifier=verifier
+    ).status == EnrollmentIntentStatus.UNKNOWN
+    registered_device.lifecycle_status = DeviceLifecycleStatus.SUSPENDED
+    registered_device.save(update_fields=("lifecycle_status", "updated_at"))
+    issuer.after_issue = "issued"
+    result = process_issuance_intent(
+        tenant_id=tenant.id, intent_id=intent.id, issuer=issuer, verifier=verifier
+    )
+    assert result.status == EnrollmentIntentStatus.REVOKED
+    assert len(issuer.issue_calls) == 1
+    assert len(issuer.reconcile_calls) == 1
+    assert len(issuer.revoke_calls) == 1
+    assert not DeviceCredential.objects.filter(device=registered_device).exists()
+
+
+def test_assignment_release_during_ambiguous_issuance_reconciles_then_revokes(
+    enrollment_context, registered_device, tenant, certificate_material, platform_admin
+):
+    from platform_core.devices.services import release_device_assignment
+
+    _authorization, _token, csr_pem, intent = enrollment_context
+    root, build_issued = certificate_material
+    issuer = FakeIssuer(lambda: build_issued(registered_device.id, csr_pem))
+    issuer.after_issue = "timeout_after_issue"
+    verifier = FakeChainVerifier(root)
+    assert process_issuance_intent(
+        tenant_id=tenant.id, intent_id=intent.id, issuer=issuer, verifier=verifier
+    ).status == EnrollmentIntentStatus.UNKNOWN
+    release_device_assignment(actor=platform_admin, tenant=tenant, device_id=registered_device.id)
+    issuer.after_issue = "issued"
+    result = process_issuance_intent(
+        tenant_id=tenant.id, intent_id=intent.id, issuer=issuer, verifier=verifier
+    )
+    assert result.status == EnrollmentIntentStatus.REVOKED
+    assert len(issuer.issue_calls) == 1
+    assert len(issuer.reconcile_calls) == 1
+    assert len(issuer.revoke_calls) == 1
+    assert not DeviceCredential.objects.filter(device=registered_device).exists()
 
 
 def test_ambiguous_reconciliation_stays_quarantined_from_resubmission(
@@ -672,7 +866,7 @@ def test_definitive_rejection_and_invalid_certificate_never_bind_credentials(
     quarantined = process_issuance_intent(
         tenant_id=tenant.id, intent_id=second_intent.id, issuer=invalid_issuer, verifier=verifier
     )
-    assert quarantined.status == EnrollmentIntentStatus.QUARANTINED
+    assert quarantined.status == EnrollmentIntentStatus.REVOKED
     second_auth.refresh_from_db()
     assert second_auth.consumed_at is not None
     assert not DeviceCredential.objects.filter(device=registered_device).exists()
@@ -690,8 +884,9 @@ def test_chain_verifier_must_explicitly_accept_before_metadata_is_bound(
         issuer=issuer,
         verifier=FakeChainVerifier(root, reject=True),
     )
-    assert result.status == EnrollmentIntentStatus.QUARANTINED
-    assert result.last_error_code == "issued_certificate_validation_failed"
+    assert result.status == EnrollmentIntentStatus.REVOKED
+    assert result.recovery_reason_code == "issued_certificate_validation_failed"
+    assert len(issuer.revoke_calls) == 1
     assert not DeviceCredential.objects.filter(device=registered_device).exists()
 
 
@@ -709,8 +904,254 @@ def test_certificate_validity_over_90_days_is_quarantined(
         issuer=issuer,
         verifier=FakeChainVerifier(root),
     )
-    assert result.status == EnrollmentIntentStatus.QUARANTINED
+    assert result.status == EnrollmentIntentStatus.REVOKED
+    assert len(issuer.revoke_calls) == 1
     assert not DeviceCredential.objects.filter(device=registered_device).exists()
+
+
+def test_revocation_timeout_reconciles_same_target_until_authoritatively_confirmed(
+    enrollment_context, registered_device, tenant, certificate_material
+):
+    _authorization, _token, csr_pem, intent = enrollment_context
+    root, build_issued = certificate_material
+    issuer = FakeIssuer(
+        lambda: build_issued(registered_device.id, csr_pem, san_uri="urn:supa:device:wrong")
+    )
+    issuer.revocation_outcome = TimeoutError("lost revoke response")
+    verifier = FakeChainVerifier(root)
+
+    unknown = process_issuance_intent(
+        tenant_id=tenant.id, intent_id=intent.id, issuer=issuer, verifier=verifier
+    )
+    assert unknown.status == EnrollmentIntentStatus.REVOCATION_UNKNOWN
+    assert len(issuer.revoke_calls) == 1
+    revocation_reference = unknown.revocation_request_reference
+    certificate_reference = unknown.certificate_reference
+
+    unknown.lease_expires_at = timezone.now() - timedelta(seconds=1)
+    unknown.save(update_fields=("lease_expires_at",))
+    issuer.reconciliation_revocation_outcome = RevocationOutcome.PENDING
+    pending = process_issuance_intent(
+        tenant_id=tenant.id, intent_id=intent.id, issuer=issuer, verifier=verifier
+    )
+    assert pending.status == EnrollmentIntentStatus.REVOCATION_PENDING
+    assert len(issuer.reconcile_revocation_calls) == 1
+    assert issuer.revoke_calls[0][2] == revocation_reference
+    assert issuer.reconcile_revocation_calls[0][1:] == (
+        certificate_reference, revocation_reference
+    )
+
+    pending.lease_expires_at = timezone.now() - timedelta(seconds=1)
+    pending.save(update_fields=("lease_expires_at",))
+    issuer.reconciliation_revocation_outcome = RevocationOutcome.CONFIRMED
+    revoked = process_issuance_intent(
+        tenant_id=tenant.id, intent_id=intent.id, issuer=issuer, verifier=verifier
+    )
+    assert revoked.status == EnrollmentIntentStatus.REVOKED
+    assert revoked.revocation_confirmed_at is not None
+    assert revoked.revocation_evidence_reference == "test-revocation-evidence"
+    assert len(issuer.revoke_calls) == 1
+    assert len(issuer.reconcile_revocation_calls) == 2
+    confirmation_event = AuditEvent.objects.get(
+        tenant=tenant, resource_id=str(intent.id), action="device.enrollment.revocation_confirmed"
+    )
+    assert confirmation_event.metadata["authoritative_evidence_reference"] == "test-revocation-evidence"
+    assert not DeviceCredential.objects.filter(device=registered_device).exists()
+
+
+def test_revocation_confirmation_requires_matching_authoritative_evidence(
+    enrollment_context, registered_device, tenant, certificate_material
+):
+    _authorization, _token, csr_pem, intent = enrollment_context
+    root, build_issued = certificate_material
+    issuer = FakeIssuer(
+        lambda: build_issued(registered_device.id, csr_pem, san_uri="urn:supa:device:bad-evidence")
+    )
+    original_revoke = issuer.revoke
+
+    def missing_evidence(**kwargs):
+        result = original_revoke(**kwargs)
+        return replace(result, authoritative_evidence_reference="")
+
+    issuer.revoke = missing_evidence
+    result = process_issuance_intent(
+        tenant_id=tenant.id,
+        intent_id=intent.id,
+        issuer=issuer,
+        verifier=FakeChainVerifier(root),
+    )
+    assert result.status == EnrollmentIntentStatus.REVOCATION_UNKNOWN
+    assert result.revocation_confirmed_at is None
+    assert len(issuer.revoke_calls) == 1
+
+
+def test_revocation_target_mismatch_is_quarantined_without_claiming_revoked(
+    enrollment_context, registered_device, tenant, certificate_material
+):
+    _authorization, _token, csr_pem, intent = enrollment_context
+    root, build_issued = certificate_material
+    issuer = FakeIssuer(
+        lambda: build_issued(registered_device.id, csr_pem, san_uri="urn:supa:device:wrong-target")
+    )
+    original_revoke = issuer.revoke
+
+    def mismatched_target(**kwargs):
+        return replace(original_revoke(**kwargs), certificate_reference="different-certificate")
+
+    issuer.revoke = mismatched_target
+    result = process_issuance_intent(
+        tenant_id=tenant.id,
+        intent_id=intent.id,
+        issuer=issuer,
+        verifier=FakeChainVerifier(root),
+    )
+    assert result.status == EnrollmentIntentStatus.QUARANTINED
+    assert result.last_error_code == "revocation_target_mismatch"
+    assert result.revocation_confirmed_at is None
+
+
+def test_authoritative_revocation_not_submitted_allows_one_initial_retry(
+    enrollment_context, registered_device, tenant, certificate_material
+):
+    _authorization, _token, csr_pem, intent = enrollment_context
+    root, build_issued = certificate_material
+    issuer = FakeIssuer(
+        lambda: build_issued(registered_device.id, csr_pem, san_uri="urn:supa:device:not-submitted")
+    )
+    issuer.revocation_outcome = TimeoutError("response lost")
+    issuer.reconciliation_revocation_outcome = RevocationOutcome.DEFINITIVELY_NOT_SUBMITTED
+    verifier = FakeChainVerifier(root)
+    unknown = process_issuance_intent(
+        tenant_id=tenant.id, intent_id=intent.id, issuer=issuer, verifier=verifier
+    )
+    unknown.lease_expires_at = timezone.now() - timedelta(seconds=1)
+    unknown.save(update_fields=("lease_expires_at",))
+    pending = process_issuance_intent(
+        tenant_id=tenant.id, intent_id=intent.id, issuer=issuer, verifier=verifier
+    )
+    assert pending.status == EnrollmentIntentStatus.REVOCATION_PENDING
+    assert pending.revocation_submitted_at is None
+    pending.lease_expires_at = timezone.now() - timedelta(seconds=1)
+    pending.save(update_fields=("lease_expires_at",))
+    issuer.revocation_outcome = RevocationOutcome.CONFIRMED
+    revoked = process_issuance_intent(
+        tenant_id=tenant.id, intent_id=intent.id, issuer=issuer, verifier=verifier
+    )
+    assert revoked.status == EnrollmentIntentStatus.REVOKED
+    assert len(issuer.revoke_calls) == 2
+    assert issuer.revoke_calls[0] == issuer.revoke_calls[1]
+    assert len(issuer.reconcile_revocation_calls) == 1
+
+
+def test_revocation_rejection_quarantines_and_does_not_retry(
+    enrollment_context, registered_device, tenant, certificate_material
+):
+    _authorization, _token, csr_pem, intent = enrollment_context
+    root, build_issued = certificate_material
+    issuer = FakeIssuer(
+        lambda: build_issued(registered_device.id, csr_pem, san_uri="urn:supa:device:bad")
+    )
+    issuer.revocation_outcome = RevocationOutcome.REJECTED
+    verifier = FakeChainVerifier(root)
+    result = process_issuance_intent(
+        tenant_id=tenant.id, intent_id=intent.id, issuer=issuer, verifier=verifier
+    )
+    assert result.status == EnrollmentIntentStatus.QUARANTINED
+    assert result.last_error_code == "revocation_rejected"
+    replay = process_issuance_intent(
+        tenant_id=tenant.id, intent_id=intent.id, issuer=issuer, verifier=verifier
+    )
+    assert replay.status == EnrollmentIntentStatus.QUARANTINED
+    assert len(issuer.revoke_calls) == 1
+    assert not DeviceCredential.objects.filter(device=registered_device).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_revocation_retries_are_serialized_by_intent_lease(
+    enrollment_context, registered_device, tenant, certificate_material
+):
+    _authorization, _token, csr_pem, intent = enrollment_context
+    root, build_issued = certificate_material
+    issuer = FakeIssuer(
+        lambda: build_issued(registered_device.id, csr_pem, san_uri="urn:supa:device:retry-safe")
+    )
+    issuer.revocation_outcome = RevocationOutcome.UNKNOWN
+    verifier = FakeChainVerifier(root)
+    issuer.revoke_started = threading.Event()
+    issuer.revoke_release = threading.Event()
+
+    def worker():
+        close_old_connections()
+        try:
+            return process_issuance_intent(
+                tenant_id=tenant.id, intent_id=intent.id, issuer=issuer, verifier=verifier
+            ).status
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(worker)
+        assert issuer.revoke_started.wait(timeout=10)
+        second = executor.submit(worker)
+        second_status = second.result(timeout=10)
+        issuer.revoke_release.set()
+        first_status = first.result(timeout=20)
+
+    assert first_status == EnrollmentIntentStatus.REVOCATION_UNKNOWN
+    assert second_status == EnrollmentIntentStatus.REVOCATION_PENDING
+    assert len(issuer.revoke_calls) == 1
+
+
+def test_issuer_response_without_authoritative_certificate_identity_is_not_revoked(
+    enrollment_context, registered_device, tenant, certificate_material
+):
+    _authorization, _token, csr_pem, intent = enrollment_context
+    root, build_issued = certificate_material
+    issuer = FakeIssuer(lambda: build_issued(registered_device.id, csr_pem))
+    original_issue = issuer.issue
+
+    def missing_certificate_reference(**kwargs):
+        issued = original_issue(**kwargs)
+        issuer.prepared = replace(issued, certificate_reference="")
+        return issuer.prepared
+
+    issuer.issue = missing_certificate_reference
+    result = process_issuance_intent(
+        tenant_id=tenant.id,
+        intent_id=intent.id,
+        issuer=issuer,
+        verifier=FakeChainVerifier(root),
+    )
+    assert result.status == EnrollmentIntentStatus.QUARANTINED
+    assert result.last_error_code == "authoritative_issuer_certificate_identity_unavailable"
+    assert not issuer.revoke_calls
+    assert not DeviceCredential.objects.filter(device=registered_device).exists()
+
+
+def test_intent_audit_preserves_correlation_and_revocation_references(
+    platform_admin, tenant, registered_device
+):
+    correlation_id = uuid.uuid4()
+    _authorization, token = create_enrollment_authorization(
+        actor=platform_admin,
+        tenant_id=tenant.id,
+        device_id=registered_device.id,
+        idempotency_key="audit-correlation-auth",
+        correlation_id=correlation_id,
+    )
+    _key, csr_pem = make_csr(registered_device.id)
+    intent, _created = submit_enrollment_csr(
+        token=token,
+        idempotency_key="audit-correlation-submit",
+        csr_pem=csr_pem,
+        correlation_id=correlation_id,
+    )
+    event = AuditEvent.objects.get(
+        tenant=tenant, resource_id=str(intent.id), action="device.enrollment.submitted"
+    )
+    assert event.correlation_id == correlation_id
+    assert str(intent.issuer_request_reference) in str(event.metadata)
+    assert str(intent.revocation_request_reference) in str(event.metadata)
 
 
 def test_issuer_exception_does_not_leak_exception_text_to_state(

@@ -345,17 +345,19 @@ def main():
         admin.execute(
             "INSERT INTO platform_core_deviceissuanceintent "
             "(id, idempotency_key_hash, csr_pem, csr_sha256, profile_version, "
-            "issuer_request_reference, status, attempts, issuer_reference, certificate_serial_number, "
-            "certificate_fingerprint, external_credential_reference, last_error_code, created_at, updated_at, "
+            "issuer_request_reference, revocation_request_reference, status, attempts, issuer_reference, "
+            "certificate_reference, certificate_serial_number, certificate_fingerprint, "
+            "external_credential_reference, last_error_code, recovery_reason_code, "
+            "revocation_evidence_reference, created_at, updated_at, "
             "authorization_id, bound_credential_id, device_id, tenant_id) "
-            "VALUES (%s, %s, 'public synthetic CSR', %s, 'supa-device-v1', %s, 'ready', 0, '', '', '', '', '', "
+            "VALUES (%s, %s, 'public synthetic CSR', %s, 'supa-device-v1', %s, %s, 'ready', 0, '', '', '', '', '', '', '', '', "
             "%s, %s, %s, NULL, %s, %s), "
-            "(%s, %s, 'public synthetic CSR', %s, 'supa-device-v1', %s, 'ready', 0, '', '', '', '', '', "
+            "(%s, %s, 'public synthetic CSR', %s, 'supa-device-v1', %s, %s, 'ready', 0, '', '', '', '', '', '', '', '', "
             "%s, %s, %s, NULL, %s, %s)",
             (
-                enrollment_intent_a, "e" * 64, "f" * 64, uuid.uuid4(), now, now,
+                enrollment_intent_a, "e" * 64, "f" * 64, uuid.uuid4(), uuid.uuid4(), now, now,
                 enrollment_auth_a, device_a_id, tenant_a,
-                enrollment_intent_b, "1" * 64, "2" * 64, uuid.uuid4(), now, now,
+                enrollment_intent_b, "1" * 64, "2" * 64, uuid.uuid4(), uuid.uuid4(), now, now,
                 enrollment_auth_b, device_b_id, tenant_b,
             ),
         )
@@ -505,13 +507,15 @@ def main():
                     admin.execute(
                         "INSERT INTO platform_core_deviceissuanceintent "
                         "(id, idempotency_key_hash, csr_pem, csr_sha256, profile_version, issuer_request_reference, "
-                        "status, attempts, issuer_reference, certificate_serial_number, certificate_fingerprint, "
-                        "external_credential_reference, last_error_code, created_at, updated_at, authorization_id, "
+                        "revocation_request_reference, status, attempts, issuer_reference, certificate_reference, "
+                        "certificate_serial_number, certificate_fingerprint, external_credential_reference, "
+                        "last_error_code, recovery_reason_code, revocation_evidence_reference, "
+                        "created_at, updated_at, authorization_id, "
                         "device_id, tenant_id) "
-                        "VALUES (%s, %s, 'public synthetic CSR', %s, 'supa-device-v1', %s, 'ready', 0, '', '', '', '', '', "
+                        "VALUES (%s, %s, 'public synthetic CSR', %s, 'supa-device-v1', %s, %s, 'ready', 0, '', '', '', '', '', '', '', '', "
                         "%s, %s, %s, %s, %s)",
                         (
-                            uuid.uuid4(), "5" * 64, "4" * 64, uuid.uuid4(), now, now,
+                            uuid.uuid4(), "5" * 64, "4" * 64, uuid.uuid4(), uuid.uuid4(), now, now,
                             uuid.uuid4(), device_b_id, tenant_a,
                         ),
                     )

@@ -39,8 +39,11 @@ class EnrollmentIntentStatus(models.TextChoices):
     READY = "ready", "Ready to submit"
     SUBMITTING = "submitting", "Submission in progress"
     UNKNOWN = "unknown", "Issuer outcome unknown"
-    ISSUED = "issued", "Certificate issued and verified"
+    ISSUED = "issued", "Verified certificate issued but not bound"
     BOUND = "bound", "Credential metadata bound"
+    REVOCATION_PENDING = "revocation_pending", "Revocation requested or pending"
+    REVOCATION_UNKNOWN = "revocation_unknown", "Revocation outcome unknown"
+    REVOKED = "revoked", "Revocation authoritatively confirmed"
     REJECTED = "rejected", "Issuance definitively rejected"
     QUARANTINED = "quarantined", "Requires operator reconciliation"
 
@@ -351,7 +354,7 @@ class DeviceIssuanceIntent(models.Model):
     profile_version = models.CharField(max_length=40, default="supa-device-v1")
     issuer_request_reference = models.UUIDField(default=uuid.uuid4, unique=True)
     status = models.CharField(
-        max_length=16,
+        max_length=24,
         choices=EnrollmentIntentStatus.choices,
         default=EnrollmentIntentStatus.READY,
         db_index=True,
@@ -360,7 +363,14 @@ class DeviceIssuanceIntent(models.Model):
     claim_token = models.UUIDField(null=True, blank=True)
     lease_expires_at = models.DateTimeField(null=True, blank=True)
     attempt_started_at = models.DateTimeField(null=True, blank=True)
+    correlation_id = models.UUIDField(null=True, blank=True, db_index=True)
     issuer_reference = models.CharField(max_length=512, blank=True)
+    certificate_reference = models.CharField(max_length=512, blank=True)
+    revocation_request_reference = models.UUIDField(default=uuid.uuid4, unique=True)
+    revocation_submitted_at = models.DateTimeField(null=True, blank=True)
+    revocation_confirmed_at = models.DateTimeField(null=True, blank=True)
+    revocation_evidence_reference = models.CharField(max_length=512, blank=True)
+    recovery_reason_code = models.CharField(max_length=64, blank=True)
     certificate_serial_number = models.CharField(max_length=160, blank=True)
     certificate_fingerprint = models.CharField(max_length=64, blank=True)
     valid_from = models.DateTimeField(null=True, blank=True)

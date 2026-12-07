@@ -18,6 +18,16 @@ from .enrollment import (
 )
 
 
+def _correlation_id(request):
+    value = request.headers.get("X-Correlation-ID")
+    if not value:
+        return None
+    try:
+        return UUID(value)
+    except (TypeError, ValueError) as exc:
+        raise ValidationError({"correlation_id": "Must be a UUID."}) from exc
+
+
 _AUTHORIZATION_IDEMPOTENCY_KEY = OpenApiParameter(
     name="Idempotency-Key",
     type=OpenApiTypes.STR,
@@ -69,6 +79,7 @@ class EnrollmentAuthorizationView(APIView):
                 tenant_id=tenant_uuid,
                 device_id=device_uuid,
                 idempotency_key=request.headers.get("Idempotency-Key", ""),
+                correlation_id=_correlation_id(request),
             )
         except DjangoValidationError as exc:
             detail = getattr(exc, "message_dict", None) or getattr(exc, "messages", None) or str(exc)
@@ -105,10 +116,16 @@ class EnrollmentIntentStatusView(APIView):
                 "csr_sha256": serializers.CharField(),
                 "issuer_request_reference": serializers.UUIDField(),
                 "issuer_reference": serializers.CharField(),
+                "certificate_reference": serializers.CharField(),
                 "certificate_serial_number": serializers.CharField(),
                 "certificate_fingerprint": serializers.CharField(),
+                "revocation_request_reference": serializers.UUIDField(),
+                "revocation_submitted_at": serializers.DateTimeField(allow_null=True),
+                "revocation_confirmed_at": serializers.DateTimeField(allow_null=True),
+                "revocation_evidence_reference": serializers.CharField(),
                 "bound_credential_id": serializers.UUIDField(allow_null=True),
                 "last_error_code": serializers.CharField(),
+                "recovery_reason_code": serializers.CharField(),
                 "created_at": serializers.DateTimeField(),
                 "issued_at": serializers.DateTimeField(allow_null=True),
             },
@@ -133,10 +150,16 @@ class EnrollmentIntentStatusView(APIView):
                 "csr_sha256": intent.csr_sha256,
                 "issuer_request_reference": intent.issuer_request_reference,
                 "issuer_reference": intent.issuer_reference,
+                "certificate_reference": intent.certificate_reference,
                 "certificate_serial_number": intent.certificate_serial_number,
                 "certificate_fingerprint": intent.certificate_fingerprint,
+                "revocation_request_reference": intent.revocation_request_reference,
+                "revocation_submitted_at": intent.revocation_submitted_at,
+                "revocation_confirmed_at": intent.revocation_confirmed_at,
+                "revocation_evidence_reference": intent.revocation_evidence_reference,
                 "bound_credential_id": intent.bound_credential_id,
                 "last_error_code": intent.last_error_code,
+                "recovery_reason_code": intent.recovery_reason_code,
                 "created_at": intent.created_at,
                 "issued_at": intent.issued_at,
             }
@@ -172,6 +195,7 @@ class DeviceEnrollmentSubmissionView(APIView):
                 token=serializer.validated_data["enrollment_token"],
                 idempotency_key=request.headers.get("Idempotency-Key", ""),
                 csr_pem=serializer.validated_data["csr_pem"],
+                correlation_id=_correlation_id(request),
             )
         except DjangoValidationError as exc:
             detail = getattr(exc, "message_dict", None) or getattr(exc, "messages", None) or str(exc)
