@@ -53,7 +53,7 @@ Final software-only validation for this A1 source state used ESP-IDF **5.5.2**. 
 | `lab-safe` | `0x66c0` | `0x7000` | `0x940` | `0xb8ff0` | `0x147010` |
 | `production-security` | `0x6ef0` | `0x7000` | `0x110` | `0x103600` | `0xfca00` |
 
-The firmware CI-matching host command passed **76/76 tests** under ESP-IDF 5.5.2, including the Security 2 integration test; `py_compile` passed for the helper, validator, and changed test modules; Ruff passed for the changed Python files; and `git diff --check` passed. No physical target action was taken. CI for the pushed A1 commit is a separate pending/recorded result and is not implied by these local checks.
+The firmware CI-matching host command passed **76/76 tests** under ESP-IDF 5.5.2, including the Security 2 integration test; `py_compile` passed for the helper, validator, and changed test modules; Ruff passed for the changed Python files; and `git diff --check` passed. No physical target action was taken. GitHub Actions push run [#47844754017](https://github.com/onegri-wakwaw/supa/actions/runs/47844754017) passed **7/7 jobs** for A1 commit `7a8895c0daca216877babc51bba57c373c0a5805`, including both ESP-IDF 5.5.2 profile jobs. This CI result is separate from local validation and does not imply hardware acceptance.
 
 These checks establish compilation and host/source-level policy only; they do not prove the disconnect event arrives within the runtime deadline, the empty STA config is accepted on hardware, Wi-Fi driver/internal credential copies are erased, PHY/NVS behavior, CSR generation on a board, or reboot zeroization. The empty-config call is only an API request and its success does not prove secure credential erasure. Driver-held credential erasure and PHY/NVS behavior remain unverified.
 
