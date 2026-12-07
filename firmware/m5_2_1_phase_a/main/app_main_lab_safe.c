@@ -525,7 +525,7 @@ static void event_handler(void *arg, esp_event_base_t base,
     (void)event_data;
 
     if (base == NETWORK_PROV_EVENT && event_id == NETWORK_PROV_START) {
-        const esp_err_t err = network_prov_mgr_endpoint_register(
+        esp_err_t err = network_prov_mgr_endpoint_register(
             WIFI_ENDPOINT, wifi_config_endpoint, NULL);
         if (err == ESP_OK) {
             err = network_prov_mgr_endpoint_register(
