@@ -46,6 +46,7 @@
 - [M5.2.1 Lab-safe session teardown hardening](milestones/m5-2-1-lab-safe-teardown-hardening.md)
 - [M5.2.1 pre-flash safety review](milestones/m5-2-1-preflash-safety-review.md)
 - [M5.2.1 physical hardware validation status](milestones/m5-2-1-hardware-validation.md)
+- [M5.2.1 post-provisioning read-only inspection](milestones/m5-2-1-post-provisioning-read-only-inspection.md)
 - [Short roadmap](roadmap.md)
 - [Local development setup](development.md)
 
