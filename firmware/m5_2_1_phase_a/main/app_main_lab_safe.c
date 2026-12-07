@@ -42,6 +42,7 @@ static network_prov_security2_params_t s_sec2_params;
 static EventGroupHandle_t s_events;
 static bool s_wifi_config_submitted;
 static bool s_lab_time_set;
+static uint32_t s_wifi_session_id;
 static SemaphoreHandle_t s_wifi_config_mutex;
 static char s_device_id[37];
 static char s_csr_pem[4096];
@@ -185,7 +186,6 @@ static esp_err_t wifi_config_endpoint(uint32_t session_id, const uint8_t *input,
                                       ssize_t input_len, uint8_t **output,
                                       ssize_t *output_len, void *user_ctx)
 {
-    (void)session_id;
     (void)user_ctx;
 
     static const char accepted[] = "CONFIG_ACCEPTED";
@@ -215,10 +215,12 @@ static esp_err_t wifi_config_endpoint(uint32_t session_id, const uint8_t *input,
                 }
                 if (err == ESP_OK) {
                     s_wifi_config_submitted = true;
+                    s_wifi_session_id = session_id;
                     response = accepted;
                     err = esp_wifi_connect();
                     if (err != ESP_OK) {
                         s_wifi_config_submitted = false;
+                        s_wifi_session_id = 0U;
                         response = rejected;
                     }
                 }
@@ -269,7 +271,6 @@ static esp_err_t lab_time_endpoint(uint32_t session_id, const uint8_t *input,
                                    ssize_t input_len, uint8_t **output,
                                    ssize_t *output_len, void *user_ctx)
 {
-    (void)session_id;
     (void)user_ctx;
 
     static const char accepted[] = "TIME_ACCEPTED";
@@ -286,7 +287,8 @@ static esp_err_t lab_time_endpoint(uint32_t session_id, const uint8_t *input,
         xSemaphoreTake(s_wifi_config_mutex, portMAX_DELAY) != pdTRUE) {
         err = ESP_ERR_INVALID_STATE;
     } else {
-        if (s_wifi_config_submitted && !s_lab_time_set) {
+        if (s_wifi_config_submitted && session_id == s_wifi_session_id &&
+            !s_lab_time_set) {
             err = decode_lab_time_payload(input, input_len, &unix_seconds);
             if (err == ESP_OK) {
                 const struct timeval supplied = {
