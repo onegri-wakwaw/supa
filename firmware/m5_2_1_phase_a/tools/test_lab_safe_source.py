@@ -42,6 +42,18 @@ class LabSafeFirmwareSourceTests(unittest.TestCase):
         self.assertNotIn("mbedtls_pk_write_key_pem", TEXT)
         self.assertNotIn("nvs_set_", TEXT)
 
+    def test_operator_utc_is_received_only_over_second_authenticated_endpoint(self):
+        self.assertIn('TIME_ENDPOINT "lab-time"', TEXT)
+        self.assertIn("network_prov_mgr_endpoint_create(TIME_ENDPOINT)", TEXT)
+        self.assertIn("network_prov_mgr_endpoint_register(", TEXT)
+        self.assertIn("lab_time_endpoint", TEXT)
+        self.assertIn("settimeofday(&supplied, NULL)", TEXT)
+        self.assertIn("s_wifi_config_submitted && !s_lab_time_set", TEXT)
+        self.assertIn("LAB_TIME_MIN_UNIX", TEXT)
+        self.assertIn("LAB_TIME_MAX_UNIX", TEXT)
+        self.assertNotIn("esp_sntp", TEXT)
+        self.assertNotIn("nvs_set_", TEXT)
+
     def test_wifi_payload_is_bounded_and_credentials_are_zeroized(self):
         self.assertIn("input_len > 197", TEXT)
         self.assertIn("ssid_hex_len > 64U", TEXT)
