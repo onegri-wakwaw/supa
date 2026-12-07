@@ -91,9 +91,10 @@ async def main() -> int:
         if response.rstrip(b"\x00").decode("utf-8") != "CONFIG_ACCEPTED":
             raise RuntimeError("Device rejected the custom Wi-Fi configuration request")
         print("The device accepted the Wi-Fi configuration request.")
+        input("Wait for UART log 'Wi-Fi connected', then press Enter to send UTC: ")
 
-        # Timestamp is generated only when it is about to be sent. It is
-        # protected by the same authenticated Security 2 session as Wi-Fi.
+        # Timestamp is generated only after the device reports Wi-Fi connected.
+        # It is protected by the same authenticated Security 2 session as Wi-Fi.
         time_payload = encode_time_payload(int(time.time()))
         time_request = esp_prov.prov.custom_data_request(security, time_payload)
         encrypted_time_response = await transport.send_data("lab-time", time_request)
