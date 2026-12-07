@@ -99,3 +99,16 @@ During the first post-boot Wi-Fi driver initialization, firmware logs reported n
 - The successful physical test is limited to Lab-safe boot, READY, and a single PING/READY exchange. No Wi-Fi, SYNC, key generation, CSR validation/capture, production-security/BLE Security 2/PoP, CA issuance, or MQTT mTLS test was performed.
 - No production credentials or CA were used; eFuse/security state and `main` were not changed. PR #13 remains open, Draft, and unmerged.
 - Module marking is unverified. Any next provisioning step requires disposable isolated-lab Wi-Fi credentials provided through the approved private mechanism and should remain within this Lab-safe profile. Do not treat this report as evidence of production readiness or driver/PHY erasure guarantees.
+
+
+## Follow-up provisioning and CSR evidence (2026-12-08)
+
+After the initial READY/PING-only checkpoint above, the Product Owner separately authorized a Lab-safe provisioning session using disposable isolated-lab Wi-Fi credentials. The following later results supersede the initial report's not-performed rows for Wi-Fi, SYNC, key generation, and CSR capture:
+
+- Wi-Fi association completed on the isolated lab network.
+- Operator-confirmed UTC SYNC completed; the device clock readback was within the documented tolerance.
+- The device generated an ephemeral ECDSA P-256 private key locally and produced a public CSR; no private key was exported.
+- The CSR was captured outside the repository at the operator-selected private path and independently validated: self-signature valid, CN `35a9291d-b405-40f7-b23d-0204fb0b0940`, P-256/secp256r1, ECDSA-SHA256, and exactly one matching URI SAN `urn:supa:device:35a9291d-b405-40f7-b23d-0204fb0b0940`.
+- A later read-only inspection attempt could not synchronize with the ROM loader using `no-reset`. It stopped without resetting the board; therefore fresh post-provisioning NVS and PHY readbacks remain unavailable. The earlier six-empty-page NVS parse and PHY hash are pre-provisioning/PING-only evidence and must not be represented as post-provisioning state.
+
+The later CSR and flash-inspection evidence is documented in [M5.2.1 post-provisioning read-only inspection](m5-2-1-post-provisioning-read-only-inspection.md). This follow-up does not authorize another reset, flash operation, CA request, certificate installation, or MQTT connection. No eFuse/security-state change occurred.
