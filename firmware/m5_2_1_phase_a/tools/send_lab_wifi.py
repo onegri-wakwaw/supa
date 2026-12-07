@@ -103,7 +103,7 @@ async def main() -> int:
             else bytes(encrypted_time_response)
         )
         time_response = security.decrypt_data(time_response_bytes)
-        if time_response.rstrip(b"\\x00").decode("utf-8") != "TIME_ACCEPTED":
+        if time_response.rstrip(b"\x00").decode("utf-8") != "TIME_ACCEPTED":
             raise RuntimeError("Device rejected the operator UTC time")
         print("The device accepted operator UTC for this boot only.")
         print("The clock value is volatile and must be supplied again after reboot.")
