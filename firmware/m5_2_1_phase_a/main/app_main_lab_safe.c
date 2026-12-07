@@ -518,7 +518,8 @@ void app_main(void)
     const EventBits_t wifi_result = xEventGroupWaitBits(
         s_events, WIFI_CONNECTED | WIFI_DISCONNECTED,
         pdTRUE, pdFALSE, pdMS_TO_TICKS(60000));
-    if ((wifi_result & WIFI_CONNECTED) == 0U ||\n        (wifi_result & WIFI_DISCONNECTED) != 0U) {
+    if ((wifi_result & WIFI_CONNECTED) == 0U ||
+        (wifi_result & WIFI_DISCONNECTED) != 0U) {
         ESP_LOGE(TAG, "Wi-Fi did not connect within the lab timeout; refusing to continue");
         emit_status("WIFI_FAILED");
         ESP_ERROR_CHECK(ESP_FAIL);
