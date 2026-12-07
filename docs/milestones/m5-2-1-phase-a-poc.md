@@ -296,6 +296,6 @@ The Product Owner approved a temporary lab clock source: the operator laptop sup
 
 ## Lab-safe USB-UART transport adaptation
 
-The development laptop has no Bluetooth adapter, so the Lab-safe POC transport is being adapted to the existing CP210x USB-UART cable. This is a lab-only substitution; production provisioning remains BLE Security 2 with per-device PoP. The firmware protocol uses bounded `SUPA1` frames with CRC32 for accidental-corruption detection (not authentication), RAM-only Wi-Fi storage, operator-confirmed volatile UTC, and public CSR output only. No private key leaves device RAM. The helper requires an explicit CSR output path outside the Git worktree.
+The development laptop has no Bluetooth adapter, so the Lab-safe POC transport is being adapted to the existing CP210x USB-UART cable. This is a lab-only substitution; production provisioning remains BLE Security 2 with per-device PoP. The firmware protocol uses bounded `SUPA1` frames with CRC32 for accidental-corruption detection (not authentication), a repeatable `PING` readiness handshake, RAM-only Wi-Fi storage, operator-confirmed volatile UTC, and public CSR output only. No private key leaves device RAM. The helper requires an explicit CSR output path outside the Git worktree.
 
 No physical flash, erase, or eFuse operation is included. CI must validate both firmware profiles and the serial host tests before this transport adaptation is considered software-complete.

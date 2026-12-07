@@ -58,6 +58,19 @@ def decode_status(line: bytes) -> str:
         raise RuntimeError("Device emitted a non-UTF-8 UART line") from error
 
 
+def wait_for_ready(port, timeout: float = 30.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        port.write(encode_frame("PING"))
+        port.flush()
+        try:
+            wait_for_status(port, "SUPA1|READY|LAB_SERIAL_ONLY", timeout=1.0)
+            return
+        except TimeoutError:
+            continue
+    raise TimeoutError("Timed out waiting for Lab-safe USB-UART firmware readiness")
+
+
 def wait_for_status(port, expected: str, timeout: float = 60.0) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -131,7 +144,7 @@ def main() -> int:
 
     with serial.Serial(args.port, args.baud, timeout=0.25, write_timeout=2) as port:
         print("Waiting for SUPA Lab-safe USB-UART firmware...")
-        wait_for_status(port, "SUPA1|READY|LAB_SERIAL_ONLY", timeout=30)
+        wait_for_ready(port, timeout=30)
         print("Device ready. Physical USB-UART access is the Lab-safe trust boundary.")
         ssid = input("Test Wi-Fi SSID: ")
         password = getpass.getpass("Test Wi-Fi password (hidden; empty for open network): ")

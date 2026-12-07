@@ -52,6 +52,9 @@ class LabSerialProtocolTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     encode_time_payload(value)
 
+    def test_ping_frame_can_request_ready_banner_after_host_opens_port(self):
+        self.assertTrue(encode_frame("PING").startswith(b"SUPA1|PING|"))
+
     def test_rejects_non_ascii_and_oversized_frames(self):
         with self.assertRaises(ValueError):
             encode_frame("WIFI|é")

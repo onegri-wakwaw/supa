@@ -538,12 +538,21 @@ void app_main(void)
     ESP_LOGW(TAG, "No BLE, NVS credential persistence, flash writes, or production secrets");
     emit_status("READY|LAB_SERIAL_ONLY");
 
-    err = read_uart_line(line, sizeof(line));
-    ESP_ERROR_CHECK(err);
-    err = decode_serial_frame(line, body, sizeof(body));
-    ESP_ERROR_CHECK(err);
-    err = parse_wifi_frame(body, &wifi_config);
-    ESP_ERROR_CHECK(err);
+    for (;;) {
+        err = read_uart_line(line, sizeof(line));
+        ESP_ERROR_CHECK(err);
+        err = decode_serial_frame(line, body, sizeof(body));
+        ESP_ERROR_CHECK(err);
+        if (strcmp(body, "PING") == 0) {
+            mbedtls_platform_zeroize(line, sizeof(line));
+            mbedtls_platform_zeroize(body, sizeof(body));
+            emit_status("READY|LAB_SERIAL_ONLY");
+            continue;
+        }
+        err = parse_wifi_frame(body, &wifi_config);
+        ESP_ERROR_CHECK(err);
+        break;
+    }
     err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
     if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
     mbedtls_platform_zeroize(&wifi_config, sizeof(wifi_config));
