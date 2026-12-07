@@ -14,8 +14,24 @@ from .api import (
     PlatformDeviceReassignmentView,
     PlatformTenantDeviceListCreateView,
 )
+from .enrollment_api import (
+    DeviceEnrollmentSubmissionView,
+    EnrollmentAuthorizationView,
+    EnrollmentIntentStatusView,
+)
 
 urlpatterns = [
+    path("device-enrollment/submissions/", DeviceEnrollmentSubmissionView.as_view(), name="device-enrollment-submit"),
+    path(
+        "platform/tenants/<uuid:tenant_id>/device-issuance-intents/<uuid:intent_id>/",
+        EnrollmentIntentStatusView.as_view(),
+        name="device-enrollment-intent-status",
+    ),
+    path(
+        "platform/tenants/<uuid:tenant_id>/devices/<uuid:device_id>/enrollment-authorizations/",
+        EnrollmentAuthorizationView.as_view(),
+        name="device-enrollment-authorization-create",
+    ),
     path("devices/", DeviceListCreateView.as_view(), name="device-list-create"),
     path("devices/<uuid:device_id>/", DeviceDetailView.as_view(), name="device-detail"),
     path(

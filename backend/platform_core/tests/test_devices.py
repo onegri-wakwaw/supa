@@ -601,6 +601,9 @@ def test_device_registry_routes_are_documented_in_openapi():
     assert "/api/v1/devices/" in paths
     assert "/api/v1/devices/{device_id}/credentials/" in paths
     assert "/api/v1/platform/devices/" in paths
+    assert "/api/v1/device-enrollment/submissions/" in paths
+    assert "/api/v1/platform/tenants/{tenant_id}/devices/{device_id}/enrollment-authorizations/" in paths
+    assert "/api/v1/platform/tenants/{tenant_id}/device-issuance-intents/{intent_id}/" in paths
     registration = paths["/api/v1/devices/"]["post"]
     assert any(
         parameter["in"] == "header"
