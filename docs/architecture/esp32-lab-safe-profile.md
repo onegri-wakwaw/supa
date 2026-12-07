@@ -313,3 +313,30 @@ For a known test SSID/password, encode UTF-8 bytes to lowercase hex and send the
 CI can prove both ESP-IDF profile builds, Kconfig assertions, source-policy tests, and host-side validation. It cannot prove that the BLE Security 2 exchange, UART handling, Wi-Fi RAM storage, or absence of canary credentials in physical flash behaves correctly on the ESP32-WROOM-32U. Those require the separately authorized physical test after the backup is moved to persistent secure storage and the baseline flash/NVS is inspected read-only. No flash, erase, eFuse, or physical-board operation has been performed by this implementation.
 
 Reference implementation/API: Espressif's pinned component example [wifi_prov_ext_protocomm](https://github.com/espressif/idf-extra-components/tree/5c3c76944396a08af71dbadeb66a6ad8000dbf1d/network_provisioning/examples/wifi_prov_ext_protocomm) and [manager.h](https://github.com/espressif/idf-extra-components/blob/5c3c76944396a08af71dbadeb66a6ad8000dbf1d/network_provisioning/include/network_provisioning/manager.h).
+
+
+## 15. Operator UTC bootstrap over authenticated BLE (Lab-safe only)
+
+The Product Owner approved a temporary lab clock source: the operator laptop supplies UTC over the already authenticated BLE Security 2 session. This is intentionally an operator-trusted input for isolated POC work, not a production time architecture.
+
+### Protocol
+
+1. The operator runs `tools/send_lab_wifi.py`. The helper displays the laptop's UTC clock and requires the operator to type `SYNC` after confirming that NTP or an equivalent time synchronization service is active.
+2. After the BLE Security 2 session is established, the helper sends the Wi-Fi configuration to the existing `custom-data` endpoint.
+3. It then takes a fresh Unix-seconds timestamp from the laptop and sends `v1:<10-digit-unix-seconds>` to the separate `lab-time` custom endpoint in the same authenticated Security 2 session.
+4. Firmware accepts the time only after a Wi-Fi configuration has been accepted, only once per boot, and only within the bounded UTC interval **2025-01-01 inclusive to 2035-01-01 exclusive**. It calls `settimeofday()`, reads the clock back, and acknowledges with `TIME_ACCEPTED` only if the observed value is within three seconds of the supplied epoch.
+5. The system clock is RAM/runtime state only. No time value is written to NVS or another persistent partition. Reboot returns to an unset clock and requires a new operator provisioning session.
+
+The timestamp is generated immediately before transmission rather than when the helper starts. The helper rejects non-integer and out-of-window timestamps. The firmware independently validates exact payload length, decimal digits, date bounds, endpoint state, and the once-per-boot rule.
+
+### Trust and limitations
+
+- BLE Security 2 authenticates the provisioning client as the holder of the session PoP and protects the timestamp in transit. It does **not** prove that the operator laptop clock is correct or uncompromised.
+- The operator's explicit `SYNC` confirmation is a procedural check, not a cryptographic time attestation. The laptop must be synchronized to a trusted time source before the session.
+- This design has no signed time token, independent second source, monotonic anti-rollback anchor across reboot, RTC battery guarantee, or secure hardware clock. A malicious or misconfigured operator can supply an incorrect but in-range time.
+- The clock bootstrap is not yet consumed by firmware certificate validation because certificate reception/validation is a later integration step. The host-side certificate validator currently uses the host clock. Do not claim on-device certificate validity acceptance.
+- The endpoint is available only in the Lab-safe firmware profile and is not an approved production time-sync protocol.
+
+### Evidence boundary
+
+Host unit tests validate timestamp encoding and range rejection; static source-policy tests assert the dedicated endpoint, authenticated session mode, once-per-boot guard, volatile `settimeofday()` path, and absence of NVS persistence. ESP-IDF CI verifies both firmware profiles compile. Physical BLE exchange, operator clock synchronization, device clock readback, certificate validity checks on-device, and reboot behavior remain untested until a separate physical-test authorization is granted.
