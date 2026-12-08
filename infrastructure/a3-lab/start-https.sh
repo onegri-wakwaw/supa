@@ -26,7 +26,7 @@ if not re.fullmatch(pattern, name):
     raise SystemExit("API hostname must be a DNS hostname, not an IP literal")
 PY
 getent ahostsv4 "$API_HOSTNAME" | awk '{print $1}' | sort -u | grep -Fxq "$API_BIND_ADDRESS" || fail "$API_HOSTNAME must resolve locally to $API_BIND_ADDRESS; configure local DNS first"
-curl --fail --silent --show-error http://127.0.0.1:8000/api/schema/ -o /dev/null || fail "Django API is not responding on 127.0.0.1:8000; start start-api.sh first"
+curl --noproxy '*' --fail --silent --show-error http://127.0.0.1:8000/api/schema/ -o /dev/null || fail "Django API is not responding on 127.0.0.1:8000; start start-api.sh first"
 mkdir -p "$DATA_DIR"
 chmod 0700 "$STATE_DIR" "$DATA_DIR"
 export A3_API_HOSTNAME="$API_HOSTNAME" A3_API_BIND_ADDRESS="$API_BIND_ADDRESS" A3_API_PORT="$API_PORT" A3_CADDY_DATA_DIR="$DATA_DIR"
@@ -44,7 +44,7 @@ install -m 0644 "$ROOT_CERT.tmp" "$ROOT_CERT"
 rm -f "$ROOT_CERT.tmp"
 openssl x509 -in "$ROOT_CERT" -noout -checkend 0 >/dev/null || fail "Caddy internal root certificate is invalid or expired"
 openssl s_client -connect "$API_BIND_ADDRESS:$API_PORT" -servername "$API_HOSTNAME" -CAfile "$ROOT_CERT" -verify_return_error </dev/null 2>&1 | grep -q "Verify return code: 0" || fail "HTTPS certificate verification failed"
-curl --fail --silent --show-error --resolve "$API_HOSTNAME:$API_PORT:$API_BIND_ADDRESS" --cacert "$ROOT_CERT" "https://$API_HOSTNAME:$API_PORT/api/schema/" -o /dev/null || fail "HTTPS API schema request failed"
+curl --noproxy '*' --fail --silent --show-error --resolve "$API_HOSTNAME:$API_PORT:$API_BIND_ADDRESS" --cacert "$ROOT_CERT" "https://$API_HOSTNAME:$API_PORT/api/schema/" -o /dev/null || fail "HTTPS API schema request failed"
 echo "A3 HTTPS API proxy is ready."
 echo "API_BASE_URL=https://$API_HOSTNAME:$API_PORT"
 echo "API_CA_FILE=$ROOT_CERT"
