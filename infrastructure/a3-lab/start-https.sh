@@ -32,6 +32,7 @@ chmod 0700 "$STATE_DIR" "$DATA_DIR"
 export A3_API_HOSTNAME="$API_HOSTNAME" A3_API_BIND_ADDRESS="$API_BIND_ADDRESS" A3_API_PORT="$API_PORT" A3_CADDY_DATA_DIR="$DATA_DIR"
 docker compose -f "$HERE/compose.yaml" up -d --wait --wait-timeout 60
 ROOT_CERT="$STATE_DIR/api-root.crt"
+rm -f "$ROOT_CERT.tmp"
 for _ in $(seq 1 30); do
   if docker cp "supa-a3-api-https:/data/caddy/pki/authorities/local/root.crt" "$ROOT_CERT.tmp" >/dev/null 2>&1; then
     break
