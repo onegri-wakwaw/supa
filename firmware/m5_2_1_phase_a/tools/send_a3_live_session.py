@@ -337,6 +337,14 @@ def _open_api_request(
     urlopen: Callable,
 ):
     context = ssl.create_default_context(cafile=str(ca_file))
+    if urlopen is urllib.request.urlopen:
+        # The A3 API is a private lab endpoint. Never send its capability token
+        # through ambient HTTP(S)_PROXY settings or a third-party proxy.
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}),
+            urllib.request.HTTPSHandler(context=context),
+        )
+        return opener.open(request, timeout=timeout)
     return urlopen(request, timeout=timeout, context=context)
 
 
