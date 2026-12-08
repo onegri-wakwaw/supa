@@ -95,6 +95,8 @@ prepare() {
   if [[ -s "$BROKER_DIR/aclfile" || -s "$BROKER_DIR/cert_bindings" ]]; then
     fail "state already contains a bound device; preserve it and choose a new MQTT_POC_STATE_DIR for a new run"
   fi
+  openssl x509 -in "$MQTT_POC_STEP_CA_ROOT" -noout -checkend 0 >/dev/null || fail "step-ca root certificate is expired"
+  openssl x509 -in "$MQTT_POC_STEP_CA_ROOT" -noout -text | grep -q "CA:TRUE" || fail "step-ca trust anchor is not a CA certificate"
   local supplied_root stored_root
   supplied_root="$(openssl x509 -in "$MQTT_POC_STEP_CA_ROOT" -noout -fingerprint -sha256 | sed 's/^.*=//;s/://g' | tr 'A-F' 'a-f')"
   if [[ -s "$BROKER_DIR/step-ca-root.crt" ]]; then
@@ -188,6 +190,9 @@ bind_device() {
   docker kill --signal HUP "$CONTAINER" >/dev/null
   sleep 1
   docker inspect -f '{{.State.Running}}' "$CONTAINER" | grep -q true || fail "broker stopped during authorization reload"
+  if docker logs --since 5s "$CONTAINER" 2>&1 | grep -Eiq "registry_cert_binding: (cannot open|malformed|invalid|map exceeds|out of memory)"; then
+    fail "Mosquitto reported a certificate-binding map reload error; preserve logs and inspect state"
+  fi
   cat > "$STATE_DIR/endpoint.txt" <<EOF
 broker_host=$MQTT_POC_BIND_ADDRESS
 broker_port=$PORT
