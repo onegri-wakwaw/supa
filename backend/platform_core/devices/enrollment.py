@@ -1268,6 +1268,8 @@ def get_submitted_certificate_chain(*, intent_id, token):
     The enrollment token is the only device-session credential. It is accepted
     here solely as a capability for the exact authorization that created the
     intent; no Platform Admin session or private key material is involved.
+
+    The authorization must not be expired (15-minute lifetime).
     """
     try:
         token = str(token)
@@ -1284,10 +1286,13 @@ def get_submitted_certificate_chain(*, intent_id, token):
     with tenant_database_scope(tenant_id):
         authorization = DeviceEnrollmentAuthorization.objects.filter(
             pk=authorization_id
-        ).only("id", "token_hash").first()
+        ).only("id", "token_hash", "expires_at").first()
         if authorization is None or not hmac.compare_digest(
             authorization.token_hash, supplied_hash
         ):
+            raise PermissionDenied("Enrollment authorization is invalid or unavailable.")
+        now = timezone.now()
+        if authorization.expires_at <= now:
             raise PermissionDenied("Enrollment authorization is invalid or unavailable.")
         intent = DeviceIssuanceIntent.objects.filter(
             pk=intent_id, authorization_id=authorization.id

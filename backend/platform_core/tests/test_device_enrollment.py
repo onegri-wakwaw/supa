@@ -24,6 +24,7 @@ from platform_core.devices.enrollment import (
     RevocationResult,
     create_enrollment_authorization,
     get_issued_certificate_chain,
+    get_submitted_certificate_chain,
     process_issuance_intent,
     submit_enrollment_csr,
     validate_device_csr,
@@ -801,6 +802,114 @@ def test_token_scoped_certificate_chain_is_bound_to_the_consumed_authorization(
         {"enrollment_token": token},
         format="json",
     ).status_code == 404
+
+
+def test_token_scoped_certificate_chain_rejects_expired_authorization(
+    platform_admin, tenant, registered_device, certificate_material
+):
+    """An authorization past its 15-minute lifetime cannot retrieve the certificate chain."""
+    authorization, token = create_enrollment_authorization(
+        actor=platform_admin,
+        tenant_id=tenant.id,
+        device_id=registered_device.id,
+        idempotency_key=f"expired-auth-{uuid.uuid4()}",
+    )
+    _key, csr_pem = make_csr(registered_device.id)
+    intent, _ = submit_enrollment_csr(
+        token=token,
+        idempotency_key=f"submit-expired-{uuid.uuid4()}",
+        csr_pem=csr_pem,
+    )
+
+    root, build_issued = certificate_material
+    completed = process_issuance_intent(
+        tenant_id=tenant.id,
+        intent_id=intent.id,
+        issuer=FakeIssuer(lambda: build_issued(registered_device.id, csr_pem)),
+        verifier=FakeChainVerifier(root),
+    )
+    assert completed.status == EnrollmentIntentStatus.BOUND
+
+    # Now expire the authorization after the intent is completed
+    authorization.expires_at = timezone.now() - timedelta(seconds=1)
+    authorization.save(update_fields=("expires_at",))
+
+    # The token hash is correct, but authorization is expired
+    with pytest.raises(PermissionDenied, match="invalid or unavailable"):
+        get_submitted_certificate_chain(intent_id=completed.id, token=token)
+
+
+def test_token_scoped_certificate_chain_rejects_wrong_authorization_for_same_intent(
+    platform_admin, tenant, registered_device, certificate_material
+):
+    """A token for a different authorization cannot retrieve the chain even for the same intent."""
+    authorization, token = create_enrollment_authorization(
+        actor=platform_admin,
+        tenant_id=tenant.id,
+        device_id=registered_device.id,
+        idempotency_key=f"auth-a-{uuid.uuid4()}",
+    )
+    _key, csr_pem = make_csr(registered_device.id)
+    intent, _ = submit_enrollment_csr(
+        token=token,
+        idempotency_key=f"submit-a-{uuid.uuid4()}",
+        csr_pem=csr_pem,
+    )
+
+    # Create a second authorization for the same device/tenant
+    second_authorization, second_token = create_enrollment_authorization(
+        actor=platform_admin,
+        tenant_id=tenant.id,
+        device_id=registered_device.id,
+        idempotency_key=f"auth-b-{uuid.uuid4()}",
+    )
+
+    root, build_issued = certificate_material
+    completed = process_issuance_intent(
+        tenant_id=tenant.id,
+        intent_id=intent.id,
+        issuer=FakeIssuer(lambda: build_issued(registered_device.id, csr_pem)),
+        verifier=FakeChainVerifier(root),
+    )
+    assert completed.status == EnrollmentIntentStatus.BOUND
+
+    # The second token's authorization is not bound to this intent
+    with pytest.raises(DeviceIssuanceIntent.DoesNotExist, match="unavailable for this authorization"):
+        get_submitted_certificate_chain(intent_id=completed.id, token=second_token)
+
+
+def test_token_scoped_certificate_chain_rejects_invalid_token_hash(
+    platform_admin, tenant, registered_device, certificate_material
+):
+    """A tampered token (wrong hash) is rejected."""
+    authorization, token = create_enrollment_authorization(
+        actor=platform_admin,
+        tenant_id=tenant.id,
+        device_id=registered_device.id,
+        idempotency_key=f"tampered-auth-{uuid.uuid4()}",
+    )
+    _key, csr_pem = make_csr(registered_device.id)
+    intent, _ = submit_enrollment_csr(
+        token=token,
+        idempotency_key=f"submit-tampered-{uuid.uuid4()}",
+        csr_pem=csr_pem,
+    )
+
+    root, build_issued = certificate_material
+    completed = process_issuance_intent(
+        tenant_id=tenant.id,
+        intent_id=intent.id,
+        issuer=FakeIssuer(lambda: build_issued(registered_device.id, csr_pem)),
+        verifier=FakeChainVerifier(root),
+    )
+    assert completed.status == EnrollmentIntentStatus.BOUND
+
+    # Tamper the token
+    replacement = "A" if token[10] != "A" else "B"
+    tampered = token[:10] + replacement + token[11:]
+
+    with pytest.raises(PermissionDenied, match="invalid or unavailable"):
+        get_submitted_certificate_chain(intent_id=completed.id, token=tampered)
 
 
 def test_certificate_chain_api_requires_platform_admin_and_bound_identity(
