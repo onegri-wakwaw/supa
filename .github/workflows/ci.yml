@@ -95,6 +95,8 @@ jobs:
           bash -n infrastructure/a3-lab/start-api.sh
           bash -n infrastructure/a3-lab/start-https.sh
           bash -n infrastructure/a3-lab/process-intent.sh
+          bash -n infrastructure/a3-lab/create-platform-admin.sh
+          python -m py_compile infrastructure/a3-lab/authorize-device.py
 
   mqtt-security-poc:
     name: Mosquitto mTLS and ACL proof of concept
