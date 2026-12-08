@@ -22,6 +22,7 @@ from send_a3_live_session import (
     submit_device_csr,
     validate_api_base_url,
     write_public_csr,
+    write_public_material,
 )
 from test_validate_lab_certificate import DEVICE_ID, make_chain
 from validate_lab_certificate import validate_lab_certificate_chain
@@ -364,6 +365,32 @@ class A3CsrEvidenceTests(unittest.TestCase):
         csr_pem = b"-----BEGIN CERTIFICATE REQUEST-----\npublic-csr\n-----END CERTIFICATE REQUEST-----\n"
         with self.assertRaisesRegex(ValueError, "outside the Git working tree"):
             write_public_csr(destination, csr_pem)
+        self.assertFalse(destination.exists())
+
+
+class A3PublicMaterialEvidenceTests(unittest.TestCase):
+    def test_writes_leaf_and_chain_outside_repo_with_restrictive_modes(self):
+        import os
+        import tempfile
+
+        _csr, leaf, intermediate, root, _fingerprint = chain_payload()
+        with tempfile.TemporaryDirectory(prefix="supa-a3-material-") as directory:
+            leaf_path, chain_path = write_public_material(
+                Path(directory) / "issued", leaf, [intermediate, root]
+            )
+            self.assertEqual(leaf_path.read_bytes(), leaf)
+            self.assertEqual(chain_path.read_bytes(), intermediate.rstrip() + b"\n" + root.rstrip() + b"\n")
+            self.assertEqual(os.stat(leaf_path).st_mode & 0o777, 0o600)
+            self.assertEqual(os.stat(chain_path).st_mode & 0o777, 0o600)
+            with self.assertRaises(FileExistsError):
+                write_public_material(Path(directory) / "issued", leaf, [intermediate, root])
+
+    def test_rejects_public_material_inside_repository(self):
+        _csr, leaf, intermediate, root, _fingerprint = chain_payload()
+        repository_root = Path(__file__).resolve().parents[3]
+        destination = repository_root / "a3-public-material-must-not-exist"
+        with self.assertRaisesRegex(ValueError, "outside the Git working tree"):
+            write_public_material(destination, leaf, [intermediate, root])
         self.assertFalse(destination.exists())
 
 
