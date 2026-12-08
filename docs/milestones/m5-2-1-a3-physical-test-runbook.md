@@ -197,7 +197,7 @@ leaf/chain handoff, restrictive permissions, no-overwrite behavior, and
 in-repository path rejection. CI syntax-checks the persistent shell harness.
 
 **Source implementation is present; physical readiness is not yet established.**
-CI must pass, the operator host must verify LAN/DNS/firewall prerequisites, and
+CI must pass, the operator host must verify LAN/DNS/firewall prerequisites (physical.sh checks that the DNS name resolves locally to the selected LAN IP), and
 the isolated HTTPS backend/API trust endpoint must be available before physical
 execution. This runbook remains NO-GO pending those checks and separate explicit
 hardware-operation authorization.
