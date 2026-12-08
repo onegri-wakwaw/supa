@@ -51,6 +51,12 @@ write_server_material() {
       || fail "incomplete broker server PKI state; preserve it and inspect manually"
     openssl x509 -in "$server_cert" -noout -checkhost "$SERVER_NAME" >/dev/null \
       || fail "existing broker certificate SAN does not match $SERVER_NAME"
+    openssl verify -CAfile "$ca_cert" "$server_cert" >/dev/null \
+      || fail "existing broker server certificate is not signed by its stored lab CA"
+    local cert_pub key_pub
+    cert_pub="$(openssl x509 -in "$server_cert" -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum | awk '{print $1}')"
+    key_pub="$(openssl pkey -in "$server_key" -pubout -outform DER | sha256sum | awk '{print $1}')"
+    [[ "$cert_pub" == "$key_pub" ]] || fail "existing broker server certificate and private key do not match"
     return
   fi
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
@@ -88,13 +94,18 @@ start() {
   [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( PORT > 0 && PORT < 65536 )) || fail "invalid broker port"
   ip -o -4 addr show | awk '{print $4}' | cut -d/ -f1 | grep -Fxq "$MQTT_POC_BIND_ADDRESS" \
     || fail "MQTT_POC_BIND_ADDRESS is not assigned to a local IPv4 interface"
-  python3 - "$MQTT_POC_BIND_ADDRESS" <<'PY'
-import ipaddress, sys
+  python3 - "$MQTT_POC_BIND_ADDRESS" "$SERVER_NAME" <<'PY'
+import ipaddress, re, sys
 address = ipaddress.ip_address(sys.argv[1])
-if not address.is_private or address.is_loopback or address.is_unspecified:
-    raise SystemExit("broker bind address must be a private, non-loopback IPv4 address")
+if not address.is_private or address.is_loopback or address.is_link_local or address.is_unspecified:
+    raise SystemExit("broker bind address must be a private, non-loopback, non-link-local IPv4 address")
+name = sys.argv[2]
+if len(name) > 253 or not re.fullmatch(r"(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?))*", name):
+    raise SystemExit("broker server name must be a valid DNS hostname, not an IP literal")
 PY
-  validate_state_dir >/dev/null
+  STATE_DIR="$(validate_state_dir)"
+  BROKER_DIR="$STATE_DIR/broker"
+  [[ ! -L "$BROKER_DIR" ]] || fail "broker state directory must not be a symlink"
   [[ -z "$(docker ps -aq -f "name=^/$CONTAINER$")" ]] || fail "container $CONTAINER already exists; stop and inspect first"
   umask 077
   mkdir -p "$BROKER_DIR"
@@ -164,11 +175,15 @@ EOF
 }
 status() {
   need docker
+  STATE_DIR="$(validate_state_dir)"
+  BROKER_DIR="$STATE_DIR/broker"
   docker ps -a --filter "name=^/$CONTAINER$" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
   [[ -f "$STATE_DIR/endpoint.txt" ]] && cat "$STATE_DIR/endpoint.txt" || true
 }
 stop() {
   need docker
+  STATE_DIR="$(validate_state_dir)"
+  BROKER_DIR="$STATE_DIR/broker"
   if [[ -n "$(docker ps -aq -f "name=^/$CONTAINER$")" ]]; then docker rm -f "$CONTAINER"
   else echo "Container $CONTAINER is already absent."; fi
   echo "Persistent broker state retained at $STATE_DIR; review evidence before manual deletion."
