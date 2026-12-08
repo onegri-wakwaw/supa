@@ -1,3 +1,7 @@
+> **Current-status addendum (2026-12-08):** The original report below is a historical pre-flash assessment and must not be read as the current Lab-safe status. After this report, the Product Owner explicitly authorized persistent-backup verification, full 4 MiB erase, and Lab-safe installation on the existing prototype. The backup was verified at `/mnt/data/Dataku/Coding/backup/esp32-baseline.bin` (4,194,304 bytes, mode `0600`, SHA-256 `5c445340104288e93616845e69bc3d499c515c5b489da45ad168af08b2526d8d`). Lab-safe boot/READY/PING, disposable Wi-Fi association, UTC SYNC, on-device P-256 key generation, and CSR capture/profile validation were subsequently completed. Post-provisioning NVS/PHY readback remains unavailable; see [physical reprovisioning](m5-2-1-lab-safe-physical-reprovisioning.md) and [post-provisioning read-only inspection](m5-2-1-post-provisioning-read-only-inspection.md). No eFuse, Flash Encryption, or Secure Boot state was changed. The `production-security` profile remains blocked because Flash Encryption is not enabled; this addendum does not authorize changing eFuses or flashing that profile.
+
+---
+
 # M5.2.1 Phase A — Validasi Hardware ESP32
 
 **Status keseluruhan: BLOCKED untuk validasi firmware fisik.** Audit repo, identifikasi board, pembacaan eFuse read-only, dan backup flash selesai. Firmware **tidak di-flash** karena Flash Encryption belum aktif pada board, sedangkan konfigurasi `production-security` yang dicatat dalam snapshot ini mensyaratkannya sudah aktif dan akan menolak boot. Tidak ada eFuse yang ditulis.

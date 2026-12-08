@@ -1,10 +1,10 @@
 # M5.2.1 Phase A — ESP32 and PKI Software POC
 
-**Status (2026-12-08):** isolated software POC on the dedicated branch. A1 session teardown and A2/A2.1 enrollment/revocation recovery software are implemented. A3.1 has a software-only Registry identity/ACL renderer and tests; A3.2 has temporary host-side CA/profile validation; A3.3 has a separate software Mosquitto mTLS/ACL POC. The A3 vertical slice is **not complete**: there is no firmware certificate installation, no production Registry-to-broker ACL synchronization, and no actual ESP32-to-broker mTLS test. A4 Android 17 BLE Security 2 tests with correct and incorrect PoP are **not run**. Not production enrollment, not hardware-accepted, and not approval to flash. The current Lab-safe profile is USB-UART serial-only. The separate production-security POC remains BLE ESP-IDF Unified Provisioning Security 2 with a unique per-device PoP/SRP password.
+**Status (2026-12-08):** Lab-safe physical POC is partially validated on the existing disposable ESP32 prototype: full 4 MiB reprovisioning, boot, USB-UART READY/PING, isolated-lab Wi-Fi association, operator-confirmed UTC SYNC, on-device ephemeral ECDSA P-256 key generation, CSR capture, and offline CSR profile verification are recorded. This is not production enrollment or hardware security acceptance. Post-provisioning NVS/PHY readback remains unavailable; BLE Security 2/PoP, CA issuance, certificate installation, and MQTT mTLS remain unvalidated. This continuation added a software-only Registry ACL renderer and connected it to the disposable Mosquitto mTLS POC; it does not provide production Registry-to-broker synchronization or ESP32 mTLS. The existing captured CSR's matching private key was cleared at the A1 session end, so it is not a usable credential for device mTLS. The separate production-security BLE profile is not approved to flash because its Flash Encryption precondition is not met by the recorded eFuse state.
 
 **Branch:** `feat/m5.2.1-phase-a-esp32-poc`.
 
-**Scope:** compare the two firmware profiles, generate and validate a transient device CSR in Lab-safe software, and maintain the existing production-security PKI exploration separately. No physical test is claimed by this milestone report.
+**Scope:** maintain distinct Lab-safe USB-UART and production-security BLE provisioning profiles; validate the Lab-safe device-generated CSR path on the prototype; and develop the CA-neutral backend enrollment contract. Physical evidence is limited to the exact actions listed below. No production PKI, production enrollment, or production deployment is approved.
 
 ## Profiles and trust boundaries
 
@@ -13,7 +13,7 @@
 - Entry point: `firmware/m5_2_1_phase_a/main/app_main_lab_safe.c`; profile config/table live under `profiles/lab-safe/`.
 - Transport: bounded USB-UART `SUPA1` serial frames. Wi-Fi credentials are hex-encoded; CRC32 detects accidental corruption but is **not authentication or encryption**. A cable/pin observer can recover credentials and a malicious sender can construct frames.
 - Use only a controlled physical lab setup, isolated lab network, and disposable Wi-Fi credentials. Never use production devices, CA material, enrollment tokens, or production credentials.
-- The source requests Wi-Fi RAM storage and `wifi_init.nvs_enable = 0`; Lab-safe sdkconfig disables Wi-Fi/NimBLE NVS and Secure Boot/Flash Encryption. No direct application NVS calls are present in the entry point. This does not prove that ESP-IDF system components (including PHY calibration) make no persistent writes; runtime behavior remains unverified.
+- The source requests Wi-Fi RAM storage and `wifi_init.nvs_enable = 0`; Lab-safe sdkconfig disables Wi-Fi/NimBLE NVS and Secure Boot/Flash Encryption. No direct application NVS calls are present in the entry point. Physical testing observed RF calibration writes to the PHY partition during Wi-Fi initialization. Post-provisioning NVS/PHY readback is unavailable, so the current persisted contents and any credential copies cannot be determined.
 - Firmware sets volatile operator-supplied time, generates an ephemeral UUID and P-256 key, validates a CSR, and emits only the public CSR over serial. The private key is not serialized or exported in source. Error/restart paths now perform ownership-aware, best-effort cleanup of application buffers, Wi-Fi resources/configuration, and event resources; driver-held credential/PHY cleanup and physical memory zeroization are not guaranteed. See the [teardown-hardening report](m5-2-1-lab-safe-teardown-hardening.md).
 - The image stops at CSR output. It does not issue/install a certificate, enroll in the Device Registry, or connect to MQTT. Therefore the CSR-backed RAM-only enrollment path has not been demonstrated on hardware.
 
@@ -42,21 +42,43 @@ A separate disposable step-ca experiment issued a certificate for a **host-gener
 
 Android provisioning remains unimplemented. For A4 preparation, the production-security source/profile and Android toolchain were reviewed, but no Android 17 device interaction occurred. The previously reviewed Espressif Android `lib-2.4.4` potential PoP logging issue remains a blocker for secret-bearing tests pending remediation and review. Do not claim Android enrollment, correct/wrong-PoP rejection, or production provisioning.
 
-## Hardware status and safety gate
+## Physical hardware evidence and safety boundary
 
-**Physical hardware tests: NOT RUN.** No serial/device access, flash/NVS/eFuse read or write, build artifact flashing, erase, or eFuse operation was performed for this A3/A4 software work. The existing hardware record is historical and partial; no fresh physical result is claimed. No claim is made for on-device UART behavior, Wi-Fi connectivity or persistence, PHY/NVS behavior, time, key/CSR generation, reboot cleanup, BLE interoperability, Android 17 correct/wrong-PoP rejection, certificate installation, or ESP32-to-broker MQTT mTLS.
+**Lab-safe physical validation: PARTIAL, with the exact stages below.** The Product Owner authorized use of the existing prototype, verification of its persistent backup, full 4 MiB flash erase, Lab-safe installation, and the subsequent Lab-safe provisioning/CSR test. The backup at `/mnt/data/Dataku/Coding/backup/esp32-baseline.bin` was verified as 4,194,304 bytes, mode `0600`, SHA-256 `5c445340104288e93616845e69bc3d499c515c5b489da45ad168af08b2526d8d`. It remains outside Git. No physical hardware operation was performed during this A3/A4 software continuation; the physical evidence below is from the earlier separately authorized Lab-safe work.
 
-**Recommendation: NO-GO to request flashing approval for the currently recorded board.** The operator has not supplied a persistent backup path for verification, and the board's actual partition table/firmware and baseline NVS contents have not been read/identified with a compatible read-only parser. Prior `/tmp` backup metadata is not a confirmed persistent backup. An unknown or undecryptable NVS state is not “clean.” If safe inspection is not possible, use another board whose clean baseline can be demonstrated.
+| Stage | Evidence/status |
+|---|---|
+| Full flash erase and Lab-safe bootloader/table/app installation | Completed; write verification passed |
+| Boot and USB-UART READY/PING | Completed after UART nonblocking-read fix |
+| Isolated-lab Wi-Fi association | Completed using disposable lab credentials |
+| Operator-confirmed UTC SYNC | Completed; volatile clock readback passed |
+| On-device ephemeral P-256 key and CSR | Completed; public CSR captured outside Git |
+| CSR profile verification | Passed: CN/UUID, P-256, ECDSA-SHA256, exactly one matching URI SAN, CSR self-signature |
+| Post-provisioning NVS/PHY inspection | Partial; no-reset ROM synchronization failed; no reset was performed; current NVS/PHY contents remain unknown |
+| Production BLE Security 2 / unique PoP | Not physically validated |
+| CA issuance from this ESP32 CSR / certificate installation | Not performed |
+| ESP32-to-Mosquitto MQTT mTLS | Not performed |
 
-Before a separate Product Owner request for a specific Lab-safe image, require: (1) operator-designated persistent backup outside the repository, verified as 4 MiB with the recorded SHA-256; (2) compatible read-only flash/layout/NVS inspection and disposition of any legacy data; (3) review of PHY/system writers, logging, error-path and teardown behavior; and (4) profile build/validator/size results for the exact intended commit. Flash approval must be explicit and separate. This document does not grant it. Do not weaken production-security, erase data, activate Flash Encryption/Secure Boot, write eFuses, or flash before all gates and separate approval.
+The pre-provisioning PING-only NVS readback had six empty pages and 756 empty entries. It is not a post-provisioning measurement. Wi-Fi driver initialization wrote RF calibration data to the PHY partition. Do not infer clean NVS, no persistence, or erasure of driver/RAM copies. See [physical reprovisioning](m5-2-1-lab-safe-physical-reprovisioning.md) and [post-provisioning read-only inspection](m5-2-1-post-provisioning-read-only-inspection.md).
 
-## A3/A4 software slice evidence and exit gates
+The separate production-security profile requires Flash Encryption already enabled and configures encrypted NVS/key protection. The recorded eFuse state has Flash Encryption and Secure Boot inactive; no eFuse state was changed. Do not remove the bootloader guard, activate eFuses, or flash this profile as a shortcut. Lab-safe reprovisioning does not satisfy production-security acceptance.
 
-- **A3.1 Registry:** `render_mqtt_device_acl` is deterministic and fail-closed for inactive tenants, unassigned/non-active devices, and absent, pending, expired, or revoked certificate credentials. Backend tests verify this policy. The renderer is not connected to production Mosquitto publishing/synchronization; only the disposable harness consumes rendered ACLs. The existing mTLS principal resolver remains a post-transport-verification Registry lookup.
-- **A3.2 disposable issuance/profile:** host-generated temporary device certificates in the isolated broker POC are now validated for chain, CSR public-key match, immutable UUID CN, exact URI SAN, P-256, `clientAuth`-only EKU, digitalSignature-only KeyUsage, and bounded validity. This is not a real issuance adapter and uses no production CA.
-- **A3.3 MQTT:** the software POC verifies broker mTLS and Registry-rendered ACL behavior using disposable SQLite Registry records and host-generated synthetic client keys. Acceptance still requires an actual ESP32-held private key, firmware-installed certificate, ESP32-to-broker mTLS, and the production Registry-to-broker synchronization path; these have not occurred.
+The device-generated CSR is not yet a certificate. The earlier step-ca experiment issued a certificate only for a host-generated synthetic CSR. The physically captured CSR passed profile verification but its matching RAM-only private key was cleared by the A1 session-end path; it cannot demonstrate device mTLS. A2/A2.1 provide CA-neutral backend software contracts and pending credential metadata only; they do not implement a concrete CA adapter or worker.
+
+## A3/A4 software slice evidence and remaining gates
+
+- **A3.1 Registry:** `render_mqtt_device_acl` is deterministic and fail-closed for inactive tenants, unassigned/non-active devices, and absent, pending, expired, or revoked certificate credentials. Backend tests verify this policy. The disposable harness consumes the rendered ACLs; production Mosquitto publishing/synchronization is not implemented. The existing mTLS principal resolver remains a post-transport-verification Registry lookup.
+- **A3.2 disposable issuance/profile:** host-generated temporary device certificates in the isolated broker POC are validated for chain, CSR public-key match, immutable UUID CN, exact URI SAN, P-256, `clientAuth`-only EKU, digitalSignature-only KeyUsage, and bounded validity. This is not a real issuance adapter and uses no production CA.
+- **A3.3 MQTT:** the software POC verifies broker mTLS and Registry-rendered ACL behavior using disposable SQLite Registry records and host-generated synthetic client keys. Acceptance still requires a fresh CSR from an ESP32-held private key, a firmware certificate-return/install path, ESP32-to-broker mTLS, and the production Registry-to-broker synchronization path.
 - **A4 Android 17:** no Android provisioning client/native Security 2 implementation or physical correct/wrong-PoP tests were added. Acceptance requires safe client selection/review (especially PoP handling/logging), Android 17 BLE Security 2 interoperability, and documented correct-PoP success plus wrong-PoP rejection on physical hardware.
 
-Software tests and CI establish only software behavior. Do not call A3 complete before its physical mTLS test or A4 complete before its physical Android PoP tests. Any future physical work that resets, erases, flashes, or writes serial needs separate explicit approval; the protected backup and production-security requirements remain unchanged.
+## Remaining Phase A acceptance gates
 
-See [pre-flash safety review](m5-2-1-preflash-safety-review.md), [hardware validation report](m5-2-1-hardware-validation.md), and [Lab-safe teardown-hardening report](m5-2-1-lab-safe-teardown-hardening.md) for the evidence and recorded board gates. Keep PR #13 Draft/unmerged; this milestone does not change or merge it.
+1. Physical BLE ESP-IDF Unified Provisioning Security 2 interoperability and unique per-device PoP (including wrong-PoP rejection) remain unvalidated.
+2. A concrete isolated test-CA adapter and issuance flow must accept a fresh live-session device CSR, verify the returned chain/profile and key match, and install the certificate without exporting the private key.
+3. The device must establish mTLS to an isolated Mosquitto broker using its own installed certificate, with identity bound to the Device Registry and broker ACL.
+4. Revocation propagation, active MQTT session termination, and the 60-second target require separate end-to-end proof; A2.1 issuer-side recovery is not that proof.
+
+ADR-019 remains Proposed. Step-ca and Vault PKI remain candidates, not a final CA decision. Production trust anchors, CA key custody, eFuse hardening, production enrollment, and deployment require separate architecture and Product Owner approval. Do not proceed to physical reset/flash/eFuse activity without specific separate authorization. Software tests and CI establish software behavior only; they do not complete A3 or A4. Keep PR #13 Draft/open/unmerged until its agreed review and acceptance gates are complete.
+
+See [A3–A5 execution plan](m5-2-1-a3-a5-execution-plan.md), [A3 CSR intake and device-key continuity preflight](m5-2-1-a3-csr-intake-preflight.md), [pre-flash safety review](m5-2-1-preflash-safety-review.md), [hardware validation report](m5-2-1-hardware-validation.md), and [Lab-safe teardown-hardening report](m5-2-1-lab-safe-teardown-hardening.md) for the evidence and recorded board gates.

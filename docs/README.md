@@ -42,7 +42,10 @@
 
 - [Milestone roadmap](roadmap-and-milestones.md)
 - [M5.2 device connectivity plan](milestones/m5-2-device-connectivity.md)
-- [M5.2.1 Phase A isolated ESP32/PKI software POC](milestones/m5-2-1-phase-a-poc.md)
+- [M5.2.1 Phase A status and acceptance gates](milestones/m5-2-1-phase-a-poc.md)
+- [M5.2.1 Lab-safe physical reprovisioning and CSR evidence](milestones/m5-2-1-lab-safe-physical-reprovisioning.md)
+- [M5.2.1 post-provisioning read-only inspection](milestones/m5-2-1-post-provisioning-read-only-inspection.md)
+- [M5.2.1-A2.2 documentation/evidence reconciliation](milestones/m5-2-1-a2.2-documentation-evidence-reconciliation.md)
 - [M5.2.1 Lab-safe consistency, source security and software validation audit](milestones/m5-2-1-lab-safe-consistency-audit.md)
 - [M5.2.1 Lab-safe session teardown hardening](milestones/m5-2-1-lab-safe-teardown-hardening.md)
 - [M5.2.1-A1 Lab-safe bounded session termination](milestones/m5-2-1-lab-safe-session-termination-a1.md)

@@ -1,3 +1,7 @@
+> **Superseding status addendum (2026-12-08):** The NO-GO recommendation below was correct for its 2026-12-07 checkpoint, but its prerequisites were subsequently addressed for the **Lab-safe profile only**. The Product Owner designated and verified a persistent backup at `/mnt/data/Dataku/Coding/backup/esp32-baseline.bin` (4 MiB, mode `0600`, SHA-256 `5c445340104288e93616845e69bc3d499c515c5b489da45ad168af08b2526d8d`) and explicitly authorized full flash erase/reprovisioning of the disposable prototype. Lab-safe boot and the later Wi-Fi/SYNC/CSR flow were physically exercised. Therefore the old statement that the backup was unverified and no hardware operation had occurred is historical, not current. This does **not** establish post-provisioning NVS/PHY cleanliness: the later no-reset inspection failed to synchronize and stopped without resetting the board. The production-security profile remains a separate NO-GO because Flash Encryption is inactive and its boot guard requires it already enabled. No eFuse change or production-security flash is authorized. See [physical reprovisioning](m5-2-1-lab-safe-physical-reprovisioning.md), [post-provisioning inspection](m5-2-1-post-provisioning-read-only-inspection.md), and [current hardware status](m5-2-1-hardware-validation.md).
+
+---
+
 # M5.2.1 — Pre-flash Safety Review
 
 **Review date:** 2026-12-07
