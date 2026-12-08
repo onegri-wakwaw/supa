@@ -72,15 +72,16 @@ class IssuanceError(RuntimeError):
 def write_public_csr(path: str | Path, csr_pem: bytes) -> Path:
     """Persist public CSR evidence once, outside the repository, with restrictive mode."""
     candidate = Path(path).expanduser()
-    candidate.parent.mkdir(parents=True, exist_ok=True)
-    destination = candidate.parent.resolve() / candidate.name
+    parent = candidate.parent.resolve()
     repository_root = Path(__file__).resolve().parents[3]
     try:
-        destination.parent.relative_to(repository_root)
+        parent.relative_to(repository_root)
     except ValueError:
         pass
     else:
         raise ValueError("CSR evidence path must be outside the Git working tree")
+    parent.mkdir(parents=True, exist_ok=True)
+    destination = parent / candidate.name
     if not isinstance(csr_pem, bytes) or not csr_pem.startswith(
         b"-----BEGIN CERTIFICATE REQUEST-----"
     ):
