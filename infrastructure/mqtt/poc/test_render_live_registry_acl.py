@@ -10,7 +10,7 @@ from render_live_registry_acl import physical_a3_acl_text, validate_live_device_
 DEVICE = uuid.UUID("11111111-1111-4111-8111-111111111111")
 FINGERPRINT = "a" * 64
 
-def make_certificate(*, common_name=None, uri=None, expired=False):
+def make_certificate(*, common_name=None, uri=None, expired=False, extra_san=False):
     key = ec.generate_private_key(ec.SECP256R1())
     now = datetime.now(UTC)
     cert = (x509.CertificateBuilder()
@@ -24,8 +24,10 @@ def make_certificate(*, common_name=None, uri=None, expired=False):
             key_encipherment=False, data_encipherment=False, key_agreement=False,
             key_cert_sign=False, crl_sign=False, encipher_only=None, decipher_only=None), critical=True)
         .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
-        .add_extension(x509.SubjectAlternativeName([x509.UniformResourceIdentifier(
-            uri or f"urn:supa:device:{DEVICE}")]), critical=False))
+        .add_extension(x509.SubjectAlternativeName(
+            [x509.UniformResourceIdentifier(uri or f"urn:supa:device:{DEVICE}")]
+            + ([x509.DNSName("unexpected.example")] if extra_san else [])
+        ), critical=False))
     return cert.sign(key, hashes.SHA256())
 
 class LiveRegistryMaterialTests(unittest.TestCase):
@@ -50,6 +52,10 @@ class LiveRegistryMaterialTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, "currently valid"):
                 validate_live_device_certificate(self.write_cert(make_certificate(expired=True), directory), DEVICE)
+    def test_rejects_unexpected_additional_san(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "URI SAN"):
+                validate_live_device_certificate(self.write_cert(make_certificate(extra_san=True), directory), DEVICE)
     def test_physical_acl_grants_only_the_device_own_topics(self):
         tenant = uuid.UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
         acl = physical_a3_acl_text(tenant, DEVICE)
