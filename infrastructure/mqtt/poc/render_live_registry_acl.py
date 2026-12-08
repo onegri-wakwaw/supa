@@ -81,7 +81,7 @@ def build_physical_a3_acl(*, tenant_id: uuid.UUID, device_id: uuid.UUID,
     import django
     django.setup()
     from django.core.exceptions import ObjectDoesNotExist
-    from django.db import connection
+    from django.db import connection, transaction
     from django.utils import timezone
     from platform_core.devices.models import (
         Device, DeviceAssignment, DeviceAssignmentStatus, DeviceCredential,
@@ -105,42 +105,44 @@ def build_physical_a3_acl(*, tenant_id: uuid.UUID, device_id: uuid.UUID,
         raise ValueError("Registry connection must use the configured non-superuser, NOBYPASSRLS runtime role")
 
     now = timezone.now()
-    with tenant_database_scope(tenant_id):
-        try:
-            tenant = Tenant.objects.get(pk=tenant_id)
-            _assignment = DeviceAssignment.objects.get(
-                tenant_id=tenant_id, device_id=device_id, status=DeviceAssignmentStatus.ACTIVE
-            )
-        except ObjectDoesNotExist as error:
-            raise ValueError("device has no exact active assignment in the selected tenant") from error
-        if tenant.status != TenantStatus.ACTIVE:
-            raise ValueError("selected Registry tenant is not active")
-        with device_row_scope(device_id):
+    with transaction.atomic():
+        with tenant_database_scope(tenant_id):
             try:
-                device = Device.objects.get(pk=device_id)
-            except Device.DoesNotExist as error:
-                raise ValueError("Registry device is unavailable") from error
-            if device.lifecycle_status not in {
-                DeviceLifecycleStatus.PENDING_REGISTRATION,
-                DeviceLifecycleStatus.PROVISIONING,
-                DeviceLifecycleStatus.ACTIVE,
-            }:
-                raise ValueError("Registry device lifecycle is not eligible for A3 enrollment")
-            credentials = DeviceCredential.objects.filter(
-                device_id=device_id,
-                status=DeviceCredentialStatus.PENDING,
-                revoked_at__isnull=True,
-                valid_from__lte=now,
-                expires_at__gt=now,
-            )
-            try:
-                credential = credentials.get(certificate_fingerprint=certificate_fingerprint)
-            except DeviceCredential.DoesNotExist as error:
-                raise ValueError(
-                    "issued certificate is not the matching, currently valid PENDING Registry credential"
-                ) from error
-            if credentials.count() != 1:
-                raise ValueError("device has multiple current PENDING credentials; refusing ambiguous broker binding")
+                tenant = Tenant.objects.get(pk=tenant_id)
+                _assignment = DeviceAssignment.objects.get(
+                    tenant_id=tenant_id, device_id=device_id, status=DeviceAssignmentStatus.ACTIVE
+                )
+            except ObjectDoesNotExist as error:
+                raise ValueError("device has no exact active assignment in the selected tenant") from error
+            if tenant.status != TenantStatus.ACTIVE:
+                raise ValueError("selected Registry tenant is not active")
+            with device_row_scope(device_id):
+                try:
+                    device = Device.objects.get(pk=device_id)
+                except Device.DoesNotExist as error:
+                    raise ValueError("Registry device is unavailable") from error
+                if device.lifecycle_status not in {
+                    DeviceLifecycleStatus.PENDING_REGISTRATION,
+                    DeviceLifecycleStatus.PROVISIONING,
+                    DeviceLifecycleStatus.ACTIVE,
+                }:
+                    raise ValueError("Registry device lifecycle is not eligible for A3 enrollment")
+                credentials = DeviceCredential.objects.filter(
+                    device_id=device_id,
+                    status=DeviceCredentialStatus.PENDING,
+                    revoked_at__isnull=True,
+                    valid_from__lte=now,
+                    expires_at__gt=now,
+                )
+                try:
+                    credential = credentials.get(certificate_fingerprint=certificate_fingerprint)
+                except DeviceCredential.DoesNotExist as error:
+                    raise ValueError(
+                        "issued certificate is not the matching, currently valid PENDING Registry credential"
+                    ) from error
+                if credentials.count() != 1:
+                    raise ValueError("device has multiple current PENDING credentials; refusing ambiguous broker binding")
+
 
     # The PENDING credential gets only its own topics during this isolated proof.
     acl = physical_a3_acl_text(tenant_id, device_id)
