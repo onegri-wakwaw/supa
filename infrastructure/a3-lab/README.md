@@ -78,16 +78,45 @@ step version
    hostname-verified HTTPS request to the API schema. It does not install the
    CA system-wide or alter firewall/DNS settings.
 
-5. Use these helper values:
+5. If this disposable database does not yet have a local Platform Admin
+   account, create one in another terminal:
+
+   ~~~bash
+   source .venv/bin/activate
+   bash infrastructure/a3-lab/create-platform-admin.sh
+   ~~~
+
+   The command creates a Django superuser using the restricted runtime DB
+   identity. Enter a strong unique local password at the hidden prompt. Do not
+   reuse a production password.
+
+6. Immediately before the A3 session, create a fresh one-time authorization
+   through the HTTPS API:
+
+   ~~~bash
+   source .venv/bin/activate
+   python infrastructure/a3-lab/authorize-device.py \
+     --api-base-url "https://supa-api.home.arpa:8443" \
+     --api-ca-file "$HOME/.local/state/supa/a3-lab/api-root.crt" \
+     --tenant-id "$TENANT_UUID" \
+     --device-id "$DEVICE_UUID"
+   ~~~
+
+   The client prompts for the Platform Admin email and hidden password, uses
+   the HTTPS session and CSRF protection, and creates authorization only for
+   the exact tenant/device pair. It prints the one-time token once to the
+   interactive terminal; do not redirect output or save the token. Enter it
+   into the A3 helper's hidden token prompt within 15 minutes.
+
+7. Use the API values with send_a3_live_session.py:
 
    - API base URL: https://supa-api.home.arpa:8443
    - API CA file: $HOME/.local/state/supa/a3-lab/api-root.crt
 
-   Pass them to send_a3_live_session.py as --api-base-url
-   and --api-ca-file. The host helper trusts this CA only for this
-   API request; do not disable TLS verification.
+   Pass them as --api-base-url and --api-ca-file. The host helper trusts this
+   CA only for this API request; do not disable TLS verification.
 
-6. When the helper prints "Durable issuance intent: <uuid>", process
+8. When the helper prints "Durable issuance intent: <uuid>", process
    that exact intent promptly in a third terminal. Keep the helper terminal
    open while it polls:
 
