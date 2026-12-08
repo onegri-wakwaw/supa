@@ -1,0 +1,10 @@
+{
+	admin off
+}
+
+https://{$A3_API_HOSTNAME}:{$A3_API_PORT} {
+	bind {$A3_API_BIND_ADDRESS}
+	tls internal
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8000
+}
