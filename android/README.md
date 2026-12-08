@@ -16,9 +16,9 @@ The first increment uses a single Gradle application module with package boundar
 
 ## Toolchain
 
-- Android Gradle Plugin 9.5.1 with built-in Kotlin (KGP 2.4.21), Compose compiler plugin 2.4.21, KSP 2.3.15, Gradle 9.9.3, JDK 17
+- Android Gradle Plugin 9.6.0 with built-in Kotlin (KGP 2.4.21), Compose compiler plugin 2.4.21, KSP 2.3.15, Gradle 9.9.3, JDK 17
 - Android SDK 36 / Build Tools 36.0.0 (AGP 9.6 supports up to API 37; this repo uses the latest stable SDK platform), minSdk 26, targetSdk 35
-- Use Android Studio Meerkat 2024.3.1 or newer, install the Android 17 (Cinnamon Bun) Preview SDK Platform from Tools > SDK Manager, and update Android Studio before syncing if the IDE reports an unsupported AGP version
+- Use Android Studio Meerkat 2024.3.1 or newer, install Android 17 QPR2 (API 37.2) from Tools > SDK Manager, and update Android Studio before syncing if the IDE reports an unsupported AGP version
 - Jetpack Compose Material 3
 - AppAuth 0.11.1
 - Retrofit/OkHttp, Room, WorkManager
