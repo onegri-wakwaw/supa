@@ -7,7 +7,10 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-from validate_lab_certificate import validate_lab_certificate
+from validate_lab_certificate import (
+    validate_lab_certificate,
+    validate_lab_certificate_chain,
+)
 
 DEVICE_ID = "11111111-1111-4111-8111-111111111111"
 
@@ -115,10 +118,91 @@ def make_chain(*, eku=None, san_uri=None, mismatch_key=False,
     return pem(csr), pem(leaf), pem(intermediate), pem(root), now
 
 
+def make_multi_chain(intermediate_count):
+    """Return (csr_pem, leaf_pem, ordered_ca_pems[root-last]) for a deeper chain."""
+    now = datetime.now(timezone.utc)
+    root_key = ec.generate_private_key(ec.SECP256R1())
+    root_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "SUPA Multi Root")])
+    prev_cert = (
+        x509.CertificateBuilder()
+        .subject_name(root_name).issuer_name(root_name)
+        .public_key(root_key.public_key()).serial_number(x509.random_serial_number())
+        .not_valid_before((now - timedelta(days=1)).replace(tzinfo=None))
+        .not_valid_after((now + timedelta(days=30)).replace(tzinfo=None))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=intermediate_count), critical=True)
+        .add_extension(_key_usage(ca=True), critical=True)
+        .sign(root_key, hashes.SHA256())
+    )
+    root_cert = prev_cert
+    prev_key = root_key
+    intermediate_pems = []
+    for index in range(intermediate_count):
+        key = ec.generate_private_key(ec.SECP256R1())
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"SUPA Multi Intermediate {index}")])
+        certificate = (
+            x509.CertificateBuilder()
+            .subject_name(name).issuer_name(prev_cert.subject)
+            .public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before((now - timedelta(days=1)).replace(tzinfo=None))
+            .not_valid_after((now + timedelta(days=14)).replace(tzinfo=None))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+            .add_extension(_key_usage(ca=True), critical=True)
+            .sign(prev_key, hashes.SHA256())
+        )
+        intermediate_pems.append(certificate.public_bytes(serialization.Encoding.PEM))
+        prev_key, prev_cert = key, certificate
+
+    device_key = ec.generate_private_key(ec.SECP256R1())
+    csr = (
+        x509.CertificateSigningRequestBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, DEVICE_ID)]))
+        .add_extension(
+            x509.SubjectAlternativeName([x509.UniformResourceIdentifier(f"urn:supa:device:{DEVICE_ID}")]),
+            critical=False,
+        )
+        .sign(device_key, hashes.SHA256())
+    )
+    leaf = (
+        x509.CertificateBuilder()
+        .subject_name(csr.subject).issuer_name(prev_cert.subject)
+        .public_key(device_key.public_key()).serial_number(x509.random_serial_number())
+        .not_valid_before((now - timedelta(minutes=1)).replace(tzinfo=None))
+        .not_valid_after((now + timedelta(hours=23)).replace(tzinfo=None))
+        .add_extension(
+            x509.SubjectAlternativeName([x509.UniformResourceIdentifier(f"urn:supa:device:{DEVICE_ID}")]),
+            critical=False,
+        )
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
+        .add_extension(_key_usage(), critical=True)
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .sign(prev_key, hashes.SHA256())
+    )
+    ordered = list(reversed(intermediate_pems)) + [
+        root_cert.public_bytes(serialization.Encoding.PEM)
+    ]
+    return (
+        csr.public_bytes(serialization.Encoding.PEM),
+        leaf.public_bytes(serialization.Encoding.PEM),
+        ordered,
+        now,
+    )
+
+
 class LabCertificateValidationTests(unittest.TestCase):
     def test_accepts_valid_client_certificate_and_chain(self):
         csr, cert, intermediate, root, now = make_chain()
         validate_lab_certificate(csr, cert, intermediate, root, DEVICE_ID, now=now)
+
+    def test_accepts_root_plus_two_intermediates_at_the_a3_bound(self):
+        csr, cert, chain, now = make_multi_chain(2)
+        self.assertEqual(len(chain), 3)
+        validate_lab_certificate_chain(csr, cert, chain, DEVICE_ID, now=now)
+
+    def test_rejects_root_plus_three_intermediates_over_the_a3_bound(self):
+        csr, cert, chain, now = make_multi_chain(3)
+        self.assertEqual(len(chain), 4)
+        with self.assertRaisesRegex(ValueError, "one and three"):
+            validate_lab_certificate_chain(csr, cert, chain, DEVICE_ID, now=now)
 
     def test_rejects_server_auth_only_eku(self):
         csr, cert, intermediate, root, now = make_chain(

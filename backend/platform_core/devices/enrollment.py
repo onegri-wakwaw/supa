@@ -44,6 +44,11 @@ ISSUER_CLAIM_LEASE = timedelta(minutes=5)
 MAX_CSR_BYTES = 16 * 1024
 PROFILE_VERSION = "supa-device-v1"
 PROFILE_VALIDITY = timedelta(days=90)
+# The A3 ESP32 firmware accepts at most one root plus two intermediates (three CA
+# certificates). The leaf is carried separately and is not counted here. The
+# backend must never persist or return a device chain wider than this, or the
+# firmware frame parser (LAB_A3_MAX_CHAIN_CERTIFICATES + 1 root) rejects it.
+MAX_DEVICE_CHAIN_CERTIFICATES = 3
 ENROLLMENT_ELIGIBLE_LIFECYCLE_STATUSES = frozenset({
     DeviceLifecycleStatus.PENDING_REGISTRATION,
     DeviceLifecycleStatus.PROVISIONING,
@@ -874,11 +879,13 @@ def _store_verified_issuance(*, tenant_id, intent_id, claim_token, issued, verif
             raise ValidationError("Issuer response did not include a bounded public leaf certificate.")
         if (
             not isinstance(issued.chain_pem, tuple)
-            or not 1 <= len(issued.chain_pem) <= 5
+            or not 1 <= len(issued.chain_pem) <= MAX_DEVICE_CHAIN_CERTIFICATES
             or any(not isinstance(item, bytes) or not item for item in issued.chain_pem)
             or sum(len(item) for item in issued.chain_pem) > 256 * 1024
         ):
-            raise ValidationError("Issuer response certificate chain is invalid or too large.")
+            raise ValidationError(
+                "Issuer response certificate chain is invalid, too large, or wider than the A3 device profile."
+            )
         if verifier.verify_chain(
             certificate_pem=issued.certificate_pem, chain_pem=issued.chain_pem
         ) is not True:

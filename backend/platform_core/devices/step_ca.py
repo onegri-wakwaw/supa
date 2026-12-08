@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from cryptography import x509
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from cryptography.x509.oid import NameOID
@@ -37,10 +38,15 @@ from .enrollment import (
     ReconciliationResult,
     RevocationOutcome,
     RevocationResult,
+    MAX_DEVICE_CHAIN_CERTIFICATES,
 )
 
 MAX_CA_RESPONSE_BYTES = 512 * 1024
 MAX_CERTIFICATE_BYTES = 128 * 1024
+# Parse ceiling for a CA response. The narrower A3 device-profile bound
+# (MAX_DEVICE_CHAIN_CERTIFICATES = 3) is enforced by the issuance validator and
+# the trust verifier; anything wider here is a CA misconfiguration, not a valid
+# device chain, and is rejected before binding.
 MAX_CHAIN_CERTIFICATES = 5
 
 
@@ -574,7 +580,7 @@ class StepCaTrustVerifier:
             raise ValueError("unsupported CA public-key algorithm")
 
     def verify_chain(self, *, certificate_pem: bytes, chain_pem: tuple[bytes, ...]) -> bool:
-        if not isinstance(chain_pem, tuple) or not 1 <= len(chain_pem) <= MAX_CHAIN_CERTIFICATES:
+        if not isinstance(chain_pem, tuple) or not 1 <= len(chain_pem) <= MAX_DEVICE_CHAIN_CERTIFICATES:
             return False
         try:
             leaf = x509.load_pem_x509_certificate(certificate_pem)
@@ -597,5 +603,5 @@ class StepCaTrustVerifier:
             self._verify_signature(self.root, self.root)
             root_constraints = self.root.extensions.get_extension_for_class(x509.BasicConstraints).value
             return root_constraints.ca is True
-        except (ValueError, TypeError, x509.ExtensionNotFound):
+        except (InvalidSignature, ValueError, TypeError, x509.ExtensionNotFound):
             return False

@@ -149,16 +149,15 @@ labels an enrollment *submission* as PASS.
 | Auth | None (token in JSON body) | `enrollment_token` in body | ✅ |
 | Request Body | `{enrollment_token}` | Same | ✅ |
 | Response | 200 `{intent_id, device_id, certificate_pem, chain_pem[], certificate_fingerprint}` | Parsed and validated | ✅ |
-| Validation | Issued chain bounded to 1-5 (Registry model) | Validates `intent_id`, `device_id`, fingerprint matches leaf, chain length 1-3 (root + up to 2 intermediates), ASCII PEM | ✅ for the single-root POC; bound differs (see note) |
+| Validation | A3 issuance now caps at 3 CA certs (ADR-020) | Validates `intent_id`, `device_id`, fingerprint matches leaf, chain length 1-3 (root + up to 2 intermediates), ASCII PEM | ✅ match |
 | Polling | N/A | `poll_device_certificate_chain` with 120s timeout, 2s interval | ✅ |
 
-> **Chain-length bound note:** the backend/Registry accept up to 5 chain
-> certificates, while the A3 firmware frames + host helper accept at most 3
-> (root + up to 2 intermediates). The isolated step-ca POC signs directly from
-> the root, so `chain_pem` has length 1 and the contracts match. A future CA with
-> a deeper hierarchy must be constrained to ≤3 certificates for the A3 profile,
-> or the firmware limit must be raised by a separate, reviewed protocol change.
-> This was **not** changed here.
+> **Chain-length bound (aligned):** backend issuance now enforces
+> `MAX_DEVICE_CHAIN_CERTIFICATES = 3` (root + up to 2 intermediates), matching the
+> A3 firmware frames and host helper. A wider chain is rejected fail-closed
+> (scheduled for revocation, never bound). The generic model storage ceiling
+> remains 5 for future non-A3 use. See
+> [ADR-020](../architecture/decisions/ADR-020-a3-certificate-chain-bounds.md).
 
 ### CSR Profile (Backend `validate_device_csr` vs Firmware)
 

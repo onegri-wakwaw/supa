@@ -16,7 +16,9 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from validate_csr_profile import validate_csr_profile
 
-MAX_CHAIN_CERTIFICATES = 5
+# A3 firmware accepts a self-signed root plus at most two intermediates (three
+# CA certificates). The leaf is validated separately and is not counted here.
+MAX_CHAIN_CERTIFICATES = 3
 
 
 def _require_validity(cert: x509.Certificate, now: datetime, label: str) -> None:
@@ -41,9 +43,9 @@ def validate_lab_certificate_chain(
     if max_validity <= timedelta(0):
         raise ValueError("maximum validity must be positive")
     if isinstance(chain_pem, (bytes, bytearray)) or not 1 <= len(chain_pem) <= (
-        MAX_CHAIN_CERTIFICATES - 1
+        MAX_CHAIN_CERTIFICATES
     ):
-        raise ValueError("certificate chain must contain between one and four CA certificates")
+        raise ValueError("certificate chain must contain between one and three CA certificates")
 
     csr = validate_csr_profile(csr_pem, expected_device_id)
     try:

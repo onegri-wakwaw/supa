@@ -160,11 +160,12 @@ Re-compared `firmware/m5_2_1_phase_a/tools/send_a3_live_session.py`,
 | CSR profile | P-256, ECDSA-SHA256, CN=UUID, single URI SAN | device emits same | Match |
 | Frames | n/a | `CERT|LEAF`, `CERT|CHAIN`(≤2), `CERT|ROOT`, `CERT|BROKER`, `BROKER`, `TOPICS`, `COMMIT` | Match |
 
-**Known bound difference (not changed):** the Registry/backend accept up to 5
-chain certificates; the A3 firmware frames/helper accept at most 3 (root + up to
-2 intermediates). The isolated single-root step-ca POC yields `chain_pem` length
-1, so the live path matches. A deeper hierarchy would need either a ≤3 issuance
-constraint for the A3 profile or a separately reviewed firmware limit increase.
+**Chain bound (resolved by ADR-020):** the backend issuance path now enforces
+`MAX_DEVICE_CHAIN_CERTIFICATES = 3` (root + up to 2 intermediates), matching the
+A3 firmware frames/helper. A wider chain is rejected fail-closed (scheduled for
+revocation, never bound). See
+[ADR-020](../architecture/decisions/ADR-020-a3-certificate-chain-bounds.md). The
+generic model storage ceiling remains 5 for future non-A3 use.
 
 ## 8. Mock vs real step-ca boundary
 

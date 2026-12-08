@@ -135,6 +135,27 @@ class A3MaterialFrameTests(unittest.TestCase):
         self.assertFalse(any(frame.startswith("CERT|CHAIN|") for frame in frames))
         self.assertTrue(any(frame.startswith("CERT|ROOT|") for frame in frames))
 
+    def test_accepts_two_intermediates_plus_root_at_the_a3_bound(self):
+        # Root + two intermediates (three CA certificates) is the A3 maximum.
+        # The frames must carry exactly two CHAIN entries, one ROOT, and no more.
+        _csr, cert, intermediate, root, _fingerprint = chain_payload()
+        frames, _digest = build_a3_material_frames(
+            certificate_pem=cert,
+            chain_pem=[intermediate, intermediate, root],
+            broker_ca_pem=root,
+            broker_host="broker.lab.test",
+            broker_port=8883,
+            broker_server_name="broker.lab.test",
+            tenant_id=TENANT,
+            peer_device_id=PEER,
+            other_tenant_id=OTHER_TENANT,
+        )
+        self.assertEqual(
+            [frame.split("|", 2)[0] + "|" + frame.split("|", 2)[1] for frame in frames[:4]],
+            ["CERT|LEAF", "CERT|CHAIN", "CERT|CHAIN", "CERT|ROOT"],
+        )
+        self.assertEqual(sum(frame.startswith("CERT|CHAIN|") for frame in frames), 2)
+
     def test_rejects_unbounded_chain_and_identity_values(self):
         _csr, cert, intermediate, root, _fingerprint = chain_payload()
         with self.assertRaisesRegex(ValueError, "at most two intermediates"):

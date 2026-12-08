@@ -70,8 +70,9 @@ def main() -> int:
 
         django.setup()
 
-        from platform_core.devices.step_ca import StepCaConfig, StepCaIssuer
+        from platform_core.devices.step_ca import StepCaConfig, StepCaIssuer, StepCaTrustVerifier
         from validate_lab_certificate import validate_lab_certificate_chain
+        from platform_core.devices.enrollment import MAX_DEVICE_CHAIN_CERTIFICATES
 
         csr_pem, key = build_csr(args.device_id)
         config = StepCaConfig(
@@ -97,7 +98,20 @@ def main() -> int:
             list(issued.chain_pem),
             args.device_id,
         )
-        print(f"issued serial={issued.certificate_serial_number} chain={len(issued.chain_pem)}")
+        # Prove the backend trust verifier accepts the real CA chain and that the
+        # issued chain is within the A3 firmware bound (root + up to two intermediates).
+        verifier = StepCaTrustVerifier(root_path)
+        if not verifier.verify_chain(
+            certificate_pem=issued.certificate_pem, chain_pem=issued.chain_pem
+        ):
+            raise SystemExit("backend trust verifier rejected the issued real-CA chain")
+        if len(issued.chain_pem) > MAX_DEVICE_CHAIN_CERTIFICATES:
+            raise SystemExit("issued chain exceeds the A3 firmware certificate-chain bound")
+        print(
+            f"issued serial={issued.certificate_serial_number} chain={len(issued.chain_pem)} "
+            f"(<= {MAX_DEVICE_CHAIN_CERTIFICATES} CA certificates)"
+        )
+        print("backend trust verifier: OK (real CA root pinned, TLS trust validated)")
         print(
             "profile valid: "
             f"subject={certificate.subject.rfc4514_string()} "

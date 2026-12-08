@@ -23,6 +23,7 @@ These decisions establish the starting point. Material changes require a documen
 | ADR-017 | PostgreSQL RLS is the database enforcement boundary | Authenticated requests bind tenant and user context with transaction-local settings; tenant tables use ENABLE and FORCE ROW LEVEL SECURITY. RLS has no platform-admin bypass; privileged tenant operations bind the target tenant explicitly. Application runtime uses a non-owner role without superuser or BYPASSRLS. |
 | [ADR-018](adr-018-self-hosted-mosquitto.md) | Self-hosted Eclipse Mosquitto for device connectivity | Owner-selected self-hosted Mosquitto broker with mandatory mTLS, registry-backed device identity, deny-by-default per-device topic authorization, separate PKI, and a broker-neutral integration boundary. |
 | [ADR-019](adr/0019-device-pki-trust-boundary.md) (Proposed) | Device PKI trust boundary and enrollment ownership | Preserve platform-authorized enrollment, strict identity validation, CA-neutral recoverable issuance, and pending Registry binding; defer CA product, bootstrap trust, and production operator decisions. |
+| [ADR-020](decisions/ADR-020-a3-certificate-chain-bounds.md) | A3 device certificate chain bound of 3 CA certificates | Root + up to two intermediates matches the ESP32 frame parser and bounded buffers; the backend rejects wider chains fail-closed rather than enlarging firmware buffers speculatively. |
 
 ## Confirmed product decisions
 
