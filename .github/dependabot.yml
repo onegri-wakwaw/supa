@@ -1,0 +1,44 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    labels: [dependencies, python]
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    labels: [dependencies, android]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    labels: [dependencies, containers]
+  - package-ecosystem: docker
+    directory: /infrastructure/a3-lab
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    labels: [dependencies, containers]
+  - package-ecosystem: docker
+    directory: /infrastructure/pki/step-ca/poc
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    labels: [dependencies, containers]
+  - package-ecosystem: docker
+    directory: /infrastructure/mqtt/poc/plugin
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    labels: [dependencies, containers]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    labels: [dependencies, ci]
