@@ -1,559 +1,365 @@
-# M5.2.1-A3 — Physical Test Runbook: ESP32 Live Certificate Session to Mosquitto mTLS
+# M5.2.1-A3 — Physical Test Runbook and Readiness Gate
 
-**Status (2026-12-08):** DRAFT — based on implementation head `a7ab9f409bba7dfe9558c3a44020f394803175e3`.  
-This runbook describes the **physical** A3 test procedure. It does **not** claim physical execution has occurred; no board flash/erase/reset/serial-provisioning/eFuse operation has been authorized. PR #13 remains OPEN, Draft, unmerged.
+**Status: NO-GO for physical execution (2026-12-08).**
+
+This is an audited readiness document, not authorization to operate the ESP32. The A3 software slice builds and host/CI tests pass, but the current MQTT harness and helper are not yet wired into a runnable physical-device topology. Do not start the A3 live helper against the board until every blocker in `4 is closed and the operator has separately authorized the exact hardware procedure.
+
+PR #13 remains OPEN, Draft, and unmerged. This document does not authorize flash, erase, reset, power-cycle, serial provisioning write, eFuse changes, Flash Encryption, Secure Boot, production CA, production credentials, or production tenant use.
 
 ---
 
-## 0. Safety & Scope Boundaries
+## 1. Scope and safety
 
-| Rule | Enforcement |
+A3 physical acceptance must demonstrate on the actual ESP32:
+
+1. A fresh P-256 private key is generated and retained by the ESP32.
+2. The matching fresh CSR is submitted once through the token-bound backend API.
+3. The isolated step-ca issues a certificate for that CSR.
+4. The public certificate chain is returned to the ESP32.
+5. Firmware validates chain, identity, validity, extensions, and key-pair match, then installs the certificate in RAM.
+6. The ESP32 performs TLS client authentication to isolated Mosquitto using that same retained private key.
+7. The broker maps the exact client-certificate fingerprint to the intended device identity.
+8. Own-topic MQTT operations succeed; cross-device and cross-tenant operations are denied.
+9. Session cleanup is observed without claiming forensic zeroization.
+
+The A1 CSR previously uploaded is not reusable: its matching RAM-only private key was cleared during A1 teardown. A3 must generate a new CSR in the same live session that later installs and uses the certificate.
+
+### Explicit safety rules
+
+- No idf.py flash, esptool write_flash, erase_flash, serial provisioning write, reset, or power-cycle under this runbook.
+- Do not change eFuses or enable Flash Encryption/Secure Boot.
+- Use only disposable lab CA, broker, database, and tenant/device fixtures.
+- Never put Wi-Fi passwords, enrollment tokens, private keys, PoP, or CA passwords in command-line arguments, environment variables, shell history, logs, or Git.
+- Enrollment token is entered only through the helper's hidden /dev/tty prompt.
+- Wi-Fi password is entered only through the helper's hidden TTY prompt.
+- CRC32 on SUPA1 frames is error detection, not authentication or encryption.
+- Host tests, CI, and synthetic CA/broker tests are not physical-device evidence.
+
+---
+
+## 2. Verified implementation facts
+
+Checked against source at the audit head:
+
+| Component | Actual behavior |
 |---|---|
-| No board flash, erase, reset, serial provisioning write | This runbook does not contain `idf.py flash` or `esptool.py erase_flash`. Operator must obtain separate scope-specific authorization before any write to the board. |
-| No eFuse modification, Flash Encryption, Secure Boot | `profiles/lab-safe/sdkconfig.defaults` has all three explicitly disabled (`=n`). Do not change. |
-| No production CA / credentials / tenant | Only the disposable step-ca POC (section 2) and the isolated Mosquitto POC (section 3) are used. All material in `infrastructure/pki/step-ca/poc/state/` and `infrastructure/mqtt/poc/` is disposable. |
-| CSR from A1 is **not reusable** | The A1 CSR was captured during an earlier session; its private key was cleared by the A1 session-end path (`END|<digest>` teardown). A fresh CSR must be generated in this A3 session. |
-| Evidence handling | Never log private keys, enrollment tokens, Wi-Fi passwords, PoP, or CA secrets. Redact or zeroize in captured logs. |
-| Branch discipline | Work on `feat/m5.2.1-phase-a-esp32-poc` only. Do not push to `main`. Do not merge PR #13. |
+| A3 helper | firmware/m5_2_1_phase_a/tools/send_a3_live_session.py |
+| Serial speed | Fixed at 115200 baud |
+| Wi-Fi input | Interactive SSID; password read from hidden TTY; no CLI/env password option |
+| Enrollment token | Read from hidden controlling TTY after CSR reception |
+| API URL | validate_api_base_url() requires HTTPS; rejects URL credentials, query, and fragment |
+| API TLS trust | --api-ca-file is required with --api-base-url and must trust the HTTPS API server certificate |
+| Device CA trust | --root is the pinned root for the issued device certificate chain |
+| Broker trust | --broker-ca is the CA used by ESP32 to validate the Mosquitto server certificate |
+| Broker endpoint | --broker-host, --broker-port, and --broker-server-name are passed to firmware |
+| Certificate source | API mode uses --api-base-url and --api-ca-file; offline mode requires --certificate and one or more --chain |
+| Device key | Generated by ESP32; host helper sends public certificate material only |
+| Certificate chain | Host validates identity/profile and CSR public-key binding before sending bounded DER frames |
+| Token lifetime | Enrollment authorization is 15 minutes; chain retrieval also enforces expiry |
+| Polling | Helper submits CSR once and polls the same durable intent; ambiguous submission must be reconciled, never blindly resubmitted |
+
+### Actual helper options
+
+The parser accepts:
+- --port
+- --baud
+- --device-id
+- --csr-output (required by parser)
+- --root
+- --broker-ca
+- --broker-host
+- --broker-port
+- --broker-server-name
+- --tenant-id
+- --peer-device-id
+- --other-tenant-id
+- --api-base-url
+- --api-ca-file
+- --intent-timeout
+
+It does not accept --ssid, --password, --ca-file, or --enrollment-token.
+
+**Helper defect:** --csr-output is required by the parser, but the audited main() path does not write the received CSR to that path. Fix and test this before physical execution; do not rely on this option to preserve CSR evidence.
 
 ---
 
-## 1. Prerequisites & Dependencies
+## 3. Firmware build (does not write to the board)
 
-### 1.1 Host machine
-- Linux (tested on Ubuntu 24.04) with Docker Engine + Compose v2
-- USB-UART adapter (CP210x / FTDI / ESP32 built-in) appearing as `/dev/ttyUSB0` (or adjust in commands)
-- User in `dialout` group for serial access
-- Python 3.11+ with `cryptography`, `pyserial` (installed in virtualenv or CI container)
+Run from repository root:
 
-### 1.2 ESP32 board
-- ESP32 DevKitC / ESP32-WROVER / ESP32-WROOM with 4 MB flash
-- Currently running the **lab-safe** firmware from the A3 implementation (see build in §2)
-- Physical USB cable connected; no other firmware running
+~~~bash
+cd firmware/m5_2_1_phase_a
 
-### 1.3 Network isolation
-- Host `127.0.0.1` only for step-ca (`19443`) and Mosquitto (`18883`)
-- No outbound internet required after Docker images are pulled
-- No production broker, no production CA reachable
-
-### 1.4 Software versions (pinned)
-| Component | Version | Source |
-|---|---|---|
-| ESP-IDF | v5.5.2 | `espressif/idf:v5.5.2` Docker image |
-| step-ca | 0.30.2 | `smallstep/step-ca:0.30.2` |
-| step CLI | 0.30.2 | GitHub release tarball SHA-256 `abf5ffe9a39c01c7b4e777d50a96f30f33f5bd8eeafa2dfeef22b8a4abeee14a` |
-| Mosquitto | 2.1.4 | `eclipse-mosquitto:2.1.4-alpine` |
-| Plugin build base | alpine:3.24 | Builds against exact Mosquitto 2.1.4 headers (SHA-256 `11de1aac1a700a85031e744ad6a93661835d8e716bc21d1e40c94eb507b670ef`) |
-
----
-
-## 2. Firmware Build (Lab-safe A3 Profile)
-
-### 2.1 Build inside ESP-IDF container
-```bash
-cd /tmp/supa-m521-phase-a/firmware/m5_2_1_phase_a
-
-# Clean previous builds (different container paths can leave stale CMake cache)
-docker run --rm -v /tmp/supa-m521-phase-a:/workspace \
+docker run --rm \
+  -v "$PWD/../..:/workspace" \
   -w /workspace/firmware/m5_2_1_phase_a \
   -e IDF_PATH=/opt/esp/idf \
   espressif/idf:v5.5.2 \
   bash -lc '
-    set -e
+    set -euo pipefail
     . "$IDF_PATH/export.sh" >/dev/null 2>&1
-    rm -rf build/lab-safe build/production-security
     python tools/build_profile.py --profile lab-safe build
     python tools/check_bootloader_margin.py \
       --build-dir build/lab-safe \
       --sdkconfig build/lab-safe/sdkconfig \
       --partition-csv profiles/lab-safe/partitions.csv
   '
-```
+~~~
 
-### 2.2 Expected artifacts
-| Artifact | Path | Expected size / margin |
-|---|---|---|
-| Application binary | `build/lab-safe/supa_m521_phase_a.bin` | ~0xCA380 bytes (≈828 KB) |
-| Bootloader | `build/lab-safe/bootloader/bootloader.bin` | 0x66C0 bytes; headroom ≥ 0x940 |
-| Partition table | `build/lab-safe/partition_table/partition-table.bin` | profiles/lab-safe/partitions.csv |
+Expected artifacts:
+- build/lab-safe/supa_m521_phase_a.bin
+- build/lab-safe/bootloader/bootloader.bin
+- build/lab-safe/partition_table/partition-table.bin
 
-### 2.3 Partition table (lab-safe)
-```
-# profiles/lab-safe/partitions.csv
-nvs,      data, nvs,     , 0x6000,
-phy_init, data, phy,     , 0x1000,
-factory,  app,  factory, , 0x200000,
-```
-Factory partition = 2 MB; application must leave ≥ 0x100000 headroom for OTA (not used in lab-safe).
+Use only the lab-safe profile. Do not build or flash production-security for this physical POC. A successful build does not authorize flashing.
 
-### 2.4 Key sdkconfig flags (lab-safe)
-```
-CONFIG_SUPA_PROFILE_LAB_SAFE=y
-CONFIG_SECURE_FLASH_ENC_ENABLED=n
-CONFIG_SECURE_BOOT_V2_ENABLED=n
-CONFIG_ESP_PROTOCOMM_SUPPORT_SECURITY_VERSION_2=n
-CONFIG_NVS_ENCRYPTION=n
-CONFIG_LOG_DEFAULT_LEVEL_INFO=y
-CONFIG_IDF_TARGET="esp32"
-```
+Record hashes:
+
+~~~bash
+sha256sum build/lab-safe/supa_m521_phase_a.bin \
+  build/lab-safe/bootloader/bootloader.bin \
+  build/lab-safe/partition_table/partition-table.bin
+~~~
 
 ---
 
-## 3. Backend & Infrastructure Startup
+## 4. Physical execution blockers — all must be closed first
 
-### 3.1 Start isolated step-ca
-```bash
-cd /tmp/supa-m521-phase-a
+<badge>NO-GO</badge>
+
+### 4.1 Mosquitto harness is ephemeral
+
+infrastructure/mqtt/poc/run.sh creates its work directory with mktemp -d. Its EXIT trap removes the broker container and the entire work directory. It is a finite 15-check test harness, not a persistent broker launcher. The certificate, CRL, binding map, ACL, and private fixture material disappear when the process exits.
+
+Do not tell the operator to run run.sh and then use the resulting broker as if it remains available.
+
+### 4.2 Broker listener is loopback-only
+
+The harness publishes 127.0.0.1:$PORT:18883. ESP32 loopback refers to the ESP32 itself, not the laptop. A physical session needs a broker address reachable from the ESP32 over the lab LAN, with a narrowly scoped host-interface bind and firewall rule. Do not expose the listener on all interfaces or the public internet.
+
+### 4.3 Broker server certificate SAN does not match SNI
+
+The current generated server certificate has SAN entries for localhost and 127.0.0.1. The A3 helper/runbook uses mqtt-poc.local as --broker-server-name; firmware sets this as the TLS hostname. Hostname verification therefore cannot pass with the current certificate. A dedicated POC server certificate must include the exact DNS SAN used for SNI.
+
+### 4.4 Broker trusts the wrong client CA
+
+The current broker cafile points to the Mosquitto POC's own generated CA. The live device certificate is issued by the separate step-ca POC. The broker must trust the device-issuing CA (or an explicitly composed trust bundle), while the ESP32 separately trusts the broker server CA through --broker-ca. These are two different TLS trust directions.
+
+### 4.5 Registry fingerprint binding is synthetic
+
+The current harness creates a binding map from synthetic Device A/Device B fixture certificates. It does not add the fingerprint of the newly issued ESP32 certificate. The broker plugin will reject a valid step-ca-issued device certificate until an explicit, audited binding maps that exact certificate fingerprint to the intended Registry device UUID.
+
+The ACL fixture must also contain the actual intended tenant/device topic permissions. Do not assume synthetic fixture IDs match backend Registry records.
+
+### 4.6 Backend HTTPS endpoint is not provisioned
+
+The helper refuses HTTP. It needs an HTTPS API URL and a separate CA file that validates the API server's TLS certificate. The step-ca root used for the device certificate chain is not automatically the API TLS trust anchor. The current backend run instructions do not provision or start a TLS-terminating API endpoint. Do not replace HTTPS with HTTP or disable certificate verification.
+
+### 4.7 CSR evidence output is not implemented
+
+The helper requires --csr-output but does not currently write the CSR there. Fix and test this behavior, or remove the option and define a separate safe evidence capture mechanism, before using the helper.
+
+### Exit criteria for `4
+
+Physical A3 remains NO-GO until all of the following exist and are tested:
+
+- Persistent, disposable Mosquitto POC mode with explicit cleanup.
+- LAN-reachable broker listener bound only to the chosen host LAN address.
+- Broker server certificate with the exact configured DNS SAN.
+- Broker trust bundle that validates step-ca-issued client certificates.
+- Deterministic, auditable binding of the actual issued certificate fingerprint to the correct device UUID and tenant ACL.
+- Working HTTPS backend API endpoint and its independent trust CA file.
+- Tested CSR evidence-output path.
+- Regression tests and green CI for every code/configuration change.
+
+---
+
+## 5. CA and backend preparation (only after `4 is closed)
+
+The isolated step-ca initializer can be run with:
+
+~~~bash
 bash infrastructure/pki/step-ca/poc/setup.sh --reset
-# Wait for: "Isolated step-ca is healthy on https://localhost:19443"
-```
-This creates `infrastructure/pki/step-ca/poc/state/` with:
-- `certs/root_ca.crt` (pinned trust anchor)
-- `secrets/ca-password`, `secrets/provisioner-password` (disposable)
-- `templates/supa-device-leaf.tpl` (enforces device profile: CN=UUID, single URI SAN, P-256, digitalSignature-only KU, clientAuth-only EKU)
+~~~
 
-### 3.2 Start isolated Mosquitto with Registry-binding plugin
-```bash
-cd /tmp/supa-m521-phase-a/infrastructure/mqtt/poc
+Expected health URL: https://localhost:19443.
 
-# Build plugin image (first time only; cached after)
-docker build -t supa-mqtt-poc-plugin:2.1.4 plugin/
+The step-ca POC is used by the host/backend issuance path; the ESP32 does not connect directly to step-ca. Do not expose the CA listener to the LAN.
 
-# Run full POC harness (generates fixtures, renders ACL+bindings, starts broker)
-# The harness expects Mosquitto clients on PATH; use docker wrappers if not installed:
-mkdir -p /tmp/opencode/mqtt-bin
-cat > /tmp/opencode/mqtt-bin/mosquitto_pub <<'EOF'
-#!/bin/sh
-exec docker run --rm --network host --user 0:0 -v /tmp:/tmp:ro eclipse-mosquitto:2.1.4-alpine mosquitto_pub "$@"
-EOF
-cat > /tmp/opencode/mqtt-bin/mosquitto_sub <<'EOF'
-#!/bin/sh
-exec docker run --rm --network host --user 0:0 -v /tmp:/tmp:ro eclipse-mosquitto:2.1.4-alpine mosquitto_sub "$@"
-EOF
-chmod +x /tmp/opencode/mqtt-bin/mosquitto_pub /tmp/opencode/mqtt-bin/mosquitto_sub
+Run the backend against the intended disposable test database and a Platform Admin fixture authorized to create an enrollment authorization. Use the repository's actual fixture/bootstrap mechanism; do not copy guessed emails, tenant slugs, or UUIDs from examples.
 
-PATH=/tmp/opencode/mqtt-bin:$PATH bash run.sh
-# Wait for: "M5.2.0 MQTT POC passed: 15 checks"
-```
-**Harness does:**
-1. Generates disposable CA + two device certificates (Device A, Device B) + expired/revoked/unregistered fixtures
-2. Seeds disposable SQLite Registry (`registry.db`) with two tenants, active assignments, validated credentials
-3. Renders ACL file + fingerprint-to-device binding map (`cert_bindings.initial`)
-4. Starts Mosquitto with plugin + ACL file plugin
-5. Runs 15 assertions (see §8)
+Create a fresh authorization immediately before the A3 session. Verify:
 
-**Broker endpoints (for ESP32):**
-- Host: `127.0.0.1` (from container network `host` mode)
-- Port: `18883`
-- TLS: required, CA = `infrastructure/mqtt/poc/state/ca.crt` (generated by harness)
-- SNI: `mqtt-poc.local` (set in `run.sh` as `server_name`)
+- Device UUID is the immutable Registry UUID supplied to the helper.
+- Device has exactly the intended active tenant assignment.
+- Device lifecycle is eligible for provisioning.
+- Authorization is bound to that tenant/device.
+- Expiry is approximately 15 minutes from creation.
+- Plaintext token is shown only once and entered into the helper's hidden TTY prompt.
 
-### 3.3 Prepare enrollment authorization (Platform Admin)
-```bash
-# In a separate terminal, with Django environment:
-export DJANGO_DB_NAME=/tmp/opencode/a3-test.sqlite3
-export DJANGO_SETTINGS_MODULE=config.settings
-cd /tmp/supa-m521-phase-a/backend
-python manage.py shell -c "
-import uuid
-from platform_core.devices.enrollment import create_enrollment_authorization
-from platform_core.models import User, Tenant, Device, DeviceAssignment, DeviceAssignmentStatus, DeviceLifecycleStatus, DeviceStatus
-from platform_core.devices.services import register_device, transition_device_lifecycle, reassign_device
-from django.utils import timezone
-
-# Create/reuse tenant, device, assignment (adapt UUIDs to your test fixtures)
-tenant = Tenant.objects.get(slug='test-tenant')  # or create
-device = Device.objects.get(id='<DEVICE_UUID>')  # must match firmware DEVICE|<uuid>
-assignment = DeviceAssignment.objects.get(device=device, tenant=tenant, status=DeviceAssignmentStatus.ACTIVE)
-platform_admin = User.objects.get(email='platform-admin@example.test')
-
-auth, token = create_enrollment_authorization(
-    actor=platform_admin,
-    tenant_id=tenant.id,
-    device_id=device.id,
-    idempotency_key='a3-physical-' + uuid.uuid4().hex[:16],
-)
-print('AUTH_ID=', auth.id)
-print('TOKEN=', token)
-print('EXPIRES=', auth.expires_at.isoformat())
-"
-```
-**Save the token** — it is shown once, hidden input in the real helper. Token format: `supa1.<base64>`.
+The API TLS endpoint must be reachable from the host running the helper, use HTTPS, and present a certificate valid for the URL hostname. Supply its independent trust file through --api-ca-file.
 
 ---
 
-## 4. Physical Session Sequence Diagram
+## 6. Mosquitto host regression versus physical broker
 
-```
-┌─────────────┐     ┌──────────────────┐     ┌──────────────────┐     ┌────────────┐     ┌──────────────┐
-│   ESP32     │     │   Host Helper    │     │  Backend API     │     │  step-ca   │     │  Mosquitto   │
-│ (lab-safe)  │     │ send_a3_live_    │     │ (Django)         │     │ (POC)      │     │ (POC + plugin)│
-│             │     │ session.py       │     │                  │     │            │     │              │
-└──────┬──────┘     └────────┬─────────┘     └────────┬─────────┘     └─────┬──────┘     └──────┬─────────┘
-       │                     │                      │                  │               │
-       │ 1. DEVICE|<uuid>    │                      │                  │               │
-       │◀────────────────────│                      │                  │               │
-       │                     │                      │                  │               │
-       │ 2. Generate P-256  │                      │                  │               │
-       │    key in RAM      │                      │                  │               │
-       │    Create CSR      │                      │                  │               │
-       │                     │                      │                  │               │
-       │ 3. CSR|<pem>        │                      │                  │               │
-       │    CSR_DIGEST|<sha> │                      │                  │               │
-       │────────────────────▶│                      │                  │               │
-       │                     │                      │                  │               │
-       │                     │ 4. Validate CSR    │                  │               │
-       │                     │    locally         │                  │               │
-       │                     │                      │                  │               │
-       │                     │ 5. Read token      │                  │               │
-       │                     │    (hidden TTY)    │                  │               │
-       │                     │                      │                  │               │
-       │                     │ 6. POST CSR+token  │                  │               │
-       │                     │───────────────────▶│                  │               │
-       │                     │                      │ 7. issue()     │               │
-       │                     │                      │  token + /sign │               │
-       │                     │                      │───────────────▶│               │
-       │                     │                      │                  │ 8. cert+chain │
-       │                     │                      │◀────────────────│               │
-       │                     │                      │ 9. verify chain  │               │
-       │                     │                      │    bind credential           │
-       │                     │                      │                  │               │
-       │                     │ 10. poll intent    │                  │               │
-       │                     │◀───────────────────│                  │               │
-       │                     │                      │                  │               │
-       │ 11. CERT|LEAF|b64  │                      │                  │               │
-       │     CERT|CHAIN|b64 │                      │                  │               │
-       │     CERT|ROOT|b64  │                      │                  │               │
-       │     CERT|BROKER|b64│                      │                  │               │
-       │     BROKER|host|p|s│                      │                  │               │
-       │     TOPICS|t|p|o   │                      │                  │               │
-       │     COMMIT|digest  │                      │                  │               │
-       │◀────────────────────│                      │                  │               │
-       │                     │                      │                  │               │
-       │ 12. Validate chain │                      │                  │               │
-       │     key match      │                      │                  │               │
-       │     Install in RAM │                      │                  │               │
-       │                     │                      │                  │               │
-       │ 13. CERT_VALIDATED │                      │                  │               │
-       │────────────────────▶│                      │                  │               │
-       │                     │                      │                  │               │
-       │ 14. mTLS connect   │                      │                  │               │
-       │     (s_device_key  │                      │                  │               │
-       │      + leaf+chain) │                      │                  │               │
-       │───────────────────▶│                      │                  │               │
-       │                     │                      │                  │ 15. Plugin:   │
-       │                     │                      │                  │    fingerprint│
-       │                     │                      │                  │    → device   │
-       │                     │                      │                  │    → username │
-       │                     │                      │                  │    ACL check  │
-       │                     │                      │                  │               │
-       │ 16. MQTT pub/sub   │                      │                  │               │
-       │     own/cross      │                      │                  │               │
-       │───────────────────▶│                      │                  │               │
-       │                     │                      │                  │               │
-       │ 17. MQTT_TEST_OK   │                      │                  │               │
-       │────────────────────▶│                      │                  │               │
-       │                     │                      │                  │               │
-       │ 18. Teardown &     │                      │                  │               │
-       │     zeroize        │                      │                  │               │
-       │     ESP restart    │                      │                  │               │
-```
+The existing harness remains a disposable host-only regression test:
+
+~~~bash
+bash infrastructure/mqtt/poc/run.sh
+~~~
+
+It must report 15 checks passed. It then cleans up its broker and temporary material. This result does not prepare a physical broker.
+
+Before physical A3, the persistent broker mode must provide:
+
+1. Protected lab-only server certificate and private key.
+2. Server certificate SAN exactly matching --broker-server-name.
+3. ESP32-reachable broker IP and port.
+4. Mosquitto cafile trusts the step-ca device issuer.
+5. ESP32 receives the broker server CA through --broker-ca.
+6. Plugin binding map includes the live device certificate SHA-256 fingerprint and exact Registry device UUID.
+7. ACL grants the device only its own tenant/device topic paths.
+8. Cross-device and cross-tenant test identities/topics are distinct and valid.
+9. Broker logs and state are retained only for the test and sanitized before evidence export.
+
+The host-only 15-check test must retain its existing security meaning and continue passing after physical mode is added.
 
 ---
 
-## 5. Operator Action Sequence
+## 7. Correct helper invocation template (not executable until `4 is closed)
 
-### Step 0 — Verify prerequisites
-- [ ] ESP32 powered, USB-UART enumerated as `/dev/ttyUSB0` (or note actual device)
-- [ ] Firmware `build/lab-safe/supa_m521_phase_a.bin` exists (fresh build from §2)
-- [ ] step-ca healthy on `https://localhost:19443`
-- [ ] Mosquitto POC running, 15 checks passed
-- [ ] Enrollment token captured from §3.3
+This is the correct option shape according to the current parser. Replace placeholders only after physical prerequisites are closed. Do not type angle-bracket placeholders literally.
 
-### Step 1 — Start host helper (A3 live session)
-```bash
-cd /tmp/supa-m521-phase-a/firmware/m5_2_1_phase_a/tools
-
-# The helper runs the full A1 + A3 sequence:
-# - sends DEVICE|<uuid>
-# - sends WIFI|<ssid_hex>|<pass_hex>
-# - sends TIME|<unix_ms>
-# - receives CSR|<pem> + CSR_DIGEST|<sha256>
-# - submits CSR via token-scoped API
-# - polls until BOUND
-# - sends certificate frames (base64-DER)
-# - waits for MQTT_TEST_OK
-
-# Required args:
-#   --port /dev/ttyUSB0
-#   --baud 115200
-#   --device-id <DEVICE_UUID>        (must match Registry Device)
-#   --ssid <WIFI_SSID>
-#   --password <WIFI_PASSWORD>
-#   --api-base-url http://localhost:8000  (or backend host:port)
-#   --ca-file infrastructure/pki/step-ca/poc/state/certs/root_ca.crt
-#   --broker-host 127.0.0.1
-#   --broker-port 18883
-#   --broker-server-name mqtt-poc.local
-#   --tenant-id <TENANT_UUID>
-#   --peer-device-id <PEER_DEVICE_UUID>    (Device B for cross-device test)
-#   --other-tenant-id <OTHER_TENANT_UUID>  (Tenant B for cross-tenant test)
-#   --enrollment-token <TOKEN_FROM_3.3>
-
-python send_a3_live_session.py \
-  --port /dev/ttyUSB0 \
+~~~bash
+python firmware/m5_2_1_phase_a/tools/send_a3_live_session.py \
+  --port /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0 \
   --baud 115200 \
-  --device-id <DEVICE_UUID> \
-  --ssid <WIFI_SSID> \
-  --password <WIFI_PASSWORD> \
-  --api-base-url http://localhost:8000 \
-  --ca-file ../../../infrastructure/pki/step-ca/poc/state/certs/root_ca.crt \
-  --broker-host 127.0.0.1 \
+  --device-id "$DEVICE_UUID" \
+  --csr-output /tmp/a3-evidence/device.csr.pem \
+  --root infrastructure/pki/step-ca/poc/state/certs/root_ca.crt \
+  --broker-ca "$BROKER_SERVER_CA_PEM" \
+  --broker-host "$BROKER_LAN_IP" \
   --broker-port 18883 \
   --broker-server-name mqtt-poc.local \
-  --tenant-id <TENANT_UUID> \
-  --peer-device-id <DEVICE_B_UUID> \
-  --other-tenant-id <TENANT_B_UUID> \
-  --enrollment-token <TOKEN>
-```
+  --tenant-id "$TENANT_UUID" \
+  --peer-device-id "$PEER_DEVICE_UUID" \
+  --other-tenant-id "$OTHER_TENANT_UUID" \
+  --api-base-url "$A3_HTTPS_API_URL" \
+  --api-ca-file "$A3_API_TLS_CA_PEM"
+~~~
 
-**Token input note:** The helper reads the token from `/dev/tty` with echo disabled. If running in a scripted context, pipe via a TTY (e.g., `expect`) or run interactively.
+Input behavior:
 
-### Step 2 — Monitor serial output (second terminal)
-```bash
-# Capture sanitized log (no private keys, tokens, passwords)
-screen -L -Logfile /tmp/a3-session-$(date +%s).log /dev/ttyUSB0 115200
-# or
-cu -l /dev/ttyUSB0 -s 115200 2>&1 | tee /tmp/a3-session-$(date +%s).log
-```
+1. Helper opens the serial port and waits for Lab-safe firmware.
+2. It sends the Registry device UUID.
+3. It prompts for Wi-Fi SSID, then reads the Wi-Fi password with terminal echo disabled.
+4. It asks the operator to type SYNC to authorize the host's current UTC timestamp for this boot.
+5. It receives a fresh CSR from ESP32.
+6. It prompts for the one-time enrollment token with terminal echo disabled.
+7. It submits the CSR once, prints the durable intent ID, and polls that same intent.
+8. It validates the returned public certificate material and sends bounded certificate frames.
+9. It waits for all expected positive and negative MQTT status results.
 
-**Expected status lines from ESP32 (SUPA1|...|<CRC32>):**
-| Line | Meaning | PASS criteria |
-|---|---|---|
-| `SUPA1|READY` | A1 device identity accepted | Appears after `DEVICE|` |
-| `SUPA1|WIFI_CONNECTED` | Wi-Fi associated | After `WIFI|` frame |
-| `SUPA1|TIME_SYNCED` | UTC time set | After `TIME|` frame |
-| `SUPA1|CSR_READY` | CSR generated, key in RAM | CSR + digest emitted |
-| `SUPA1|CSR_DIGEST|<sha256>` | Digest bound to CSR DER | Host must match |
-| `SUPA1|CERT_VALIDATED` | Chain validated, key matched, installed | After COMMIT frame |
-| `SUPA1|MQTT_CONNECTED` | TLS handshake + plugin auth OK | mTLS + fingerprint binding |
-| `SUPA1|MQTT_OWN_SUB_OK` | Subscribed to own command topic | Device A → `platform/<T>/devices/<A>/command` |
-| `SUPA1|MQTT_CROSS_DEVICE_SUB_DENIED` | Cross-device subscription rejected | Device A → Device B topic |
-| `SUPA1|MQTT_CROSS_TENANT_SUB_DENIED` | Cross-tenant subscription rejected | Device A → Tenant B topic |
-| `SUPA1|MQTT_OWN_PUB_OK` | Published to own telemetry | Device A → own telemetry topic |
-| `SUPA1|MQTT_CROSS_DEVICE_PUB_DENIED` | Cross-device publish rejected | Device A → Device B telemetry |
-| `SUPA1|MQTT_CROSS_TENANT_PUB_DENIED` | Cross-tenant publish rejected | Device A → Tenant B telemetry |
-| `SUPA1|MQTT_TEST_OK` | All MQTT checks passed | Final success marker |
-
-### Step 3 — Verify backend state
-```bash
-# After MQTT_TEST_OK, check intent status:
-python manage.py shell -c "
-from platform_core.devices.models import DeviceIssuanceIntent, EnrollmentIntentStatus
-intent = DeviceIssuanceIntent.objects.get(id='<INTENT_ID>')
-print('status=', intent.status)
-print('bound_credential=', intent.bound_credential_id)
-print('cert_fingerprint=', intent.certificate_fingerprint)
-"
-# Expected: status=BOUND, bound_credential=<uuid>, cert_fingerprint=<sha256>
-```
-
-### Step 4 — Verify Mosquitto binding
-```bash
-# Check that the fingerprint appears in the binding map:
-cat /tmp/mqtt-poc-*/cert_bindings.initial | grep <EXPECTED_FINGERPRINT>
-# Should show: <fingerprint> <DEVICE_UUID>
-```
-
-### Step 5 — Teardown & cleanup
-- Host helper exits after `MQTT_TEST_OK` (or timeout/failure)
-- ESP32 runs `cleanup_session_resources()` → zeroizes keys, certificates, Wi-Fi config, restarts via `esp_restart()`
-- **Do not** power-cycle the board; let the firmware restart cleanly
-- Capture the post-restart log to confirm no secrets remain in output
+Do not use shell variables containing secrets. Variables above are identifiers, addresses, or file paths only. This command is a template, not a GO signal while `4 remains open.
 
 ---
 
-## 6. PASS/FAIL Criteria per Stage
+## 8. Expected physical status and acceptance criteria
+
+The host helper waits for these statuses in order:
+
+- SUPA1|CERT_VALIDATED
+- SUPA1|MQTT_CONNECTED
+- SUPA1|MQTT_OWN_SUB_OK
+- SUPA1|MQTT_CROSS_DEVICE_SUB_DENIED
+- SUPA1|MQTT_CROSS_TENANT_SUB_DENIED
+- SUPA1|MQTT_OWN_PUB_OK
+- SUPA1|MQTT_CROSS_DEVICE_PUB_DENIED
+- SUPA1|MQTT_CROSS_TENANT_PUB_DENIED
+- SUPA1|MQTT_TEST_OK
+
+A stage passes only when the physical ESP32 emits the expected status and the host helper verifies the expected protocol result. Host-generated certificates, simulated UART, synthetic fixtures, or CI runs cannot satisfy this criterion.
 
 | Stage | PASS | FAIL |
 |---|---|---|
-| **Build** | `lab-safe` binary built; bootloader headroom ≥ 0x940; app size ≤ 0x135C80 | Build error, margin violation |
-| **step-ca health** | `step ca health` returns OK; root cert served | Health check fails |
-| **Mosquitto POC** | All 15 checks pass (see §8) | Any check fails |
-| **Authorization** | Token issued; `expires_at` = now + 15 min | Token not issued / auth error |
-| **DEVICE frame** | ESP32 emits `READY` | Timeout, CRC error, invalid UUID |
-| **WIFI frame** | ESP32 emits `WIFI_CONNECTED` | Association/auth failure |
-| **TIME frame** | ESP32 emits `TIME_SYNCED` | Time out of bounds |
-| **CSR emission** | `CSR_READY` + valid PEM + matching `CSR_DIGEST` | CSR profile invalid, digest mismatch |
-| **API submission** | HTTP 202/201; intent status READY | HTTP error, validation error |
-| **Issuance polling** | Intent reaches BOUND within ≤ 60 s | Stays READY/IN_PROGRESS, UNKNOWN |
-| **Certificate frames** | All 7 frames sent in order; COMMIT digest matches | Frame order/size/duplicate error |
-| **On-device validation** | `CERT_VALIDATED` emitted | Any validation check fails |
-| **mTLS connect** | `MQTT_CONNECTED` emitted | TLS handshake fail, plugin reject |
-| **Own sub/pub** | `MQTT_OWN_SUB_OK`, `MQTT_OWN_PUB_OK` | Any own-topic denied |
-| **Cross-device deny** | `MQTT_CROSS_DEVICE_SUB_DENIED`, `MQTT_CROSS_DEVICE_PUB_DENIED` | Cross-device allowed |
-| **Cross-tenant deny** | `MQTT_CROSS_TENANT_SUB_DENIED`, `MQTT_CROSS_TENANT_PUB_DENIED` | Cross-tenant allowed |
-| **Final marker** | `MQTT_TEST_OK` emitted | Missing or earlier FAIL |
-| **Teardown** | ESP32 restarts; no secrets in log | Crash, watchdog, secret leak |
+| Firmware build | Lab-safe build and bootloader margin checks pass | Build or margin failure |
+| Authorization | Correct tenant/device; token within 15 minutes | Wrong assignment, ineligible lifecycle, expired token |
+| CSR | Fresh ESP32 CSR; signature/profile and identity valid | Reused A1 CSR, malformed CSR, mismatch |
+| Issuance | One durable intent; issuer result authoritative | Ambiguous result not reconciled |
+| Chain delivery | Correct intent/device; chain terminates at pinned device root | Wrong chain, root, intent, or device |
+| Device validation | ESP32 validates chain/extensions/key match | Any validation failure |
+| mTLS | ESP32 validates broker SAN and broker validates client chain | TLS, SAN, CA, fingerprint, or identity failure |
+| ACL own topic | Own subscription and publish accepted | Own operation denied |
+| ACL negative | Cross-device and cross-tenant subscribe/publish denied | Any unauthorized operation succeeds |
+| Teardown | Firmware reports completion and performs documented cleanup | Crash, watchdog, unexpected secret disclosure |
 
 ---
 
-## 7. Recovery & Failure Procedures
+## 9. Unknown outcomes and recovery
 
-| Failure mode | Action |
-|---|---|
-| **step-ca unhealthy** | `docker compose -f infrastructure/pki/step-ca/poc/compose.yaml restart`; re-run `setup.sh --reset` if state corrupted |
-| **Mosquitto POC fails** | `docker compose -f infrastructure/mqtt/poc/compose.yaml down --remove-orphans`; re-run `run.sh` (fresh fixtures) |
-| **Authorization expired** (15 min) | Issue new authorization (§3.3); restart host helper |
-| **Intent UNKNOWN** (ambiguous issuance) | **Do not resubmit**. Run worker: `python manage.py process_device_issuance --tenant-id <T> --intent-id <I>` to reconcile. If still UNKNOWN, operator must investigate step-ca logs. |
-| **Intent REJECTED** (definitive) | New CSR + new authorization required. |
-| **Certificate validation fails on ESP32** | Check: root CA pin matches, chain order (leaf→intermediate→root), CN/URI SAN, EKU/KU, validity, key-pair match. Host helper logs the frames sent. |
-| **mTLS connect fails** | Verify: broker CA pin, SNI `mqtt-poc.local`, client cert = leaf, client key = `s_device_key` (same as CSR), binding map contains fingerprint. |
-| **MQTT ACL deny on own topic** | Check: Registry binding map has fingerprint→device, ACL file has `topic read/write platform/<T>/devices/<D>/...`, device assignment ACTIVE, credential ACTIVE, not expired. |
-| **Serial timeout / frame CRC error** | Check baud (115200), cable, UART_LINE_SIZE (4096). Restart host helper; ESP32 will be in `READY` state after restart. |
-| **ESP32 crash / watchdog** | Power cycle board; firmware restarts cleanly (keys zeroized). Re-run from Step 1. |
+- **CSR submission network failure:** outcome may be UNKNOWN. Do not submit the CSR again with a new idempotency key. Reconcile the original durable intent.
+- **Intent UNKNOWN:** use the existing issuance worker/reconciliation path. Do not issue another certificate until issuer state is authoritative.
+- **Authorization expired:** understand the prior issuance state first. A new token does not justify duplicating an unknown issuance.
+- **Certificate chain unavailable:** check intent state and authorization expiry. Do not repeatedly submit the CSR.
+- **TLS failure:** verify both trust directions separately: device CA trust at broker, broker CA trust at ESP32, server SAN/SNI, time validity, and fingerprint binding.
+- **ACL failure:** verify the live fingerprint-to-device binding and exact tenant/device ACL. Do not widen ACLs to make the test pass.
+- **UART timeout/frame error:** stop the helper and preserve sanitized logs. Do not reset or power-cycle under this runbook.
+- **ESP32 crash/watchdog:** preserve evidence and stop. Recovery requiring reset/power-cycle needs separate explicit hardware authorization.
+- **step-ca unhealthy:** inspect container health/logs. Do not use --reset after issuance has begun; it destroys CA state and can erase evidence needed to reconcile an UNKNOWN outcome.
 
 ---
 
-## 8. Mosquitto POC 15 Checks (must all pass before physical test)
+## 10. Evidence and cleanup
 
-Run `bash infrastructure/mqtt/poc/run.sh` — all must pass:
+Retain in a restricted lab directory:
 
-| # | Check | Description |
-|---|---|---|
-| 1 | No client certificate rejected | TLS handshake fails without cert |
-| 2 | Untrusted CA rejected | Cert signed by unknown CA rejected |
-| 3 | Expired certificate rejected | Cert past `notAfter` rejected on new connection |
-| 4 | Same-CN unregistered fingerprint rejected | Valid cert, correct CN+SAN, but fingerprint not in Registry → plugin rejects |
-| 5 | Registered fingerprint binds device | Plugin maps fingerprint → device UUID; own-topic publish allowed |
-| 6 | Device B publishes to own topic | Second device works independently |
-| 7 | Backend publisher cannot publish telemetry | Service principal limited to command/config |
-| 8 | Cross-device/cross-tenant publish not delivered | Topic isolation enforced |
-| 9 | Device A subscribes to own command | Subscription allowed |
-| 10 | Device B subscribes to own command | Subscription allowed |
-| 11 | Cross-device subscription denied | Device A cannot sub to Device B topic |
-| 12 | CA-revoked cert rejected on new connection | CRL loaded, handshake fails |
-| 13 | SIGHUP revokes established subscription | Registry revoke → re-render ACL+bindings → SIGHUP → active sub drops |
-| 14 | Registry-revoked fingerprint cannot connect | Binding map updated, new connection rejected |
-| 15 | Registry revocation removes binding on SIGHUP | Plugin reloads empty map on failure (fail-closed) |
+- Firmware binary SHA-256 and build log.
+- Board identity and firmware version (no secrets).
+- Fresh public CSR and CSR SHA-256.
+- Issuance intent ID and non-secret state transitions.
+- Issued public leaf certificate, chain, serial, and SHA-256 fingerprint.
+- Device validation status sequence.
+- Broker server certificate SAN and fingerprint.
+- Sanitized Mosquitto authentication logs.
+- Exact live certificate fingerprint binding and ACL snapshot.
+- MQTT positive/negative result statuses.
+- Start/end timestamps and host UTC synchronization evidence.
 
----
+Never retain private keys, enrollment tokens, Wi-Fi passwords, CA passwords, PoP, or unredacted process/environment dumps in the evidence package.
 
-## 9. Evidence Collection (Sanitized)
+Cleanup must be scoped to disposable lab resources:
 
-| Evidence | Source | Redaction rules |
-|---|---|---|
-| Serial log | `screen -L` / `cu` capture | Remove: token, Wi-Fi password, private key hex, CA secrets. Keep: status lines, timing, frame sequence. |
-| Host helper stdout/stderr | Terminal capture | Token never printed (hidden input). API URLs, intent IDs OK. |
-| Backend intent record | `DeviceIssuanceIntent` query | `csr_pem` (public), `issued_certificate_pem` (public), fingerprint OK. Never log token hash. |
-| step-ca logs | `docker logs supa-step-ca-poc` | No secrets; only request IDs, status. |
-| Mosquitto logs | `docker logs <mqtt-container>` | Client certificate fingerprints OK; no private keys. |
-| Binding map | `cert_bindings.initial/revoked` | Fingerprint → device UUID (public). |
-| Firmware binary hash | `sha256sum build/lab-safe/supa_m521_phase_a.bin` | For reproducibility. |
-
-**Storage:** Save all evidence under `/tmp/a3-evidence-<timestamp>/` with a `README.txt` describing the run.
+- Stop only the named A3 step-ca container and named physical-test Mosquitto container.
+- Preserve state until issuance outcomes are definitive and evidence has been reviewed.
+- Remove disposable CA/broker state only after evidence review and confirmation that no UNKNOWN intent depends on it.
+- Do not issue an ESP32 reset, power-cycle, flash, erase, or serial write as a cleanup shortcut.
 
 ---
 
-## 10. Cleanup After Test
+## 11. What this test does not prove
 
-```bash
-# Stop step-ca
-docker compose -f infrastructure/pki/step-ca/poc/compose.yaml down --remove-orphans
-
-# Stop Mosquitto POC
-docker compose -f infrastructure/mqtt/poc/compose.yaml down --remove-orphans
-
-# Remove disposable state (optional; kept for forensics)
-rm -rf /tmp/supa-m521-phase-a/infrastructure/pki/step-ca/poc/state
-rm -rf /tmp/mqtt-poc-*
-
-# Remove test SQLite databases
-rm -f /tmp/opencode/*.sqlite3 /tmp/a3-test.sqlite3
-
-# ESP32: let firmware restart complete; no flash/erase
-```
+- Hardware-backed or non-exportable private-key storage.
+- Production Flash Encryption or Secure Boot.
+- Production CA key custody/HSM.
+- Production broker HA, scaling, or Registry synchronization.
+- M5.2.3 revocation propagation within 60 seconds.
+- Physical BLE Security 2 + unique PoP (A4).
+- Production readiness.
 
 ---
 
-## 11. Security Boundaries — What This Test Does NOT Prove
-
-| Not Proven | Reason |
-|---|---|
-| ESP32 private key never leaves RAM in production | Lab-safe has no Flash Encryption / Secure Boot; RAM-only claim is implementation, not hardware-enforced |
-| Production CA interoperability | step-ca POC uses disposable JWK provisioner, 23h lifetime, test template |
-| Registry→Mosquitto sync in production | POC uses static `run.sh` render + SIGHUP; no atomic publisher, no HA |
-| Revocation ≤ 60 s propagation | M5.2.3 scope; POC only tests SIGHUP on single broker |
-| Physical tamper resistance | DevKitC has no anti-tamper; production profile requires Flash Encryption + Secure Boot (eFuses not burned) |
-| BLE Security 2 provisioning | A4 scope; separate hardware authorization needed |
-
----
-
-## 12. Version & Traceability
+## 12. Traceability
 
 | Item | Value |
 |---|---|
-| Implementation commit | `a7ab9f409bba7dfe9558c3a44020f394803175e3` |
-| Branch | `feat/m5.2.1-phase-a-esp32-poc` |
-| PR | #13 (Draft) |
-| Firmware profile | `lab-safe` (CONFIG_SUPA_PROFILE_LAB_SAFE=y) |
-| step-ca image | `smallstep/step-ca:0.30.2` |
-| Mosquitto image | `eclipse-mosquitto:2.1.4-alpine` |
-| Plugin image | `supa-mqtt-poc-plugin:2.1.4` (built from pinned 2.1.4 headers) |
+| Repository | onegri-wakwaw/supa |
+| Branch | feat/m5.2.1-phase-a-esp32-poc |
+| PR | #13 — OPEN, Draft, unmerged |
+| Audited starting commit | 84a9417cd14ef0b209ccc10383d246d20636ff84 |
+| Firmware profile | lab-safe |
+| ESP-IDF | v5.5.2 |
+| step-ca POC | smallstep/step-ca:0.30.2 |
+| Mosquitto POC | eclipse-mosquitto:2.1.4-alpine |
 
----
-
-## Appendix A: Host Helper Command Reference
-
-```bash
-python send_a3_live_session.py --help
-```
-
-Key options:
-- `--port` Serial port (default: `/dev/ttyUSB0`)
-- `--baud` Baud rate (default: 115200)
-- `--device-id` Registry Device UUID (must match `DEVICE|` frame)
-- `--ssid` / `--password` Wi-Fi credentials (hex-encoded in WIFI frame)
-- `--api-base-url` Backend API root (e.g., `http://localhost:8000`)
-- `--ca-file` Pinned step-ca root CA (`infrastructure/pki/step-ca/poc/state/certs/root_ca.crt`)
-- `--broker-host` / `--broker-port` / `--broker-server-name` Mosquitto endpoint + SNI
-- `--tenant-id` / `--peer-device-id` / `--other-tenant-id` UUIDs for TOPICS frame
-- `--enrollment-token` Token from authorization (hidden TTY input if omitted)
-- `--timeout` Overall session timeout (default: 300 s)
-
----
-
-## Appendix B: Manual Issuance Reconciliation (if needed)
-
-```bash
-# If intent status is UNKNOWN after polling:
-python manage.py process_device_issuance \
-  --tenant-id <TENANT_UUID> \
-  --intent-id <INTENT_UUID>
-
-# Output: intent_id=... status=... attempts=... last_error_code=...
-# Possible status: BOUND, REJECTED, REVOCATION_PENDING, QUARANTINED
-```
-
----
-
-## Appendix C: Firmware Frame Contract (Reference)
-
-| Frame | Format | Notes |
-|---|---|---|
-| `DEVICE` | `SUPA1|DEVICE|<uuid>|<CRC32>` | A1: identity gate |
-| `WIFI` | `SUPA1|WIFI|<ssid_hex>|<pass_hex>|<CRC32>` | A1: credentials |
-| `TIME` | `SUPA1|TIME|<unix_ms>|<CRC32>` | A1: trusted UTC |
-| `CSR` | `SUPA1|CSR|<pem>|<CRC32>` | A1: public CSR |
-| `CSR_DIGEST` | `SUPA1|CSR_DIGEST|<sha256>|<CRC32>` | A1: binds CSR DER |
-| `CERT` | `SUPA1|CERT|LEAF|CHAIN|ROOT|BROKER|<b64_der>|<CRC32>` | A3: ordered, bounded |
-| `BROKER` | `SUPA1|BROKER|<host>|<port>|<sni>|<CRC32>` | A3: endpoint |
-| `TOPICS` | `SUPA1|TOPICS|<tenant>|<peer>|<other>|<CRC32>` | A3: ACL test IDs |
-| `COMMIT` | `SUPA1|COMMIT|<sha256>|<CRC32>` | A3: terminal, digest over DER concat |
-| `END` | `SUPA1|END|<csr_sha256>|<CRC32>` | A1: session close (pre-A3) |
-
-All frames: printable ASCII, ≤ 4096 bytes, CRC32 (zlib) of body.
-
----
-
-*End of runbook. Physical execution requires separate hardware authorization. This document is a procedure specification only.*
+**Disposition:** A3 software/CI evidence remains separate from physical evidence. The physical procedure is NO-GO until `4 is closed, the helper CSR-output defect is fixed, and separate hardware-operation authorization is given.
