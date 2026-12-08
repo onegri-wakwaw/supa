@@ -104,6 +104,56 @@ def write_public_csr(path: str | Path, csr_pem: bytes) -> Path:
     return destination
 
 
+def write_public_material(directory: str | Path, certificate_pem: bytes,
+                         chain_pem: Sequence[bytes]) -> tuple[Path, Path]:
+    """Persist issued public leaf/chain material once, outside the Git tree."""
+    destination = Path(directory).expanduser()
+    parent = destination.parent.resolve()
+    repository_root = Path(__file__).resolve().parents[3]
+    try:
+        parent.relative_to(repository_root)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("public certificate material directory must be outside the Git working tree")
+    if not certificate_pem.startswith(b"-----BEGIN CERTIFICATE-----"):
+        raise ValueError("issued leaf must be a public PEM certificate")
+    if not chain_pem or any(not item.startswith(b"-----BEGIN CERTIFICATE-----") for item in chain_pem):
+        raise ValueError("issued chain must contain public PEM certificates")
+    if b"PRIVATE KEY-----" in certificate_pem or any(b"PRIVATE KEY-----" in item for item in chain_pem):
+        raise ValueError("private key material is forbidden in certificate evidence")
+    parent.mkdir(parents=True, exist_ok=True)
+    destination = parent / destination.name
+    destination.mkdir(mode=0o700)
+    leaf_path = destination / "device-leaf.pem"
+    chain_path = destination / "device-chain.pem"
+    chain_bundle = b"".join(item.rstrip() + b"\n" for item in chain_pem)
+    written: list[Path] = []
+    try:
+        for path, content in ((leaf_path, certificate_pem), (chain_path, chain_bundle)):
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+            if hasattr(os, "O_NOFOLLOW"):
+                flags |= os.O_NOFOLLOW
+            descriptor = os.open(path, flags, 0o600)
+            with os.fdopen(descriptor, "wb") as output:
+                output.write(content)
+                output.flush()
+                os.fsync(output.fileno())
+            written.append(path)
+    except BaseException:
+        for path in written:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        try:
+            destination.rmdir()
+        except OSError:
+            pass
+        raise
+    return leaf_path, chain_path
+
+
 def read_hidden_enrollment_token(
     prompt: str = "One-time enrollment token (hidden): ",
     *,
@@ -519,6 +569,10 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--api-ca-file", type=Path,
                         help="trusted CA file for the isolated A2 API HTTPS listener")
     parser.add_argument("--intent-timeout", type=float, default=120.0)
+    parser.add_argument("--public-material-dir", type=Path,
+                        help="write issued public leaf/chain here for the physical broker bind step")
+    parser.add_argument("--wait-for-broker", action="store_true",
+                        help="pause after issuance until the operator binds the live Registry fingerprint and broker ACL")
     source = parser.add_mutually_exclusive_group(required=False)
     source.add_argument("--certificate", type=Path,
                         help="already issued leaf certificate (offline bundle mode)")
@@ -543,6 +597,10 @@ def main() -> int:
     ):
         if not DEVICE_UUID_PATTERN.fullmatch(value):
             parser.error(f"{label} must be a canonical lowercase UUID v4")
+    if args.wait_for_broker and (not args.api_base_url or not args.public_material_dir):
+        parser.error("--wait-for-broker requires API issuance and --public-material-dir")
+    if args.public_material_dir and not args.api_base_url:
+        parser.error("--public-material-dir is available only with API issuance mode")
     if args.api_base_url:
         try:
             validate_api_base_url(args.api_base_url)
@@ -645,6 +703,21 @@ def main() -> int:
                 args.device_id,
             )
             print("Issued chain, device identity, CSR key binding, and client profile validated.")
+            if args.public_material_dir:
+                leaf_path, chain_path = write_public_material(
+                    args.public_material_dir,
+                    material["certificate_pem"],
+                    chain,
+                )
+                print(f"Public leaf certificate: {leaf_path}")
+                print(f"Public CA chain bundle: {chain_path}")
+                print(f"Device certificate SHA-256: {material['certificate_fingerprint']}")
+            if args.wait_for_broker:
+                print(
+                    "The ESP32 retains its generated private key in RAM while this process waits. "
+                    "Run physical.sh bind in another terminal using the public leaf/chain paths above."
+                )
+                input("After physical.sh bind reports success, press Enter to continue to ESP32 mTLS: ")
 
             frames, digest = build_a3_material_frames(
                 certificate_pem=material["certificate_pem"],
