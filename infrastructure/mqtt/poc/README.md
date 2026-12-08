@@ -87,7 +87,7 @@ Set non-secret network/tenant values and the pinned step-ca root:
 
 ~~~bash
 export MQTT_POC_BIND_ADDRESS=192.168.1.20
-export MQTT_POC_SERVER_NAME=mqtt-poc.local
+export MQTT_POC_SERVER_NAME=mqtt-poc.home.arpa
 export MQTT_POC_TENANT_ID=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
 export MQTT_POC_STEP_CA_ROOT=/secure/lab/step-root.pem
 export MQTT_POC_PORT=18883
@@ -157,7 +157,7 @@ environment and set the two public material paths printed by the helper:
 export MQTT_POC_DEVICE_CERT=/secure/lab/a3-public-material/device-leaf.pem
 export MQTT_POC_DEVICE_CHAIN=/secure/lab/a3-public-material/device-chain.pem
 export MQTT_POC_BIND_ADDRESS=192.168.1.20
-export MQTT_POC_SERVER_NAME=mqtt-poc.local
+export MQTT_POC_SERVER_NAME=mqtt-poc.home.arpa
 export MQTT_POC_TENANT_ID=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
 export MQTT_POC_STEP_CA_ROOT=/secure/lab/step-root.pem
 export MQTT_POC_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/supa/mqtt-a3-physical"
