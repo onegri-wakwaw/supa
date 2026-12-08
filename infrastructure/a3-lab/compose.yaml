@@ -1,6 +1,6 @@
 services:
   a3-api-https:
-    image: caddy:2.10.2-alpine
+    image: caddy:2.11.9-alpine
     container_name: supa-a3-api-https
     network_mode: host
     restart: unless-stopped
