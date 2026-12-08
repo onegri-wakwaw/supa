@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Persistent, lab-only physical A3 Mosquitto broker. No board operations.
 set -Eeuo pipefail
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/../../.." && pwd)"
-IMAGE="\${MQTT_POC_IMAGE:-eclipse-mosquitto:2.1.4-alpine}"
-PLUGIN_IMAGE="\${MQTT_POC_PLUGIN_IMAGE:-supa-mqtt-poc-plugin:2.1.4}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+IMAGE="${MQTT_POC_IMAGE:-eclipse-mosquitto:2.1.4-alpine}"
+PLUGIN_IMAGE="${MQTT_POC_PLUGIN_IMAGE:-supa-mqtt-poc-plugin:2.1.4}"
 CONTAINER="supa-mqtt-a3-physical"
-PORT="\${MQTT_POC_PORT:-18883}"
-SERVER_NAME="\${MQTT_POC_SERVER_NAME:-mqtt-poc.local}"
-STATE_DIR="\${MQTT_POC_STATE_DIR:-\${XDG_STATE_HOME:-$HOME/.local/state}/supa/mqtt-a3-physical}"
+PORT="${MQTT_POC_PORT:-18883}"
+SERVER_NAME="${MQTT_POC_SERVER_NAME:-mqtt-poc.local}"
+STATE_DIR="${MQTT_POC_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/supa/mqtt-a3-physical}"
 BROKER_DIR="$STATE_DIR/broker"
 fail() { echo "ERROR: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || fail "missing command: $1"; }
@@ -76,12 +76,12 @@ EOF
 }
 start() {
   for command in docker openssl python3 ip; do need "$command"; done
-  [[ -n "\${MQTT_POC_BIND_ADDRESS:-}" ]] || fail "MQTT_POC_BIND_ADDRESS is required"
-  [[ -n "\${MQTT_POC_SERVER_NAME:-}" ]] || fail "MQTT_POC_SERVER_NAME is required"
-  [[ -n "\${MQTT_POC_DEVICE_CERT:-}" && -s "$MQTT_POC_DEVICE_CERT" ]] || fail "MQTT_POC_DEVICE_CERT must name issued device leaf PEM"
-  [[ -n "\${MQTT_POC_DEVICE_CHAIN:-}" && -s "$MQTT_POC_DEVICE_CHAIN" ]] || fail "MQTT_POC_DEVICE_CHAIN must name step-ca intermediate chain PEM"
-  [[ -n "\${MQTT_POC_STEP_CA_ROOT:-}" && -s "$MQTT_POC_STEP_CA_ROOT" ]] || fail "MQTT_POC_STEP_CA_ROOT must name pinned step-ca root PEM"
-  [[ -n "\${MQTT_POC_DEVICE_ID:-}" && -n "\${MQTT_POC_TENANT_ID:-}" ]] || fail "device and tenant UUIDs are required"
+  [[ -n "${MQTT_POC_BIND_ADDRESS:-}" ]] || fail "MQTT_POC_BIND_ADDRESS is required"
+  [[ -n "${MQTT_POC_SERVER_NAME:-}" ]] || fail "MQTT_POC_SERVER_NAME is required"
+  [[ -n "${MQTT_POC_DEVICE_CERT:-}" && -s "$MQTT_POC_DEVICE_CERT" ]] || fail "MQTT_POC_DEVICE_CERT must name issued device leaf PEM"
+  [[ -n "${MQTT_POC_DEVICE_CHAIN:-}" && -s "$MQTT_POC_DEVICE_CHAIN" ]] || fail "MQTT_POC_DEVICE_CHAIN must name step-ca intermediate chain PEM"
+  [[ -n "${MQTT_POC_STEP_CA_ROOT:-}" && -s "$MQTT_POC_STEP_CA_ROOT" ]] || fail "MQTT_POC_STEP_CA_ROOT must name pinned step-ca root PEM"
+  [[ -n "${MQTT_POC_DEVICE_ID:-}" && -n "${MQTT_POC_TENANT_ID:-}" ]] || fail "device and tenant UUIDs are required"
   [[ "$MQTT_POC_DEVICE_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]] || fail "device ID must be canonical UUID v4"
   [[ "$MQTT_POC_TENANT_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]] || fail "tenant ID must be canonical UUID"
   [[ "$SERVER_NAME" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || fail "invalid broker DNS name"
@@ -173,7 +173,7 @@ stop() {
   else echo "Container $CONTAINER is already absent."; fi
   echo "Persistent broker state retained at $STATE_DIR; review evidence before manual deletion."
 }
-case "\${1:-}" in
+case "${1:-}" in
   start) start ;;
   status) status ;;
   stop) stop ;;
