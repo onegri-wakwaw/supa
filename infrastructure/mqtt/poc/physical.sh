@@ -23,7 +23,7 @@ print(state)
 PY
 }
 common_preflight() {
-  for command in docker openssl python3 ip; do need "$command"; done
+  for command in docker openssl python3 ip getent; do need "$command"; done
   [[ -n "${MQTT_POC_BIND_ADDRESS:-}" ]] || fail "MQTT_POC_BIND_ADDRESS is required"
   [[ -n "${MQTT_POC_SERVER_NAME:-}" ]] || fail "MQTT_POC_SERVER_NAME is required"
   [[ -n "${MQTT_POC_STEP_CA_ROOT:-}" && -s "$MQTT_POC_STEP_CA_ROOT" ]] || fail "MQTT_POC_STEP_CA_ROOT must name the pinned step-ca root PEM"
@@ -33,6 +33,8 @@ common_preflight() {
   [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( PORT > 0 && PORT < 65536 )) || fail "invalid broker port"
   ip -o -4 addr show | awk '{print $4}' | cut -d/ -f1 | grep -Fxq "$MQTT_POC_BIND_ADDRESS" \
     || fail "MQTT_POC_BIND_ADDRESS is not assigned to a local IPv4 interface"
+  getent ahostsv4 "$SERVER_NAME" | awk '{print $1}' | sort -u | grep -Fxq "$MQTT_POC_BIND_ADDRESS" \
+    || fail "broker DNS name must resolve on this host to MQTT_POC_BIND_ADDRESS; configure local DNS before prepare"
   python3 - "$MQTT_POC_BIND_ADDRESS" "$SERVER_NAME" <<'PY'
 import ipaddress, re, sys
 address = ipaddress.ip_address(sys.argv[1])
