@@ -155,21 +155,52 @@ The helper refuses HTTP. It needs an HTTPS API URL and a separate CA file that v
 
 ### 4.8 Persistent physical broker harness implementation
 
-A separate implementation now exists at `infrastructure/mqtt/poc/physical.sh`; the original disposable `run.sh` remains unchanged for CI's synthetic 15-check regression.
+A separate physical harness now exists at infrastructure/mqtt/poc/physical.sh.
+The original disposable run.sh remains unchanged for CI's synthetic 15-check
+regression and must not be used as the physical ESP32 broker.
 
-The physical harness:
-- Starts a named persistent Mosquitto container with `--restart unless-stopped`, publishing only to a selected private host LAN IPv4 address.
-- Creates a lab broker server CA and a server certificate whose DNS SAN is the configured TLS SNI name.
-- Configures Mosquitto to trust the supplied step-ca root for client-certificate validation; the ESP32 separately trusts the broker server CA.
-- Validates the issued leaf/chain, then reads the configured Django Registry and renders a narrow pre-activation ACL and exact fingerprint binding for the target device's PENDING credential.
-- Does not create fixture tenants/devices, mutate Registry data, open firewall ports, configure DNS, or operate the ESP32.
-- Provides explicit `start`, `status`, and `stop`; stop removes only the broker container and preserves the state directory for evidence review.
+The physical workflow has two phases to preserve the same ESP32 RAM private key
+across issuance and broker binding:
 
-The renderer has unit tests for certificate identity/profile, expiry, own-device-only ACL generation, and restrictive output permissions. The shell harness is syntax-checked in CI.
+1. physical.sh prepare creates the lab broker server CA/certificate with the
+   exact configured DNS SAN, installs the pinned Mosquitto binding plugin, and
+   starts a persistent broker bound only to the selected private host LAN IPv4.
+   The broker starts with an empty deny-all ACL and empty certificate map.
+2. The A3 helper submits the fresh ESP32 CSR through the HTTPS API, retrieves the
+   issued public leaf/chain, writes those public files outside Git with mode 0600,
+   and pauses. The device remains in the same live session with its private key
+   in RAM.
+3. physical.sh bind validates the issued chain against the pinned step-ca root,
+   queries the configured PostgreSQL Registry using the explicit
+   POSTGRES_APP_USER role, and requires a matching currently valid PENDING
+   credential plus exact active tenant/device assignment. It writes the exact
+   fingerprint-to-device map and a narrow pre-activation ACL, then sends SIGHUP
+   so Mosquitto reloads both.
+4. Only after bind succeeds does the operator resume the helper. The ESP32 then
+   receives the public chain, validates it against its retained key, and performs
+   mTLS plus own-topic and cross-device/cross-tenant positive/negative tests.
 
-**This closes the implementation gaps for persistent broker lifecycle, LAN-only publication, server SAN, step-ca client trust, and live Registry binding at source level.** It does not prove the broker has been started on the operator laptop, that its LAN DNS/firewall is configured, or that the ESP32 can complete mTLS. CI must pass before considering the source implementation validated.
+The pre-activation ACL grants only the target device's own telemetry/heartbeat/
+status publish and command/configuration subscribe permissions. It does not
+activate the Registry credential, modify Registry rows, create synthetic tenant
+or device records, open firewall ports, configure DNS, or operate the ESP32.
+The normal production ACL renderer remains ACTIVE-only.
 
-The harness requires the actual PENDING Registry credential to already match the freshly issued device certificate. The enrollment workflow binds metadata as PENDING; the physical mTLS/ACL proof is the evidence required before any separate trusted activation step. This test-only ACL does not activate the credential. If the enrollment workflow has not yet bound that certificate into Device Registry, the renderer must fail closed; do not insert a synthetic binding or manually edit the fingerprint map.
+The Registry renderer requires PostgreSQL, an explicit POSTGRES_APP_USER, and
+a connected role that is neither superuser nor BYPASSRLS; tenant and device row
+scopes are applied while reading the assignment and credential. A mismatched,
+expired, revoked, ambiguous, or not-yet-bound certificate fails closed.
+
+Unit tests cover certificate identity/profile, expiry, exact SAN, own-device ACL
+generation, and restrictive output permissions. A3 helper tests cover public
+leaf/chain handoff, restrictive permissions, no-overwrite behavior, and
+in-repository path rejection. CI syntax-checks the persistent shell harness.
+
+**Source implementation is present; physical readiness is not yet established.**
+CI must pass, the operator host must verify LAN/DNS/firewall prerequisites, and
+the isolated HTTPS backend/API trust endpoint must be available before physical
+execution. This runbook remains NO-GO pending those checks and separate explicit
+hardware-operation authorization.
 
 ### 4.7 CSR evidence output
 
