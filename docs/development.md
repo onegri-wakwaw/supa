@@ -47,7 +47,9 @@ Do not use the migration/owner account as the deployed application account. The 
 - Redis: `localhost:6379`
 - MQTT: `localhost:1883`
 
-When using the already-installed host PostgreSQL 18 instead of Compose, do not start the Compose `postgres` service; set `POSTGRES_HOST=127.0.0.1` and `POSTGRES_PORT=5432` in `.env`, and initialize the local SUPA database/runtime role there. Do not point the API at both PostgreSQL instances interchangeably.\n\nThe Compose MQTT listener permits anonymous connections for local development only. Do not expose it to an untrusted network. Production must use TLS, authentication, and per-device topic ACLs.
+When using the already-installed host PostgreSQL 18 instead of Compose, do not start the Compose `postgres` service; set `POSTGRES_HOST=127.0.0.1` and `POSTGRES_PORT=5432` in `.env`, and initialize the local SUPA database/runtime role there. Do not point the API at both PostgreSQL instances interchangeably.
+
+The Compose MQTT listener permits anonymous connections for local development only. Do not expose it to an untrusted network. Production must use TLS, authentication, and per-device topic ACLs.
 
 The PostgreSQL init script runs only when the data directory is initialized for the first time. If a persistent volume predates the runtime-role setup, create the role and grants manually; do not delete a volume containing data you need.
 
