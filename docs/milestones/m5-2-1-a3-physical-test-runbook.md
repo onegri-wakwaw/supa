@@ -2,7 +2,7 @@
 
 **Status: NO-GO for physical execution (2026-12-08).**
 
-This is an audited readiness document, not authorization to operate the ESP32. The A3 software slice builds and host/CI tests pass, but the current MQTT harness and helper are not yet wired into a runnable physical-device topology. Do not start the A3 live helper against the board until every blocker in §4 is closed and the operator has separately authorized the exact hardware procedure.
+This is an audited readiness document, not authorization to operate the ESP32. The A3 branch now contains a persistent physical-broker harness and a lab-only HTTPS API/issuance-worker path. These are source-level implementations only: the operator laptop has not yet run the complete API, CA, broker, and Registry path, and no physical A3 test has been performed. Do not start the live helper against the board until the CI and host-only readiness gates in §4 are closed and the operator separately authorizes the exact hardware procedure.
 
 PR #13 remains OPEN, Draft, and unmerged. This document does not authorize flash, erase, reset, power-cycle, serial provisioning write, eFuse changes, Flash Encryption, Secure Boot, production CA, production credentials, or production tenant use.
 
@@ -164,6 +164,24 @@ The API TLS trust anchor is independent from the step-ca root used to verify the
 The endpoint is not yet operator-host verified. It remains a source implementation until the user's laptop starts the stack, proves the HTTPS request, and reports the output without exposing private keys, passwords, or enrollment tokens. Do not proceed to physical hardware merely because the scripts exist.
 
 
+### 4.7 CSR evidence output
+
+The helper now writes the public CSR to the requested --csr-output path before token entry and API submission. It rejects paths inside the Git working tree, creates the file exclusively with mode 0600, and refuses overwrite. The regression tests must remain green.
+
+### 4.9 Durable issuance worker handoff
+
+The token-scoped submission endpoint creates a durable intent but does not itself call the external CA. The helper prints the intent UUID and polls the same intent for a BOUND certificate chain. An operator must run the exact-intent worker promptly in another terminal:
+
+~~~bash
+source .venv/bin/activate
+bash infrastructure/a3-lab/process-intent.sh "$TENANT_UUID" "$INTENT_UUID"
+~~~
+
+Use the tenant UUID and intent UUID printed/known for this exact enrollment. The worker invokes the existing process_device_issuance management command, uses the isolated step-ca issuer, and runs with the restricted PostgreSQL runtime identity. Do not invoke it as the database owner or superuser. Do not run a broad worker across all tenants.
+
+The helper polling timeout is 120 seconds and the firmware RAM-key session deadline is 180 seconds. Keep the helper terminal open and process the intent immediately. If either timeout expires, assume the ESP32 RAM-only private key is gone. Reconcile the durable intent and revoke/recover the exact credential before starting a fresh session and CSR; never reuse the prior certificate with a new key.
+
+
 ### 4.8 Persistent physical broker harness implementation
 
 A separate physical harness now exists at infrastructure/mqtt/poc/physical.sh.
@@ -208,27 +226,11 @@ leaf/chain handoff, restrictive permissions, no-overwrite behavior, and
 in-repository path rejection. CI syntax-checks the persistent shell harness.
 
 **Source implementation is present; physical readiness is not yet established.**
-CI must pass, the operator host must verify LAN/DNS/firewall prerequisites (physical.sh checks that the DNS name resolves locally to the selected LAN IP), and
-the isolated HTTPS backend/API trust endpoint must be available before physical
-execution. This runbook remains NO-GO pending those checks and separate explicit
-hardware-operation authorization.
-
-### 4.7 CSR evidence output
-
-The helper now writes the public CSR to the requested --csr-output path before token entry and API submission. It rejects paths inside the Git working tree, creates the file exclusively with mode 0600, and refuses overwrite. The regression tests must remain green.
-
-### 4.9 Durable issuance worker handoff
-
-The token-scoped submission endpoint creates a durable intent but does not itself call the external CA. The helper prints the intent UUID and polls the same intent for a BOUND certificate chain. An operator must run the exact-intent worker promptly in another terminal:
-
-~~~bash
-source .venv/bin/activate
-bash infrastructure/a3-lab/process-intent.sh "$TENANT_UUID" "$INTENT_UUID"
-~~~
-
-Use the tenant UUID and intent UUID printed/known for this exact enrollment. The worker invokes the existing process_device_issuance management command, uses the isolated step-ca issuer, and runs with the restricted PostgreSQL runtime identity. Do not invoke it as the database owner or superuser. Do not run a broad worker across all tenants.
-
-The helper polling timeout is 120 seconds and the firmware RAM-key session deadline is 180 seconds. Keep the helper terminal open and process the intent immediately. If either timeout expires, assume the ESP32 RAM-only private key is gone. Reconcile the durable intent and revoke/recover the exact credential before starting a fresh session and CSR; never reuse the prior certificate with a new key.
+CI must pass. The operator host must then verify the API TLS endpoint, local
+DNS, LAN binding, broker server SAN, PostgreSQL runtime role, step-ca issuance,
+and Registry fingerprint/ACL binding using dedicated lab fixtures. This runbook
+remains NO-GO pending those checks and separate explicit hardware-operation
+authorization.
 
 ### Exit criteria for §4
 
