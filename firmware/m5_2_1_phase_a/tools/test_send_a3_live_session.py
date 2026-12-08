@@ -349,7 +349,7 @@ class A3CsrEvidenceTests(unittest.TestCase):
         import os
         import tempfile
 
-        csr_pem = b"-----BEGIN CERTIFICATE REQUEST-----\\npublic-csr\\n-----END CERTIFICATE REQUEST-----\\n"
+        csr_pem = b"-----BEGIN CERTIFICATE REQUEST-----\npublic-csr\n-----END CERTIFICATE REQUEST-----\n"
         with tempfile.TemporaryDirectory(prefix="supa-a3-csr-") as directory:
             destination = Path(directory) / "nested" / "device.csr.pem"
             written = write_public_csr(destination, csr_pem)
@@ -361,7 +361,7 @@ class A3CsrEvidenceTests(unittest.TestCase):
     def test_rejects_csr_evidence_inside_repository(self):
         repository_root = Path(__file__).resolve().parents[3]
         destination = repository_root / "device-csr-must-not-be-created.pem"
-        csr_pem = b"-----BEGIN CERTIFICATE REQUEST-----\\npublic-csr\\n-----END CERTIFICATE REQUEST-----\\n"
+        csr_pem = b"-----BEGIN CERTIFICATE REQUEST-----\npublic-csr\n-----END CERTIFICATE REQUEST-----\n"
         with self.assertRaisesRegex(ValueError, "outside the Git working tree"):
             write_public_csr(destination, csr_pem)
         self.assertFalse(destination.exists())
