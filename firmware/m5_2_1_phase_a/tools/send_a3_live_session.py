@@ -69,6 +69,37 @@ class IssuanceError(RuntimeError):
     """The host could not obtain a definitive public certificate chain."""
 
 
+def write_public_csr(path: str | Path, csr_pem: bytes) -> Path:
+    """Persist public CSR evidence once, outside the repository, with restrictive mode."""
+    destination = Path(path).expanduser().resolve()
+    repository_root = Path(__file__).resolve().parents[3]
+    try:
+        destination.relative_to(repository_root)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("CSR evidence path must be outside the Git working tree")
+    if not isinstance(csr_pem, bytes) or not csr_pem.startswith(b"-----BEGIN CERTIFICATE REQUEST-----"):
+        raise ValueError("CSR evidence must be a PEM-encoded public certificate request")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    descriptor = os.open(destination, flags, 0o600)
+    try:
+        with os.fdopen(descriptor, "wb") as output:
+            output.write(csr_pem)
+            output.flush()
+            os.fsync(output.fileno())
+    except BaseException:
+        try:
+            destination.unlink()
+        except OSError:
+            pass
+        raise
+    return destination
+
+
 def read_hidden_enrollment_token(
     prompt: str = "One-time enrollment token (hidden): ",
     *,
@@ -556,6 +587,12 @@ def main() -> int:
             wait_for_status(port, "SUPA1|TIME_ACCEPTED")
             csr = receive_csr(port)
             csr_pem = csr.encode("ascii")
+            csr_evidence_path = write_public_csr(args.csr_output, csr_pem)
+            print(
+                "Public CSR evidence saved: "
+                f"{csr_evidence_path} "
+                f"(SHA-256 {hashlib.sha256(csr_pem).hexdigest()})"
+            )
 
             if args.api_base_url:
                 token = read_hidden_enrollment_token()
