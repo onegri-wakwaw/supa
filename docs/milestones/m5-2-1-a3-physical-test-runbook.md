@@ -217,6 +217,19 @@ hardware-operation authorization.
 
 The helper now writes the public CSR to the requested --csr-output path before token entry and API submission. It rejects paths inside the Git working tree, creates the file exclusively with mode 0600, and refuses overwrite. The regression tests must remain green.
 
+### 4.9 Durable issuance worker handoff
+
+The token-scoped submission endpoint creates a durable intent but does not itself call the external CA. The helper prints the intent UUID and polls the same intent for a BOUND certificate chain. An operator must run the exact-intent worker promptly in another terminal:
+
+~~~bash
+source .venv/bin/activate
+bash infrastructure/a3-lab/process-intent.sh "$TENANT_UUID" "$INTENT_UUID"
+~~~
+
+Use the tenant UUID and intent UUID printed/known for this exact enrollment. The worker invokes the existing process_device_issuance management command, uses the isolated step-ca issuer, and runs with the restricted PostgreSQL runtime identity. Do not invoke it as the database owner or superuser. Do not run a broad worker across all tenants.
+
+The helper polling timeout is 120 seconds and the firmware RAM-key session deadline is 180 seconds. Keep the helper terminal open and process the intent immediately. If either timeout expires, assume the ESP32 RAM-only private key is gone. Reconcile the durable intent and revoke/recover the exact credential before starting a fresh session and CSR; never reuse the prior certificate with a new key.
+
 ### Exit criteria for §4
 
 Physical A3 remains NO-GO until all of the following exist and are tested:
@@ -295,6 +308,8 @@ export MQTT_POC_TENANT_ID="$TENANT_UUID"
 export MQTT_POC_STEP_CA_ROOT=infrastructure/pki/step-ca/poc/state/certs/root_ca.crt
 export MQTT_POC_PORT=18883
 export MQTT_POC_STATE_DIR="$HOME/.local/state/supa/mqtt-a3-physical"
+export A3_HTTPS_API_URL="https://supa-api.home.arpa:8443"
+export A3_API_TLS_CA_PEM="$HOME/.local/state/supa/a3-lab/api-root.crt"
 bash infrastructure/mqtt/poc/physical.sh prepare
 ~~~
 
@@ -320,7 +335,14 @@ python firmware/m5_2_1_phase_a/tools/send_a3_live_session.py \
   --wait-for-broker
 ~~~
 
-The helper saves the public leaf and intermediate/root chain in that directory
+When the helper prints "Durable issuance intent: <uuid>", immediately run the exact worker in another terminal:
+
+~~~bash
+source .venv/bin/activate
+bash infrastructure/a3-lab/process-intent.sh "$TENANT_UUID" "$INTENT_UUID"
+~~~
+
+Keep the helper terminal open while the worker processes the intent. The helper saves the public leaf and intermediate/root chain in that directory
 with mode 0600, then pauses. The ESP32 retains its private key in RAM during the
 pause; do not close the helper, reset, or power-cycle the board.
 
