@@ -96,13 +96,36 @@ def build_physical_a3_acl(*, tenant_id: uuid.UUID, device_id: uuid.UUID,
         raise ValueError("physical A3 Registry rendering requires PostgreSQL and explicit POSTGRES_APP_USER")
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user"
+            "SELECT current_user, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole "
+            "FROM pg_roles WHERE rolname = current_user"
         )
         role = cursor.fetchone()
         cursor.execute("SHOW row_security")
         row_security = cursor.fetchone()[0]
-    if role is None or role[0] != expected_runtime_user or role[1] or role[2] or row_security != "on":
-        raise ValueError("Registry connection must use the configured non-superuser, NOBYPASSRLS runtime role")
+        cursor.execute(
+            "SELECT count(*) FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = 'public' "
+            "AND c.relname = ANY(%s) "
+            "AND pg_get_userbyid(c.relowner) = current_user",
+            ([
+                "platform_core_device",
+                "platform_core_deviceassignment",
+                "platform_core_devicecredential",
+            ],),
+        )
+        owned_protected_tables = cursor.fetchone()[0]
+    if (
+        role is None
+        or role[0] != expected_runtime_user
+        or any(role[index] for index in (1, 2, 3, 4))
+        or row_security != "on"
+        or owned_protected_tables
+    ):
+        raise ValueError(
+            "Registry connection must use the configured non-owner, non-superuser, "
+            "NOBYPASSRLS runtime role with row_security enabled"
+        )
 
     now = timezone.now()
     with transaction.atomic():
