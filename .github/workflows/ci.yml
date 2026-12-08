@@ -207,7 +207,7 @@ jobs:
         with:
           packages: "platform-tools"
       - name: Install Android SDK packages
-        run: sdkmanager --channel=1 "platforms;android-37" "build-tools;36.0.0" "platform-tools"
+        run: sdkmanager --channel=3 "platforms;android-37" "build-tools;36.0.0" "platform-tools"
       - name: Run Android unit tests and assemble debug APK
         working-directory: android
         run: gradle testDebugUnitTest assembleDebug --no-daemon
