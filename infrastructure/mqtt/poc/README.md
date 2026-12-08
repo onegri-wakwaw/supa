@@ -77,46 +77,95 @@ The broker uses two independent trust directions:
   Use the intended restricted runtime role and tenant RLS; do not substitute a
   database superuser for a tenant-scoped execution.
 
-### Start
+### Prepare broker before the ESP32 session
 
-Set non-secret identifiers, addresses, and public certificate paths:
+The broker must exist before the helper sends the certificate to the device. The
+certificate fingerprint is not known until the isolated step-ca issuance finishes,
+so the workflow is intentionally split into prepare and bind.
 
-```bash
+Set non-secret network/tenant values and the pinned step-ca root:
+
+~~~bash
 export MQTT_POC_BIND_ADDRESS=192.168.1.20
 export MQTT_POC_SERVER_NAME=mqtt-poc.local
-export MQTT_POC_DEVICE_ID=11111111-1111-4111-8111-111111111111
 export MQTT_POC_TENANT_ID=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
-export MQTT_POC_DEVICE_CERT=/secure/lab/device-leaf.pem
-export MQTT_POC_DEVICE_CHAIN=/secure/lab/device-chain.pem
 export MQTT_POC_STEP_CA_ROOT=/secure/lab/step-root.pem
 
-bash infrastructure/mqtt/poc/physical.sh start
-```
+bash infrastructure/mqtt/poc/physical.sh prepare
+~~~
 
-The IDs/IP are placeholders, not actual Registry values. The DNS name must resolve
-from the ESP32; the script does not configure router DNS.
+The IDs/IP are placeholders, not actual Registry values. The DNS name must
+resolve from the ESP32; the script does not configure router DNS. prepare
+creates the broker server CA/SAN certificate, installs the pinned Mosquitto
+plugin, and starts the persistent broker with an empty deny-all ACL.
 
 The persistent state defaults to
-`$XDG_STATE_HOME/supa/mqtt-a3-physical` or
-`$HOME/.local/state/supa/mqtt-a3-physical`, outside the Git working tree. It
-contains the disposable broker CA private key, broker server private key,
-certificates, generated ACL/binding map, and endpoint metadata. The broker
-container is named `supa-mqtt-a3-physical`, restarts unless explicitly stopped,
-and publishes only `BIND_ADDRESS:PORT`, never `0.0.0.0`.
+$XDG_STATE_HOME/supa/mqtt-a3-physical or
+$HOME/.local/state/supa/mqtt-a3-physical, outside the Git working tree. It
+contains the disposable broker CA private key, server private key, certificates,
+ACL/binding map, and endpoint metadata. The broker container is named
+supa-mqtt-a3-physical, restarts unless explicitly stopped, and publishes only
+BIND_ADDRESS:PORT, never 0.0.0.0.
 
 The script does not change firewall or DNS rules. The operator must independently
 allow the selected TCP port only from the isolated lab network and ensure the
 configured DNS name resolves to the selected LAN IP.
 
-### Helper values
+### Run the A3 helper and bind the issued certificate
 
-Use the endpoint printed by the script:
-- `--broker-host`: selected host LAN IPv4 address.
-- `--broker-port`: selected port (default 18883).
-- `--broker-server-name`: DNS name in the broker certificate SAN.
-- `--broker-ca`: `broker/server-ca.crt` from the persistent state directory.
+Run the helper in API issuance mode with --public-material-dir and
+--wait-for-broker. The helper writes only the public leaf and public chain
+outside the repository, then pauses while the ESP32 retains its private key in
+RAM:
 
-Never disable TLS hostname verification or use a hostname absent from the SAN.
+~~~bash
+python firmware/m5_2_1_phase_a/tools/send_a3_live_session.py \
+  --port /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0 \
+  --device-id "$MQTT_POC_DEVICE_ID" \
+  --csr-output /secure/lab/a3-device.csr.pem \
+  --root "$MQTT_POC_STEP_CA_ROOT" \
+  --broker-ca "$MQTT_POC_STATE_DIR/broker/server-ca.crt" \
+  --broker-host "$MQTT_POC_BIND_ADDRESS" \
+  --broker-port "$MQTT_POC_PORT" \
+  --broker-server-name "$MQTT_POC_SERVER_NAME" \
+  --tenant-id "$MQTT_POC_TENANT_ID" \
+  --peer-device-id "$MQTT_POC_PEER_DEVICE_ID" \
+  --other-tenant-id "$MQTT_POC_OTHER_TENANT_ID" \
+  --api-base-url "$A3_HTTPS_API_URL" \
+  --api-ca-file "$A3_API_TLS_CA_PEM" \
+  --public-material-dir /secure/lab/a3-public-material \
+  --wait-for-broker
+~~~
+
+Use real UUIDs and local file paths; the values above are examples. Set
+MQTT_POC_PORT to 18883 if not otherwise configured. Wi-Fi password and
+enrollment token remain hidden TTY prompts, never CLI arguments or environment
+variables.
+
+While the helper is paused, use a second terminal with the same broker/Registry
+environment and set the two public material paths printed by the helper:
+
+~~~bash
+export MQTT_POC_DEVICE_CERT=/secure/lab/a3-public-material/device-leaf.pem
+export MQTT_POC_DEVICE_CHAIN=/secure/lab/a3-public-material/device-chain.pem
+export MQTT_POC_DEVICE_ID="$MQTT_POC_DEVICE_ID"
+
+bash infrastructure/mqtt/poc/physical.sh bind
+~~~
+
+bind validates the chain to the same pinned step-ca root, checks the exact
+PENDING credential and assignment in the live PostgreSQL Registry using the
+configured POSTGRES_APP_USER role (NOSUPERUSER, NOBYPASSRLS), writes the
+device-only ACL/fingerprint map, and sends SIGHUP so Mosquitto reloads both.
+It does not activate the credential or change Registry rows.
+
+Return to the helper terminal and press Enter only after bind reports success.
+The helper then sends the public certificate material to the ESP32, which
+validates it and performs mTLS plus positive/negative topic tests.
+
+The public material directory and files are created with restrictive permissions
+and are never overwritten. Keep them only as sanitized public evidence; never
+store a device private key, Wi-Fi password, enrollment token, or CA password there.
 
 ### Stop and preserve evidence
 
