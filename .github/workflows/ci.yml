@@ -97,6 +97,15 @@ jobs:
           bash -n infrastructure/a3-lab/process-intent.sh
           bash -n infrastructure/a3-lab/create-platform-admin.sh
           python -m py_compile infrastructure/a3-lab/authorize-device.py
+      - name: Validate A3 Caddy TLS configuration
+        run: |
+          docker run --rm \
+            -e A3_API_HOSTNAME=supa-api.home.arpa \
+            -e A3_API_BIND_ADDRESS=192.0.2.10 \
+            -e A3_API_PORT=8443 \
+            -v "$PWD/infrastructure/a3-lab/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.10.2-alpine \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
   mqtt-security-poc:
     name: Mosquitto mTLS and ACL proof of concept
