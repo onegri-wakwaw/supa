@@ -124,6 +124,9 @@ PY
 
   write_server_material
   docker build -q -t "$PLUGIN_IMAGE" "$ROOT/infrastructure/mqtt/poc/plugin" >/dev/null
+  docker run --rm --entrypoint cat "$PLUGIN_IMAGE" \
+    /usr/local/lib/mosquitto_registry_cert_binding.so > "$BROKER_DIR/registry_cert_binding.so"
+  chmod 0755 "$BROKER_DIR/registry_cert_binding.so"
   docker run --rm --user 0:0 -v "$BROKER_DIR:/mosquitto/poc" --entrypoint /bin/sh "$IMAGE" \
     -c 'chown 1883:1883 /mosquitto/poc/server.key /mosquitto/poc/aclfile /mosquitto/poc/cert_bindings && chmod 0600 /mosquitto/poc/server.key /mosquitto/poc/aclfile /mosquitto/poc/cert_bindings'
 
