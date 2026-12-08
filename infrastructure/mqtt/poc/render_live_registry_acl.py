@@ -15,7 +15,7 @@ def validate_live_device_certificate(certificate_path: Path, device_id: uuid.UUI
     if len(common_names) != 1 or common_names[0].value != str(device_id):
         raise ValueError("certificate CN does not match the requested Registry device UUID")
     san = certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
-    if san.get_values_for_type(x509.UniformResourceIdentifier) != [f"urn:supa:device:{device_id}"]:
+    if len(san) != 1 or san.get_values_for_type(x509.UniformResourceIdentifier) != [f"urn:supa:device:{device_id}"]:
         raise ValueError("certificate URI SAN does not exactly match the requested Registry device")
     public_key = certificate.public_key()
     if not isinstance(public_key, ec.EllipticCurvePublicKey) or not isinstance(public_key.curve, ec.SECP256R1):
@@ -108,7 +108,7 @@ def build_physical_a3_acl(*, tenant_id: uuid.UUID, device_id: uuid.UUID,
     with tenant_database_scope(tenant_id):
         try:
             tenant = Tenant.objects.get(pk=tenant_id)
-            assignment = DeviceAssignment.objects.get(
+            _assignment = DeviceAssignment.objects.get(
                 tenant_id=tenant_id, device_id=device_id, status=DeviceAssignmentStatus.ACTIVE
             )
         except ObjectDoesNotExist as error:
