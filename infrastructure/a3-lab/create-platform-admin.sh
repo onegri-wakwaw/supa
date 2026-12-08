@@ -10,7 +10,7 @@ command -v python >/dev/null 2>&1 || fail "activate the project's Python virtual
 : "\${POSTGRES_PORT:=5432}"
 : "\${POSTGRES_APP_USER:=supa_runtime}"
 POSTGRES_APP_PASSWORD="\${POSTGRES_APP_PASSWORD:-\${SUPA_RUNTIME_DB_PASSWORD:-}}"
-[[ -n "$POSTGRES_APP_PASSWORD" ]] || fail "set POSTGRES_APP_PASSWORD/SUPA_RUNTIME_DB_PASSWORD in .env"
+[[ -n "$POSTGRES_APP_PASSWORD" && "$POSTGRES_APP_PASSWORD" != "local-runtime-only" ]] || fail "set a non-placeholder POSTGRES_APP_PASSWORD/SUPA_RUNTIME_DB_PASSWORD in .env"
 export DJANGO_DB_ENGINE=django.db.backends.postgresql POSTGRES_DB POSTGRES_HOST POSTGRES_PORT POSTGRES_APP_USER POSTGRES_APP_PASSWORD
 cd "$ROOT/backend"
 exec python manage.py createsuperuser
