@@ -206,8 +206,14 @@ jobs:
         uses: android-actions/setup-android@v4.0.4
         with:
           packages: "platform-tools"
+      - name: Install Android CLI
+        run: |
+          curl -fsSL https://dl.google.com/android/cli/latest/linux_x86_64/android -o "$RUNNER_TEMP/android"
+          chmod 0755 "$RUNNER_TEMP/android"
+          sudo install -m 0755 "$RUNNER_TEMP/android" /usr/local/bin/android
+          android --version
       - name: Install Android SDK packages
-        run: sdkmanager --channel=3 "platforms;android-37" "build-tools;36.0.0" "platform-tools"
+        run: android sdk install --canary platforms/android-37 build-tools/36.0.0 platform-tools
       - name: Run Android unit tests and assemble debug APK
         working-directory: android
         run: gradle testDebugUnitTest assembleDebug --no-daemon
