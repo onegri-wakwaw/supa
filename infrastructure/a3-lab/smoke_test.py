@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
 """
-HTTPS API Smoke Test for SUPA M5.2.1 A3 Lab
+HTTPS API Reachability & Rejection Smoke Test for SUPA M5.2.1 A3 Lab
 
 Validates that the Caddy TLS termination, DNS resolution, and Django API routing
 are correctly configured for the isolated A3 lab environment.
+
+This script ONLY proves transport reachability and *rejection* behavior. It does
+NOT prove that device enrollment succeeds. A check labelled ``invalid_token_rejection``
+only proves that a malformed token is refused; it is not evidence that a valid
+token enrolls a device. Positive-path enrollment is proven by the backend
+integration tests (``backend/platform_core/tests/test_enrollment_positive_path.py``)
+which run against a disposable test database and an ephemeral synthetic CA.
 
 Usage:
     python infrastructure/a3-lab/smoke_test.py \
@@ -19,10 +26,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import socket
 import ssl
 import sys
-import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,16 +41,21 @@ from typing import Any
 MAX_API_RESPONSE_BYTES = 128 * 1024
 DEFAULT_TIMEOUT = 10.0
 
+# Check categories. A PASS in a rejection category is NOT evidence of enrollment
+# success; it only proves the endpoint refuses the request.
+CATEGORY_REACHABILITY = "reachability"
+CATEGORY_TLS = "tls"
+CATEGORY_AUTH_REJECTION = "auth_rejection"
+CATEGORY_INVALID_TOKEN_REJECTION = "invalid_token_rejection"
+CATEGORY_NOT_RUN = "not_run"
+
 
 class SmokeTestError(Exception):
     """Raised when a smoke test check fails."""
-    pass
 
 
 def validate_api_base_url(value: str) -> str:
-    from urllib.parse import urlsplit
-
-    parsed = urlsplit(value)
+    parsed = urllib.parse.urlsplit(value)
     if (
         parsed.scheme != "https"
         or not parsed.hostname
@@ -63,7 +77,12 @@ def make_request(
     timeout: float = DEFAULT_TIMEOUT,
     expect_json: bool = True,
 ) -> tuple[int, dict[str, str], dict[str, Any] | str]:
-    """Make an HTTPS request with certificate verification."""
+    """Make an HTTPS request with certificate verification.
+
+    Returns ``(status, headers, body)`` on a 2xx response. Non-2xx responses
+    raise :class:`SmokeTestError` carrying the HTTP status, which callers use to
+    assert rejection behavior.
+    """
     request = urllib.request.Request(url, data=data, method=method)
     request.add_header("Accept", "application/json")
     if headers:
@@ -84,10 +103,9 @@ def make_request(
             raw = response.read(MAX_API_RESPONSE_BYTES + 1)
             if len(raw) > MAX_API_RESPONSE_BYTES:
                 raise SmokeTestError(f"Response exceeded {MAX_API_RESPONSE_BYTES} bytes")
-            if expect_json:
-                body = json.loads(raw) if raw else {}
-            else:
-                body = raw.decode("utf-8", errors="replace") if raw else ""
+            body = json.loads(raw) if (expect_json and raw) else (
+                raw.decode("utf-8", errors="replace") if raw else ""
+            )
             return response.status, dict(response.headers), body
     except urllib.error.HTTPError as error:
         raw = error.read(MAX_API_RESPONSE_BYTES + 1)
@@ -98,15 +116,12 @@ def make_request(
                 body = {"raw": raw.decode("utf-8", errors="replace") if raw else ""}
         else:
             body = raw.decode("utf-8", errors="replace") if raw else ""
-        raise SmokeTestError(f"HTTP {error.code}: {body}")
+        raise SmokeTestError(f"HTTP {error.code}: {body}") from error
     except urllib.error.URLError as error:
         raise SmokeTestError(f"Network error: {error}") from error
 
 
 def check_tcp_connectivity(host: str, port: int, timeout: float = 5.0) -> bool:
-    """Check if TCP connection can be established."""
-    import socket
-
     try:
         with socket.create_connection((host, port), timeout=timeout):
             return True
@@ -115,9 +130,6 @@ def check_tcp_connectivity(host: str, port: int, timeout: float = 5.0) -> bool:
 
 
 def check_dns_resolution(hostname: str) -> str:
-    """Resolve hostname and return IP."""
-    import socket
-
     try:
         return socket.gethostbyname(hostname)
     except socket.gaierror as error:
@@ -125,7 +137,6 @@ def check_dns_resolution(hostname: str) -> str:
 
 
 def check_certificate_validation(hostname: str, port: int, ca_file: Path) -> dict[str, Any]:
-    """Verify TLS certificate and hostname."""
     context = ssl.create_default_context(cafile=str(ca_file))
     context.check_hostname = True
     context.verify_mode = ssl.CERT_REQUIRED
@@ -151,12 +162,35 @@ def check_certificate_validation(hostname: str, port: int, ca_file: Path) -> dic
         raise SmokeTestError(f"TLS connection error: {error}") from error
 
 
+def _record(results: dict[str, Any], *, name: str, category: str, status: str, detail: Any):
+    results["checks"].append(
+        {"name": name, "category": category, "status": status, "detail": detail}
+    )
+    marker = {"PASS": "PASS", "FAIL": "FAIL", "NOT RUN": "NOT RUN"}[status]
+    print(f"   {marker}: {detail}")
+    return status
+
+
+def _rejection_status(error: SmokeTestError, expected: tuple[int, ...]) -> tuple[bool, str]:
+    """Return (matched, detail) for a rejection whose HTTP status must be in ``expected``."""
+    message = str(error)
+    for code in expected:
+        if message.startswith(f"HTTP {code}:"):
+            return True, message
+    return False, message
+
+
 def run_smoke_tests(api_base_url: str, ca_file: Path) -> dict[str, Any]:
-    """Run all smoke tests and return results."""
-    results = {
+    """Run reachability and rejection checks. Never claims enrollment success."""
+    results: dict[str, Any] = {
         "timestamp": datetime.now(UTC).isoformat(),
         "api_base_url": api_base_url,
         "ca_file": str(ca_file),
+        "scope": "reachability_and_rejection_only",
+        "positive_path_note": (
+            "Valid enrollment submission and certificate-chain retrieval are NOT "
+            "exercised here; see backend/platform_core/tests/test_enrollment_positive_path.py"
+        ),
         "checks": [],
     }
 
@@ -164,225 +198,112 @@ def run_smoke_tests(api_base_url: str, ca_file: Path) -> dict[str, Any]:
     hostname = parsed.hostname
     port = parsed.port or 443
 
-    # Check 1: DNS resolution
-    print("1/7 Checking DNS resolution...")
+    # Check 1: DNS resolution (reachability)
+    print("1/6 Checking DNS resolution (reachability)...")
     try:
         resolved_ip = check_dns_resolution(hostname)
-        results["checks"].append({
-            "name": "dns_resolution",
-            "status": "PASS",
-            "detail": f"{hostname} -> {resolved_ip}",
-        })
-        print(f"   PASS: {hostname} resolves to {resolved_ip}")
+        _record(results, name="dns_resolution", category=CATEGORY_REACHABILITY, status="PASS",
+                detail=f"{hostname} -> {resolved_ip}")
     except SmokeTestError as error:
-        results["checks"].append({
-            "name": "dns_resolution",
-            "status": "FAIL",
-            "detail": str(error),
-        })
-        print(f"   FAIL: {error}")
+        _record(results, name="dns_resolution", category=CATEGORY_REACHABILITY, status="FAIL",
+                detail=str(error))
         return results
 
-    # Check 2: TCP connectivity
-    print("2/7 Checking TCP connectivity...")
+    # Check 2: TCP connectivity (reachability)
+    print("2/6 Checking TCP connectivity (reachability)...")
     if check_tcp_connectivity(hostname, port):
-        results["checks"].append({
-            "name": "tcp_connectivity",
-            "status": "PASS",
-            "detail": f"Connected to {hostname}:{port}",
-        })
-        print(f"   PASS: TCP connection to {hostname}:{port} successful")
+        _record(results, name="tcp_connectivity", category=CATEGORY_REACHABILITY, status="PASS",
+                detail=f"Connected to {hostname}:{port}")
     else:
-        results["checks"].append({
-            "name": "tcp_connectivity",
-            "status": "FAIL",
-            "detail": f"Cannot connect to {hostname}:{port}",
-        })
-        print(f"   FAIL: Cannot connect to {hostname}:{port}")
+        _record(results, name="tcp_connectivity", category=CATEGORY_REACHABILITY, status="FAIL",
+                detail=f"Cannot connect to {hostname}:{port}")
         return results
 
-    # Check 3: TLS certificate validation
-    print("3/7 Checking TLS certificate validation...")
+    # Check 3: TLS certificate validation (tls)
+    print("3/6 Checking TLS certificate validation (tls)...")
     try:
         cert_info = check_certificate_validation(hostname, port, ca_file)
-        results["checks"].append({
-            "name": "tls_certificate",
-            "status": "PASS",
-            "detail": {
-                "subject": cert_info["subject"],
-                "issuer": cert_info["issuer"],
-                "san": cert_info["subject_alt_names"],
-            },
-        })
-        print(f"   PASS: Certificate valid for {hostname}")
-        print(f"   Issuer: {cert_info['issuer']}")
+        _record(results, name="tls_certificate", category=CATEGORY_TLS, status="PASS",
+                detail={
+                    "subject": cert_info["subject"],
+                    "issuer": cert_info["issuer"],
+                    "san": cert_info["subject_alt_names"],
+                })
+        print(f"   issuer: {cert_info['issuer']}")
         print(f"   SANs: {cert_info['subject_alt_names']}")
     except SmokeTestError as error:
-        results["checks"].append({
-            "name": "tls_certificate",
-            "status": "FAIL",
-            "detail": str(error),
-        })
-        print(f"   FAIL: {error}")
+        _record(results, name="tls_certificate", category=CATEGORY_TLS, status="FAIL",
+                detail=str(error))
         return results
 
-    # Check 4: API root endpoint (should redirect to login)
-    print("4/7 Checking API root endpoint...")
+    # Check 4: API reachability through the proxy (reachability)
+    print("4/6 Checking API reachability through the proxy (reachability)...")
     try:
-        status_code, headers, body = make_request(f"{api_base_url}/", ca_file, expect_json=False)
-        if status_code in (200, 302, 301):
-            results["checks"].append({
-                "name": "api_root",
-                "status": "PASS",
-                "detail": f"HTTP {status_code}, Location: {headers.get('location', 'N/A')}",
-            })
-            print(f"   PASS: HTTP {status_code}")
-            if "via" in (k.lower() for k in headers.keys()):
-                print(f"   Via: {[v for k, v in headers.items() if k.lower() == 'via']}")
+        status_code, headers, _body = make_request(f"{api_base_url}/", ca_file, expect_json=False)
+        if status_code in (200, 301, 302):
+            via = next((v for k, v in headers.items() if k.lower() == "via"), "unknown")
+            _record(results, name="api_root_reachable", category=CATEGORY_REACHABILITY, status="PASS",
+                    detail=f"HTTP {status_code}, via: {via}")
         else:
-            results["checks"].append({
-                "name": "api_root",
-                "status": "FAIL",
-                "detail": f"Unexpected HTTP {status_code}",
-            })
-            print(f"   FAIL: Unexpected HTTP {status_code}")
+            _record(results, name="api_root_reachable", category=CATEGORY_REACHABILITY, status="FAIL",
+                    detail=f"Unexpected HTTP {status_code}")
     except SmokeTestError as error:
-        results["checks"].append({
-            "name": "api_root",
-            "status": "FAIL",
-            "detail": str(error),
-        })
-        print(f"   FAIL: {error}")
+        _record(results, name="api_root_reachable", category=CATEGORY_REACHABILITY, status="FAIL",
+                detail=str(error))
 
-    # Check 5: API schema endpoint
-    print("5/7 Checking API schema endpoint...")
+    # Check 5: Protected endpoint rejects unauthenticated access (auth_rejection)
+    print("5/6 Checking protected endpoint rejects unauthenticated access (auth_rejection)...")
     try:
-        status_code, headers, body = make_request(f"{api_base_url}/api/schema/", ca_file)
-        if status_code == 200 and isinstance(body, dict) and "openapi" in body:
-            results["checks"].append({
-                "name": "api_schema",
-                "status": "PASS",
-                "detail": f"OpenAPI {body.get('openapi', 'unknown')}, title: {body.get('info', {}).get('title', 'unknown')}",
-            })
-            print(f"   PASS: OpenAPI schema available (version {body.get('openapi', 'unknown')})")
-        else:
-            results["checks"].append({
-                "name": "api_schema",
-                "status": "FAIL",
-                "detail": f"HTTP {status_code}, invalid schema response",
-            })
-            print(f"   FAIL: HTTP {status_code}, invalid schema")
+        status_code, _headers, _body = make_request(f"{api_base_url}/api/v1/me/", ca_file)
+        _record(results, name="protected_endpoint_rejects_anonymous",
+                category=CATEGORY_AUTH_REJECTION, status="FAIL",
+                detail=f"Expected 401/403 but got HTTP {status_code} (endpoint is not protected!)")
     except SmokeTestError as error:
-        results["checks"].append({
-            "name": "api_schema",
-            "status": "FAIL",
-            "detail": str(error),
-        })
-        print(f"   FAIL: {error}")
+        matched, detail = _rejection_status(error, expected=(401, 403))
+        _record(results, name="protected_endpoint_rejects_anonymous",
+                category=CATEGORY_AUTH_REJECTION, status="PASS" if matched else "FAIL",
+                detail=(f"{detail} (authentication required)" if matched else detail))
 
-    # Check 6: Protected endpoint rejects unauthenticated requests
-    print("6/7 Checking protected endpoint requires authentication...")
+    # Check 6: Enrollment endpoint rejects a malformed token (invalid_token_rejection)
+    print("6/6 Checking enrollment endpoint rejects a malformed token (invalid_token_rejection)...")
     try:
-        status_code, headers, body = make_request(f"{api_base_url}/api/v1/me/", ca_file)
-        if status_code in (401, 403):
-            results["checks"].append({
-                "name": "auth_required",
-                "status": "PASS",
-                "detail": f"HTTP {status_code} - authentication required",
-            })
-            print(f"   PASS: HTTP {status_code} - endpoint correctly rejects unauthenticated request")
-        else:
-            results["checks"].append({
-                "name": "auth_required",
-                "status": "FAIL",
-                "detail": f"Expected 401/403, got HTTP {status_code}",
-            })
-            print(f"   FAIL: Expected 401/403, got HTTP {status_code}")
-    except SmokeTestError as error:
-        if "HTTP 401" in str(error) or "HTTP 403" in str(error):
-            results["checks"].append({
-                "name": "auth_required",
-                "status": "PASS",
-                "detail": "HTTP 401/403 - authentication required",
-            })
-            print(f"   PASS: HTTP 401/403 - endpoint correctly rejects unauthenticated request")
-        else:
-            results["checks"].append({
-                "name": "auth_required",
-                "status": "FAIL",
-                "detail": str(error),
-            })
-            print(f"   FAIL: {error}")
-
-    # Check 7: Device enrollment endpoint rejects unauthenticated requests
-    print("7/7 Checking device enrollment endpoint requires token...")
-    try:
-        status_code, headers, body = make_request(
+        status_code, _headers, _body = make_request(
             f"{api_base_url}/api/v1/device-enrollment/submissions/",
             ca_file,
             method="POST",
-            data=json.dumps({"enrollment_token": "invalid", "csr_pem": "invalid"}).encode(),
-            headers={"Content-Type": "application/json", "Idempotency-Key": "test-key"},
+            data=json.dumps({"enrollment_token": "supa1.invalid", "csr_pem": "not-a-csr"}).encode(),
+            headers={"Content-Type": "application/json", "Idempotency-Key": "smoke-invalid-token"},
         )
-        if status_code in (400, 403, 404):
-            results["checks"].append({
-                "name": "enrollment_token_required",
-                "status": "PASS",
-                "detail": f"HTTP {status_code} - token required",
-            })
-            print(f"   PASS: HTTP {status_code} - enrollment endpoint correctly validates token")
-        else:
-            results["checks"].append({
-                "name": "enrollment_token_required",
-                "status": "FAIL",
-                "detail": f"Expected 400/403/404, got HTTP {status_code}",
-            })
-            print(f"   FAIL: Expected 400/403/404, got HTTP {status_code}")
+        _record(results, name="enrollment_rejects_invalid_token",
+                category=CATEGORY_INVALID_TOKEN_REJECTION, status="FAIL",
+                detail=f"Expected 400/403 but got HTTP {status_code} (malformed token accepted!)")
     except SmokeTestError as error:
-        if "HTTP 400" in str(error) or "HTTP 403" in str(error) or "HTTP 404" in str(error):
-            results["checks"].append({
-                "name": "enrollment_token_required",
-                "status": "PASS",
-                "detail": "HTTP 400/403/404 - token validation works",
-            })
-            print(f"   PASS: HTTP 400/403/404 - enrollment endpoint correctly validates token")
-        else:
-            results["checks"].append({
-                "name": "enrollment_token_required",
-                "status": "FAIL",
-                "detail": str(error),
-            })
-            print(f"   FAIL: {error}")
+        matched, detail = _rejection_status(error, expected=(400, 403))
+        _record(results, name="enrollment_rejects_invalid_token",
+                category=CATEGORY_INVALID_TOKEN_REJECTION, status="PASS" if matched else "FAIL",
+                detail=(f"{detail} (malformed token refused; NOT proof of enrollment success)" if matched else detail))
+
+    # Explicit NOT RUN markers for the checks this script cannot honestly perform.
+    _record(results, name="valid_enrollment_submission", category=CATEGORY_NOT_RUN, status="NOT RUN",
+            detail="requires a Platform Admin session + valid token; see backend integration tests")
+    _record(results, name="certificate_chain_retrieval", category=CATEGORY_NOT_RUN, status="NOT RUN",
+            detail="requires an issued intent; see backend integration tests")
 
     return results
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="SUPA M5.2.1 A3 HTTPS API Smoke Test")
-    parser.add_argument(
-        "--api-base-url",
-        default=None,
-        help="HTTPS API base URL (e.g., https://supa-api.home.arpa:8443)",
-    )
-    parser.add_argument(
-        "--ca-file",
-        type=Path,
-        default=None,
-        help="Path to Caddy local root CA certificate (PEM)",
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=None,
-        help="Write JSON results to file",
-    )
+    parser = argparse.ArgumentParser(description="SUPA M5.2.1 A3 HTTPS API Reachability & Rejection Smoke Test")
+    parser.add_argument("--api-base-url", default=None,
+                        help="HTTPS API base URL (e.g., https://supa-api.home.arpa:8443)")
+    parser.add_argument("--ca-file", type=Path, default=None,
+                        help="Path to Caddy local root CA certificate (PEM)")
+    parser.add_argument("--output", type=Path, default=None, help="Write JSON results to file")
     args = parser.parse_args()
 
     api_base_url = args.api_base_url or "https://supa-api.home.arpa:8443"
     ca_file = args.ca_file or Path("/tmp/caddy-local-root.crt")
 
-    # Allow environment variable override
-    import os
     if env_url := os.environ.get("SUPA_API_BASE_URL"):
         api_base_url = env_url
     if env_ca := os.environ.get("SUPA_API_CA_FILE"):
@@ -398,20 +319,25 @@ def main() -> int:
         print(f"ERROR: CA file not found: {ca_file}", file=sys.stderr)
         return 1
 
-    print(f"SUPA M5.2.1 A3 HTTPS API Smoke Test")
+    print("SUPA M5.2.1 A3 HTTPS API Reachability & Rejection Smoke Test")
     print(f"API Base URL: {api_base_url}")
     print(f"CA File: {ca_file}")
-    print("-" * 60)
+    print("Scope: transport reachability + rejection only (NOT enrollment success)")
+    print("-" * 68)
 
     results = run_smoke_tests(api_base_url, ca_file)
 
-    print("-" * 60)
+    print("-" * 68)
     passed = sum(1 for c in results["checks"] if c["status"] == "PASS")
     failed = sum(1 for c in results["checks"] if c["status"] == "FAIL")
-    print(f"Results: {passed} passed, {failed} failed")
+    not_run = sum(1 for c in results["checks"] if c["status"] == "NOT RUN")
+    print(f"Results: {passed} passed, {failed} failed, {not_run} not run")
+    print("Positive-path enrollment is proven by backend integration tests, not this script.")
 
+    results["summary"] = {
+        "passed": passed, "failed": failed, "not_run": not_run, "total": len(results["checks"])
+    }
     if args.output:
-        results["summary"] = {"passed": passed, "failed": failed, "total": len(results["checks"])}
         args.output.write_text(json.dumps(results, indent=2))
         print(f"Results written to: {args.output}")
 
@@ -419,7 +345,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    import socket
-    import urllib.parse
-
     sys.exit(main())

@@ -101,17 +101,29 @@ python infrastructure/a3-lab/smoke_test.py \
 
 **Results (2026-12-09):**
 
-| Check | Status | Detail |
-|---|---|---|
-| DNS Resolution | PASS | `supa-api.home.arpa` → `192.168.1.8` |
-| TCP Connectivity | PASS | Connected to `supa-api.home.arpa:8443` |
-| TLS Certificate | PASS | Valid for `supa-api.home.arpa`, Issuer: Caddy Local Authority - ECC Intermediate, SAN: DNS:supa-api.home.arpa |
-| API Root Endpoint | PASS | HTTP 200, Via: 1.1 Caddy |
-| API Schema Endpoint | PASS | OpenAPI 3.0.3, title: SUPA API |
-| Protected Endpoint Auth | PASS | HTTP 401/403 for `/api/v1/me/` without auth |
-| Enrollment Token Required | PASS | HTTP 400/403/404 for `/api/v1/device-enrollment/submissions/` without valid token |
+The rewritten smoke test only asserts *reachability* and *rejection*. It never
+labels an enrollment *submission* as PASS.
 
-**Summary:** 7 passed, 0 failed.
+| Check | Category | Status | Detail |
+|---|---|---|---|
+| DNS Resolution | reachability | PASS | `supa-api.home.arpa` → `192.168.1.8` |
+| TCP Connectivity | reachability | PASS | Connected to `supa-api.home.arpa:8443` |
+| TLS Certificate | tls | PASS | Valid for `supa-api.home.arpa`, Issuer: Caddy Local Authority - ECC Intermediate, SAN: DNS:supa-api.home.arpa |
+| API Root Reachable | reachability | PASS | HTTP 200, Via: 1.1 Caddy |
+| Protected Endpoint Rejects Anonymous | auth_rejection | PASS | HTTP 401 for `/api/v1/me/` |
+| Enrollment Rejects Malformed Token | invalid_token_rejection | PASS | HTTP 403 for a `supa1.invalid` token — **NOT** proof of enrollment success |
+| Valid Enrollment Submission | not_run | NOT RUN | Requires Platform Admin session; proven by backend integration tests |
+| Certificate-Chain Retrieval | not_run | NOT RUN | Requires an issued intent; proven by backend integration tests |
+
+**Summary:** 6 passed, 0 failed, 2 not run.
+
+> **Correction from the previous revision:** the earlier report labelled a
+> malformed-token rejection as an "Enrollment Token Required / PASS" check and
+> presented it alongside a 7/7 summary as if enrollment worked. A malformed-token
+> rejection only proves the endpoint refuses bad input. Positive-path enrollment
+> and certificate-chain retrieval are now proven separately by
+> `backend/platform_core/tests/test_enrollment_positive_path.py`, not by this
+> transport smoke test.
 
 ## Backend vs Firmware Contract Verification
 
@@ -137,8 +149,16 @@ python infrastructure/a3-lab/smoke_test.py \
 | Auth | None (token in JSON body) | `enrollment_token` in body | ✅ |
 | Request Body | `{enrollment_token}` | Same | ✅ |
 | Response | 200 `{intent_id, device_id, certificate_pem, chain_pem[], certificate_fingerprint}` | Parsed and validated | ✅ |
-| Validation | None | Validates `intent_id`, `device_id`, fingerprint matches leaf, chain length 1-3, ASCII PEM | ✅ |
+| Validation | Issued chain bounded to 1-5 (Registry model) | Validates `intent_id`, `device_id`, fingerprint matches leaf, chain length 1-3 (root + up to 2 intermediates), ASCII PEM | ✅ for the single-root POC; bound differs (see note) |
 | Polling | N/A | `poll_device_certificate_chain` with 120s timeout, 2s interval | ✅ |
+
+> **Chain-length bound note:** the backend/Registry accept up to 5 chain
+> certificates, while the A3 firmware frames + host helper accept at most 3
+> (root + up to 2 intermediates). The isolated step-ca POC signs directly from
+> the root, so `chain_pem` has length 1 and the contracts match. A future CA with
+> a deeper hierarchy must be constrained to ≤3 certificates for the A3 profile,
+> or the firmware limit must be raised by a separate, reviewed protocol change.
+> This was **not** changed here.
 
 ### CSR Profile (Backend `validate_device_csr` vs Firmware)
 
@@ -215,37 +235,53 @@ The firmware sends these frames over USB-UART after retrieving the certificate c
 ## Test Commands Executed
 
 ```bash
-# Backend unit tests (84 tests)
-.venv/bin/pytest backend/platform_core/tests/ -v
-# Result: 84 passed
-
-# Ruff lint
+# Ruff lint (whole backend, including new test modules)
 .venv/bin/ruff check backend/
 # Result: All checks passed
 
-# Firmware host tests (103 tests)
-.venv/bin/pytest firmware/m5_2_1_phase_a/tools/ -v
-# Result: 103 passed, 1 skipped
+# Full backend suite CI runs (platform_core + webapp)
+.venv/bin/pytest -c backend/pytest.ini backend/platform_core/tests backend/webapp/test_webapp.py -q
+# Result: 116 passed
 
-# HTTPS Smoke Test
+# Positive-path enrollment integration tests (real adapter + synthetic in-process CA)
+.venv/bin/pytest backend/platform_core/tests/test_enrollment_positive_path.py -v
+# Result: 8 passed
+
+# Negative-path enrollment security tests
+.venv/bin/pytest backend/platform_core/tests/test_enrollment_negative_path.py -v
+# Result: 12 passed
+
+# Firmware host tests
+.venv/bin/pytest firmware/m5_2_1_phase_a/tools/ -q
+# Result: 103 passed, 1 skipped, 42 subtests passed
+
+# PostgreSQL RLS integration (disposable container, isolated from the lab DB)
+.venv/bin/python backend/scripts/check_postgres_rls.py
+# Result: PostgreSQL RLS integration checks passed.
+
+# HTTPS reachability & rejection smoke test (against the running lab)
 python infrastructure/a3-lab/smoke_test.py \
     --api-base-url https://supa-api.home.arpa:8443 \
     --ca-file /tmp/caddy-local-root.crt
-# Result: 7/7 checks passed
+# Result: 6 passed, 0 failed, 2 not run
 ```
 
 ## Files Created/Modified
 
 | File | Description |
 |---|---|
-| `infrastructure/a3-lab/smoke_test.py` | HTTPS API smoke test script (new) |
-| `docs/milestones/m5-2-1-a3-https-api-validation.md` | This document (new) |
+| `infrastructure/a3-lab/smoke_test.py` | Rewritten: reachability + rejection only; positive path explicitly NOT RUN |
+| `backend/platform_core/tests/test_enrollment_positive_path.py` | Positive-path E2E via real step-ca adapter + synthetic in-process CA (new) |
+| `backend/platform_core/tests/test_enrollment_negative_path.py` | Negative-path token/CSR/tenant/idempotency security tests (new) |
+| `docs/milestones/m5-2-1-a3-https-api-validation.md` | Corrected status, categories, and commit reference (this document) |
+| `docs/milestones/m5-2-1-a3-positive-path-preflight.md` | Positive-path preflight report (new) |
+| `.github/workflows/ci.yml` | Compile-check the smoke test in the infrastructure job |
 
 ## Next Steps Requiring User Intervention
 
 | Step | Description | Status |
 |---|---|---|
-| 1. Add `/etc/hosts` entry | `192.168.1.8 supa-api.home.arpa` | ⚠️ Manual (done for this session) |
+| 1. Add `/etc/hosts` entry | `192.168.1.8 supa-api.home.arpa` | ⚠️ BLOCKED — manual `sudo` edit required |
 | 2. Create Platform Admin | `bash infrastructure/a3-lab/create-platform-admin.sh` | ⚠️ BLOCKED — needs platform admin credentials |
 | 3. Authorize device for A3 | `python infrastructure/a3-lab/authorize-device.py --tenant-id $TENANT --device-id $DEVICE` | ⚠️ BLOCKED — needs Platform Admin, tenant, device |
 | 4. Run A3 live session | `python firmware/m5_2_1_phase_a/tools/send_a3_live_session.py ...` | 🔴 NOT RUN — HARDWARE REQUIRED |
@@ -255,21 +291,22 @@ python infrastructure/a3-lab/smoke_test.py \
 
 | Category | Tests | Result |
 |---|---|---|
-| Backend unit tests | 84 | ✅ PASS |
+| Backend unit + integration suite | 116 | ✅ PASS |
+| Positive-path enrollment (real adapter + synthetic CA) | 8 | ✅ PASS |
+| Negative-path enrollment security | 12 | ✅ PASS |
 | Ruff lint | - | ✅ PASS |
-| Firmware host tests | 103 | ✅ PASS |
-| HTTPS smoke test | 7 | ✅ PASS |
+| PostgreSQL RLS integration | - | ✅ PASS |
+| Firmware host tests | 103 (+1 skipped) | ✅ PASS |
+| HTTPS reachability & rejection smoke | 6 | ✅ PASS (2 NOT RUN by design) |
 | Physical ESP32 A3 session | - | 🔴 NOT RUN — HARDWARE REQUIRED |
 | Physical ESP32 MQTT mTLS | - | 🔴 NOT RUN — HARDWARE REQUIRED |
 | Android BLE Security 2 | - | 🔴 NOT RUN — HARDWARE REQUIRED |
 
 ## Commit Reference
 
-All changes committed to branch `feat/m5.2.1-phase-a-esp32-poc`:
-
-```bash
-git add infrastructure/a3-lab/smoke_test.py docs/milestones/m5-2-1-a3-https-api-validation.md
-git commit -m "M5.2.1 A3: add HTTPS API smoke test and endpoint validation report"
-```
+- Baseline for this work: `c79d8e8`
+- Follow-up commit: see the commit that adds the positive/negative-path tests,
+  the corrected smoke test, and this documentation on branch
+  `feat/m5.2.1-phase-a-esp32-poc`.
 
 PR #13 remains open and unmerged per project policy.
