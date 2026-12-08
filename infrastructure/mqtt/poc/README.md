@@ -74,8 +74,8 @@ The broker uses two independent trust directions:
 - The public device leaf PEM, intermediate chain PEM, and pinned step-ca root PEM.
   Never supply or copy a device private key.
 - Django database environment variables pointing to the intended SUPA database.
-  Use the intended restricted runtime role and tenant RLS; do not substitute a
-  database superuser for a tenant-scoped execution.
+  Use POSTGRES_APP_USER as a non-owner, non-superuser, NOBYPASSRLS runtime role
+  with row_security enabled; do not substitute a database owner or superuser.
 
 ### Prepare broker before the ESP32 session
 
