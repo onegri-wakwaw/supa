@@ -21,6 +21,7 @@ from send_a3_live_session import (
     send_a3_session_frames,
     submit_device_csr,
     validate_api_base_url,
+    write_public_csr,
 )
 from test_validate_lab_certificate import DEVICE_ID, make_chain
 from validate_lab_certificate import validate_lab_certificate_chain
@@ -341,6 +342,29 @@ class A3ApiTests(unittest.TestCase):
             [b"CERT", b"COMMIT"],
         )
         self.assertEqual(waited, ["SUPA1|CERT_VALIDATED", "SUPA1|MQTT_TEST_OK"])
+
+
+class A3CsrEvidenceTests(unittest.TestCase):
+    def test_writes_public_csr_once_outside_repo_with_mode_0600(self):
+        import os
+        import tempfile
+
+        csr_pem = b"-----BEGIN CERTIFICATE REQUEST-----\\npublic-csr\\n-----END CERTIFICATE REQUEST-----\\n"
+        with tempfile.TemporaryDirectory(prefix="supa-a3-csr-") as directory:
+            destination = Path(directory) / "nested" / "device.csr.pem"
+            written = write_public_csr(destination, csr_pem)
+            self.assertEqual(written.read_bytes(), csr_pem)
+            self.assertEqual(os.stat(written).st_mode & 0o777, 0o600)
+            with self.assertRaises(FileExistsError):
+                write_public_csr(destination, csr_pem)
+
+    def test_rejects_csr_evidence_inside_repository(self):
+        repository_root = Path(__file__).resolve().parents[3]
+        destination = repository_root / "device-csr-must-not-be-created.pem"
+        csr_pem = b"-----BEGIN CERTIFICATE REQUEST-----\\npublic-csr\\n-----END CERTIFICATE REQUEST-----\\n"
+        with self.assertRaisesRegex(ValueError, "outside the Git working tree"):
+            write_public_csr(destination, csr_pem)
+        self.assertFalse(destination.exists())
 
 
 class A3TokenInputTests(unittest.TestCase):
