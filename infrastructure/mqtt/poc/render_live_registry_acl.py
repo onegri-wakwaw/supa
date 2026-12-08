@@ -36,31 +36,20 @@ def validate_live_device_certificate(certificate_path: Path, device_id: uuid.UUI
         raise ValueError("device certificate is not currently valid")
     return certificate.fingerprint(hashes.SHA256()).hex()
 
-def select_registry_material(acl_text: str, bindings_text: str, *, device_id: uuid.UUID,
-                             expected_fingerprint: str) -> tuple[str, str]:
-    blocks, current = [], []
-    for line in acl_text.splitlines():
-        if line.startswith("user "):
-            if current: blocks.append(current)
-            current = [line]
-        elif current: current.append(line)
-    if current: blocks.append(current)
-    matches = [block for block in blocks if block[0] == f"user {device_id}"]
-    if len(matches) != 1 or not any(line.startswith("topic ") for line in matches[0][1:]):
-        raise ValueError("Registry did not render exactly one non-empty ACL for the device")
-    selected_acl = "\n".join(matches[0]).rstrip() + "\n"
-    bindings = []
-    for line in bindings_text.splitlines():
-        fields = line.split()
-        if len(fields) != 2 or len(fields[0]) != 64 or any(c not in "0123456789abcdefABCDEF" for c in fields[0]):
-            raise ValueError("Registry emitted a malformed certificate binding")
-        bindings.append((fields[0].lower(), fields[1]))
-    device_bindings = [item for item in bindings if item[1] == str(device_id)]
-    if len(device_bindings) != 1 or device_bindings[0][0] != expected_fingerprint:
-        raise ValueError("active Registry credential fingerprint does not match the supplied leaf")
-    if sum(1 for fingerprint, _owner in bindings if fingerprint == expected_fingerprint) != 1:
-        raise ValueError("certificate fingerprint is not uniquely bound in the Registry")
-    return selected_acl, f"{expected_fingerprint} {device_id}\n"
+def physical_a3_acl_text(tenant_id: uuid.UUID, device_id: uuid.UUID) -> str:
+    """Return the exact least-privilege topic ACL for one pending test device."""
+    root = f"platform/{tenant_id}/devices/{device_id}"
+    return "\n".join((
+        f"user {device_id}",
+        f"topic write {root}/telemetry",
+        f"topic write {root}/heartbeat",
+        f"topic write {root}/status",
+        f"topic read {root}/command",
+        f"topic read {root}/configuration",
+        f"topic write {root}/command_ack",
+        "",
+    ))
+
 
 def write_private_file(path: Path, content: str) -> None:
     destination = path.expanduser()
@@ -139,19 +128,8 @@ def build_physical_a3_acl(*, tenant_id: uuid.UUID, device_id: uuid.UUID,
             if credentials.count() != 1:
                 raise ValueError("device has multiple current PENDING credentials; refusing ambiguous broker binding")
 
-    # A pending credential gets only its own telemetry/heartbeat/status publish
-    # and command/configuration subscribe rights during this isolated proof.
-    root = f"platform/{tenant_id}/devices/{device_id}"
-    acl = "\n".join((
-        f"user {device_id}",
-        f"topic write {root}/telemetry",
-        f"topic write {root}/heartbeat",
-        f"topic write {root}/status",
-        f"topic read {root}/command",
-        f"topic read {root}/configuration",
-        f"topic write {root}/command_ack",
-        "",
-    ))
+    # The PENDING credential gets only its own topics during this isolated proof.
+    acl = physical_a3_acl_text(tenant_id, device_id)
     return acl, f"{credential.certificate_fingerprint.lower()} {device_id}\n"
 
 
