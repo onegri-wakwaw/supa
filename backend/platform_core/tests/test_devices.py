@@ -11,7 +11,10 @@ from platform_core.devices.credentials import (
     resolve_mtls_device_principal,
     revoke_device_credential,
 )
-from platform_core.devices.mqtt_acl import render_mqtt_device_acl
+from platform_core.devices.mqtt_acl import (
+    render_mqtt_device_acl,
+    render_mqtt_device_certificate_bindings,
+)
 from platform_core.devices.models import (
     DeviceAssignment,
     DeviceAssignmentStatus,
@@ -289,6 +292,56 @@ def test_registry_mqtt_acl_grants_only_currently_eligible_device_identity(
         actor=tenant_admin, tenant=tenant, device_id=registered_device.id
     )
     assert render_mqtt_device_acl(tenant=tenant) == ""
+
+
+def test_registry_certificate_binding_map_tracks_only_active_credentials(
+    tenant_admin, tenant, registered_device
+):
+    now = timezone.now()
+    fingerprint = "c" * 64
+    credential = attach_device_credential(
+        actor=tenant_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        certificate_serial_number="serial-binding",
+        certificate_fingerprint=fingerprint,
+        issuer_reference="ca://supa/binding-test",
+        valid_from=now - timedelta(minutes=1),
+        expires_at=now + timedelta(days=1),
+    )
+    assert render_mqtt_device_certificate_bindings(tenant=tenant) == ""
+
+    activate_device_credential(credential_id=credential.id, tenant=tenant, verifier=AcceptCertificate())
+    transition_device_lifecycle(
+        actor=tenant_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        target_status=DeviceLifecycleStatus.PROVISIONING,
+    )
+    transition_device_lifecycle(
+        actor=tenant_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        target_status=DeviceLifecycleStatus.ACTIVE,
+    )
+
+    expected = f"{fingerprint} {registered_device.id}"
+    assert render_mqtt_device_certificate_bindings(tenant=tenant) == expected
+    assert render_mqtt_device_certificate_bindings(
+        tenant=tenant, now=now + timedelta(days=2)
+    ) == ""
+    other_tenant = Tenant.objects.create(
+        name="Other Binding Tenant", slug="other-binding-tenant", status=TenantStatus.ACTIVE
+    )
+    assert render_mqtt_device_certificate_bindings(tenant=other_tenant) == ""
+
+    revoke_device_credential(
+        actor=tenant_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        credential_id=credential.id,
+    )
+    assert render_mqtt_device_certificate_bindings(tenant=tenant) == ""
 
 
 def test_registry_mqtt_acl_rejects_expired_credentials_and_suspended_tenants(

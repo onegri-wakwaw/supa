@@ -1,0 +1,20 @@
+services:
+  step-ca:
+    image: ${STEP_CA_IMAGE:-smallstep/step-ca:0.30.2}
+    container_name: supa-step-ca-poc
+    user: "${STEP_CA_POC_UID:-1000}:${STEP_CA_POC_GID:-1000}"
+    command: ["/usr/local/bin/step-ca", "--password-file", "/home/step/secrets/ca-password", "/home/step/config/ca.json"]
+    environment:
+      STEPPATH: /home/step
+    volumes:
+      - ./state:/home/step
+      - ./leaf.tpl:/home/step/templates/supa-device-leaf.tpl:ro
+    ports:
+      - "127.0.0.1:${STEP_CA_POC_PORT:-19443}:9000"
+    healthcheck:
+      test: ["CMD", "step", "ca", "health", "--ca-url", "https://localhost:9000", "--root", "/home/step/certs/root_ca.crt"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 3s
+    restart: unless-stopped

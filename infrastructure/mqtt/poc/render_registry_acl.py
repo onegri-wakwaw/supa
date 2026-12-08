@@ -24,7 +24,10 @@ def main() -> int:
     parser.add_argument("--certificate-b", type=Path)
     parser.add_argument("--revoke-device", type=uuid.UUID,
                         help="mark this fixture device's Registry certificate credential revoked")
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True,
+                        help="rendered Mosquitto ACL file")
+    parser.add_argument("--bindings-output", type=Path, required=True,
+                        help="rendered certificate-fingerprint-to-device map")
     args = parser.parse_args()
 
     if not args.database.parent.is_dir():
@@ -53,7 +56,10 @@ def main() -> int:
     from django.core.management import call_command
     from django.utils import timezone
 
-    from platform_core.devices.mqtt_acl import render_mqtt_device_acl
+    from platform_core.devices.mqtt_acl import (
+        render_mqtt_device_acl,
+        render_mqtt_device_certificate_bindings,
+    )
     from platform_core.devices.models import (
         Device,
         DeviceAssignment,
@@ -116,7 +122,21 @@ def main() -> int:
 
     now = timezone.now()
     acl = "".join(render_mqtt_device_acl(tenant=tenant, now=now) for tenant in tenants)
+    binding_lines = [
+        line
+        for tenant in tenants
+        for line in render_mqtt_device_certificate_bindings(tenant=tenant, now=now).splitlines()
+    ]
+    # A fingerprint must never authorize two identities, even across tenants.
+    owners: dict[str, str] = {}
+    for line in binding_lines:
+        fingerprint, device_id = line.split(" ")
+        if owners.setdefault(fingerprint, device_id) != device_id:
+            raise SystemExit("Refusing to render a fingerprint bound to multiple devices")
     args.output.write_text(acl, encoding="utf-8")
+    args.bindings_output.write_text(
+        "\n".join(binding_lines) + ("\n" if binding_lines else ""), encoding="utf-8"
+    )
     return 0
 
 

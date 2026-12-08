@@ -16,6 +16,7 @@ htmlcov/
 !.env.example
 staticfiles/
 media/
+backend/db.sqlite3
 
 # Android / Gradle
 .gradle/

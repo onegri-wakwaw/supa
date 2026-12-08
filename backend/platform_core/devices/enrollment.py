@@ -934,6 +934,8 @@ def _store_verified_issuance(*, tenant_id, intent_id, claim_token, issued, verif
         intent.certificate_reference = identity["certificate_reference"]
         intent.certificate_serial_number = metadata.certificate_serial_number
         intent.certificate_fingerprint = metadata.certificate_fingerprint
+        intent.issued_certificate_pem = issued.certificate_pem.decode("ascii")
+        intent.issued_chain_pem = [item.decode("ascii") for item in issued.chain_pem]
         intent.valid_from = metadata.valid_from
         intent.expires_at = metadata.expires_at
         intent.external_credential_reference = metadata.external_credential_reference
@@ -944,7 +946,8 @@ def _store_verified_issuance(*, tenant_id, intent_id, claim_token, issued, verif
         intent.lease_expires_at = None
         intent.save(update_fields=(
             "status", "issuer_reference", "certificate_reference", "certificate_serial_number",
-            "certificate_fingerprint", "valid_from", "expires_at", "external_credential_reference",
+            "certificate_fingerprint", "issued_certificate_pem", "issued_chain_pem", "valid_from",
+            "expires_at", "external_credential_reference",
             "issued_at", "last_error_code", "recovery_reason_code", "claim_token", "lease_expires_at",
             "updated_at",
         ))
@@ -1214,6 +1217,86 @@ def get_issuance_intent(*, tenant_id, intent_id):
             return DeviceIssuanceIntent.objects.get(pk=intent_id)
         except DeviceIssuanceIntent.DoesNotExist as exc:
             raise DeviceIssuanceIntent.DoesNotExist("Issuance intent is unavailable in this tenant.") from exc
+
+
+def get_issued_certificate_chain(*, tenant_id, intent_id):
+    """Return public certificate material only after it is safely bound in Registry."""
+    try:
+        tenant_id = uuid.UUID(str(tenant_id))
+        intent_id = uuid.UUID(str(intent_id))
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise ValidationError("Valid tenant and issuance intent UUIDs are required.") from exc
+    with tenant_database_scope(tenant_id):
+        try:
+            intent = DeviceIssuanceIntent.objects.select_related(
+                "authorization", "bound_credential"
+            ).get(pk=intent_id, tenant_id=tenant_id)
+        except DeviceIssuanceIntent.DoesNotExist as exc:
+            raise DeviceIssuanceIntent.DoesNotExist("Issuance intent is unavailable in this tenant.") from exc
+        if intent.status != EnrollmentIntentStatus.BOUND or intent.bound_credential_id is None:
+            raise PermissionDenied("Certificate chain is unavailable until Registry binding completes.")
+        _device, _assignment, eligibility_failure = _current_enrollment_scope(
+            tenant_id=tenant_id,
+            device_id=intent.device_id,
+            assignment_id=intent.authorization.assignment_id,
+        )
+        credential = intent.bound_credential
+        now = timezone.now()
+        if (
+            eligibility_failure
+            or Tenant.objects.filter(pk=tenant_id, status=TenantStatus.ACTIVE).count() != 1
+            or credential.status not in {"pending", "active"}
+            or credential.revoked_at is not None
+            or credential.valid_from > now
+            or credential.expires_at <= now
+        ):
+            raise PermissionDenied("Certificate chain is unavailable for an ineligible Registry identity.")
+        if not intent.issued_certificate_pem or not intent.issued_chain_pem:
+            raise DeviceIssuanceIntent.DoesNotExist("Verified public certificate material is unavailable.")
+        return {
+            "intent_id": str(intent.id),
+            "device_id": str(intent.device_id),
+            "certificate_pem": intent.issued_certificate_pem,
+            "chain_pem": intent.issued_chain_pem,
+            "certificate_fingerprint": intent.certificate_fingerprint,
+        }
+
+
+def get_submitted_certificate_chain(*, intent_id, token):
+    """Return public chain material to the holder of the consumed one-time token.
+
+    The enrollment token is the only device-session credential. It is accepted
+    here solely as a capability for the exact authorization that created the
+    intent; no Platform Admin session or private key material is involved.
+    """
+    try:
+        token = str(token)
+    except (TypeError, ValueError) as exc:
+        raise PermissionDenied("Enrollment authorization is invalid or unavailable.") from exc
+    if not token or len(token) > 256:
+        raise PermissionDenied("Enrollment authorization is invalid or unavailable.")
+    tenant_id, authorization_id, supplied_hash = _parse_authorization_token(token)
+    try:
+        intent_id = uuid.UUID(str(intent_id))
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise ValidationError("A valid issuance intent UUID is required.") from exc
+
+    with tenant_database_scope(tenant_id):
+        authorization = DeviceEnrollmentAuthorization.objects.filter(
+            pk=authorization_id
+        ).only("id", "token_hash").first()
+        if authorization is None or not hmac.compare_digest(
+            authorization.token_hash, supplied_hash
+        ):
+            raise PermissionDenied("Enrollment authorization is invalid or unavailable.")
+        intent = DeviceIssuanceIntent.objects.filter(
+            pk=intent_id, authorization_id=authorization.id
+        ).only("id").first()
+        if intent is None:
+            raise DeviceIssuanceIntent.DoesNotExist(
+                "Issuance intent is unavailable for this authorization."
+            )
+    return get_issued_certificate_chain(tenant_id=tenant_id, intent_id=intent_id)
 
 
 def process_issuance_intent(*, tenant_id, intent_id, issuer: CertificateIssuer, verifier: CertificateChainVerifier):

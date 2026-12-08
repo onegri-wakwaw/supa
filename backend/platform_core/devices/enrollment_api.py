@@ -13,7 +13,9 @@ from rest_framework.views import APIView
 from ..iam.permissions import IsPlatformAdmin
 from .enrollment import (
     create_enrollment_authorization,
+    get_issued_certificate_chain,
     get_issuance_intent,
+    get_submitted_certificate_chain,
     submit_enrollment_csr,
 )
 
@@ -47,6 +49,10 @@ _ENROLLMENT_IDEMPOTENCY_KEY = OpenApiParameter(
 class EnrollmentSubmissionSerializer(serializers.Serializer):
     enrollment_token = serializers.CharField(max_length=256, trim_whitespace=False)
     csr_pem = serializers.CharField(max_length=16 * 1024, trim_whitespace=False)
+
+
+class EnrollmentTokenSerializer(serializers.Serializer):
+    enrollment_token = serializers.CharField(max_length=256, trim_whitespace=False)
 
 
 class EnrollmentAuthorizationView(APIView):
@@ -164,6 +170,81 @@ class EnrollmentIntentStatusView(APIView):
                 "issued_at": intent.issued_at,
             }
         )
+
+
+class EnrollmentCertificateChainView(APIView):
+    permission_classes = [IsAuthenticated, IsPlatformAdmin]
+
+    @extend_schema(
+        operation_id="device_enrollment_certificate_chain",
+        responses=inline_serializer(
+            name="DeviceEnrollmentCertificateChain",
+            fields={
+                "intent_id": serializers.UUIDField(),
+                "device_id": serializers.UUIDField(),
+                "certificate_pem": serializers.CharField(),
+                "chain_pem": serializers.ListField(child=serializers.CharField()),
+                "certificate_fingerprint": serializers.CharField(),
+            },
+        ),
+    )
+    def get(self, request, tenant_id, intent_id):
+        try:
+            material = get_issued_certificate_chain(tenant_id=tenant_id, intent_id=intent_id)
+        except DjangoValidationError as exc:
+            detail = getattr(exc, "message_dict", None) or getattr(exc, "messages", None) or str(exc)
+            raise ValidationError(detail) from exc
+        except DjangoPermissionDenied as exc:
+            raise PermissionDenied(str(exc)) from exc
+        except ObjectDoesNotExist as exc:
+            raise NotFound(str(exc) or "The issued certificate is unavailable.") from exc
+        response = Response(material)
+        response["Cache-Control"] = "no-store"
+        response["Pragma"] = "no-cache"
+        return response
+
+
+class DeviceEnrollmentCertificateView(APIView):
+    """Token-scoped retrieval of public chain material for one submitted intent."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        operation_id="device_enrollment_certificate_chain_by_token",
+        request=EnrollmentTokenSerializer,
+        responses={
+            200: inline_serializer(
+                name="DeviceEnrollmentCertificateChainByToken",
+                fields={
+                    "intent_id": serializers.UUIDField(),
+                    "device_id": serializers.UUIDField(),
+                    "certificate_pem": serializers.CharField(),
+                    "chain_pem": serializers.ListField(child=serializers.CharField()),
+                    "certificate_fingerprint": serializers.CharField(),
+                },
+            )
+        },
+    )
+    def post(self, request, intent_id):
+        serializer = EnrollmentTokenSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            material = get_submitted_certificate_chain(
+                intent_id=intent_id,
+                token=serializer.validated_data["enrollment_token"],
+            )
+        except DjangoValidationError as exc:
+            detail = getattr(exc, "message_dict", None) or getattr(exc, "messages", None) or str(exc)
+            raise ValidationError(detail) from exc
+        except DjangoPermissionDenied as exc:
+            raise PermissionDenied(str(exc)) from exc
+        except ObjectDoesNotExist as exc:
+            raise NotFound(str(exc) or "The issued certificate is unavailable.") from exc
+        response = Response(material)
+        response["Cache-Control"] = "no-store"
+        response["Pragma"] = "no-cache"
+        return response
 
 
 class DeviceEnrollmentSubmissionView(APIView):

@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 
 IMAGE="${MQTT_POC_IMAGE:-eclipse-mosquitto:2.1.4-alpine}"
+PLUGIN_IMAGE="${MQTT_POC_PLUGIN_IMAGE:-supa-mqtt-poc-plugin:2.1.4}"
 PORT="${MQTT_POC_PORT:-18883}"
 CONTAINER="supa-mqtt-poc-$RANDOM-$$"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -130,6 +131,9 @@ TENANT_B="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 issue_certificate server localhost server_cert
 issue_supa_device_certificate device-a "$DEVICE_A"
 issue_supa_device_certificate device-b "$DEVICE_B"
+# Same CN and CA as device A, but a new key and serial/fingerprint that the
+# disposable Registry never bound. TLS succeeds; Registry fingerprint auth must not.
+issue_supa_device_certificate device-a-unregistered "$DEVICE_A"
 issue_certificate platform-publisher "$PUBLISHER" client_cert
 
 openssl req -new -newkey rsa:2048 -nodes \
@@ -169,13 +173,22 @@ docker run --rm --user 0:0 \
   --entrypoint /bin/sh "$IMAGE" \
   -c 'chown 1883:1883 /mosquitto/poc/server.key && chmod 0600 /mosquitto/poc/server.key'
 
+# Build the exact 2.1.4 plugin headers and copy the resulting shared object into
+# the isolated broker directory. The runtime broker image is already pinned.
+docker build -q -t "$PLUGIN_IMAGE" "$REPO_ROOT/infrastructure/mqtt/poc/plugin" >/dev/null
+docker run --rm --entrypoint cat "$PLUGIN_IMAGE" \
+  /usr/local/lib/mosquitto_registry_cert_binding.so \
+  > "$BROKER_DIR/registry_cert_binding.so"
+chmod 755 "$BROKER_DIR/registry_cert_binding.so"
+
 python "$REPO_ROOT/infrastructure/mqtt/poc/render_registry_acl.py" \
   --database "$REGISTRY_DB" \
   --tenant-a "$TENANT_A" --tenant-b "$TENANT_B" \
   --device-a "$DEVICE_A" --device-b "$DEVICE_B" \
   --certificate-a "$WORKDIR/device-a.crt" \
   --certificate-b "$WORKDIR/device-b.crt" \
-  --output "$WORKDIR/aclfile.initial.devices"
+  --output "$WORKDIR/aclfile.initial.devices" \
+  --bindings-output "$WORKDIR/cert_bindings.initial"
 write_full_acl() {
   local device_acl="$1" full_acl="$2"
   cp "$device_acl" "$full_acl"
@@ -189,12 +202,23 @@ topic read platform/+/devices/+/status
 topic read platform/+/devices/+/command_ack
 EOF
 }
+
+add_publisher_binding() {
+  local bindings_file="$1"
+  local fingerprint
+  fingerprint="$(openssl x509 -in "$WORKDIR/platform-publisher.crt" -noout \
+    -fingerprint -sha256 | sed 's/^.*=//; s/://g' | tr 'A-F' 'a-f')"
+  printf '%s %s\n' "$fingerprint" "$PUBLISHER" >> "$bindings_file"
+}
 write_full_acl "$WORKDIR/aclfile.initial.devices" "$WORKDIR/aclfile.initial"
+add_publisher_binding "$WORKDIR/cert_bindings.initial"
 
 cat > "$BROKER_DIR/mosquitto.conf" <<'EOF'
 persistence false
 log_dest stdout
 allow_anonymous false
+plugin /mosquitto/poc/registry_cert_binding.so
+plugin_opt_map_file /mosquitto/poc/cert_bindings
 global_plugin /usr/lib/mosquitto_acl_file.so
 plugin_opt_acl_file /mosquitto/poc/aclfile
 
@@ -204,7 +228,6 @@ cafile /mosquitto/poc/ca.crt
 certfile /mosquitto/poc/server.crt
 keyfile /mosquitto/poc/server.key
 require_certificate true
-use_identity_as_username true
 tls_version tlsv1.2
 crlfile /mosquitto/poc/ca.crl
 EOF
@@ -252,6 +275,15 @@ install_acl_file() {
     -c 'cp /tmp/aclfile /mosquitto/poc/aclfile && chown 1883:1883 /mosquitto/poc/aclfile && chmod 0600 /mosquitto/poc/aclfile'
 }
 
+install_bindings_file() {
+  local source_file="$1"
+  docker run --rm --user 0:0 \
+    -v "$source_file:/tmp/cert_bindings:ro" \
+    -v "$BROKER_DIR:/mosquitto/poc" \
+    --entrypoint /bin/sh "$IMAGE" \
+    -c 'cp /tmp/cert_bindings /mosquitto/poc/cert_bindings && chown 1883:1883 /mosquitto/poc/cert_bindings && chmod 0600 /mosquitto/poc/cert_bindings'
+}
+
 expect_rejected() {
   local label="$1"
   shift
@@ -262,6 +294,7 @@ expect_rejected() {
 }
 
 install_acl_file "$WORKDIR/aclfile.initial"
+install_bindings_file "$WORKDIR/cert_bindings.initial"
 start_broker
 
 # A valid certificate and its CA chain are required.
@@ -279,6 +312,14 @@ expect_rejected "expired client certificate is rejected" \
   --cert "$WORKDIR/expired-device.crt" --key "$WORKDIR/expired-device.key" \
   -t "poc/expired" -m "must-not-connect"
 
+# The certificate is valid, trusted, and carries device A's CN and URI SAN, but
+# its serial/fingerprint is not the active Registry credential. TLS succeeds and
+# the Registry-binding plugin must still reject the MQTT connection.
+expect_rejected "same-CN certificate with an unregistered fingerprint is rejected" \
+  mosquitto_pub -h 127.0.0.1 -p "$PORT" -V 5 -q 1 --cafile "$CA_DIR/ca.crt" \
+  --cert "$WORKDIR/device-a-unregistered.crt" --key "$WORKDIR/device-a-unregistered.key" \
+  -t "platform/$TENANT_A/devices/$DEVICE_A/telemetry" -m "must-not-connect"
+
 # Verify successful delivery, not just the publisher exit code. The CONNECT
 # username is deliberately forged; the certificate CN must remain authoritative.
 OUT="$WORKDIR/sub-a-own.out"
@@ -289,7 +330,7 @@ mqtt_pub device-a "platform/$TENANT_A/devices/$DEVICE_A/telemetry" "device-a-own
   -u "$DEVICE_B" -P "ignored-by-mtls"
 wait "$SUB_PID" || fail "platform subscriber did not receive device A's own telemetry"
 grep -q "device-a-own" "$OUT" || fail "device A's own telemetry was not delivered"
-pass "Registry-rendered certificate identity, CN-derived username, and own-topic publish are accepted"
+pass "Registry certificate-fingerprint binding, identity override, and own-topic publish are accepted"
 
 OUT="$WORKDIR/sub-b-own.out"
 mqtt_sub platform-publisher "platform/$TENANT_B/devices/$DEVICE_B/telemetry" -C 1 -W 5 >"$OUT" 2>&1 &
@@ -377,9 +418,12 @@ python "$REPO_ROOT/infrastructure/mqtt/poc/render_registry_acl.py" \
   --tenant-a "$TENANT_A" --tenant-b "$TENANT_B" \
   --device-a "$DEVICE_A" --device-b "$DEVICE_B" \
   --revoke-device "$DEVICE_A" \
-  --output "$WORKDIR/aclfile.revoked.devices"
+  --output "$WORKDIR/aclfile.revoked.devices" \
+  --bindings-output "$WORKDIR/cert_bindings.revoked"
 write_full_acl "$WORKDIR/aclfile.revoked.devices" "$WORKDIR/aclfile.revoked"
+add_publisher_binding "$WORKDIR/cert_bindings.revoked"
 install_acl_file "$WORKDIR/aclfile.revoked"
+install_bindings_file "$WORKDIR/cert_bindings.revoked"
 docker kill --signal HUP "$CONTAINER" >/dev/null
 sleep 1
 mqtt_pub platform-publisher "platform/$TENANT_A/devices/$DEVICE_A/command" "must-not-reach-revoked-device"
@@ -387,5 +431,12 @@ if wait "$SUB_PID"; then
   fail "active subscription retained access after ACL revocation"
 fi
 pass "ACL reload revokes an already-established subscription without broker restart"
+
+expect_rejected "Registry-revoked certificate fingerprint cannot open a new connection" \
+  mosquitto_pub -h 127.0.0.1 -p "$PORT" -V 5 -q 1 \
+  --cafile "$CA_DIR/ca.crt" --cert "$WORKDIR/device-a.crt" \
+  --key "$WORKDIR/device-a.key" -t "platform/$TENANT_A/devices/$DEVICE_A/telemetry" \
+  -m "must-not-connect"
+pass "Registry revocation removes the certificate binding on SIGHUP"
 
 echo "M5.2.0 MQTT POC passed: $PASS checks (image: $IMAGE)"

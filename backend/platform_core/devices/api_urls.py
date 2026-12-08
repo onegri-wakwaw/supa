@@ -15,17 +15,29 @@ from .api import (
     PlatformTenantDeviceListCreateView,
 )
 from .enrollment_api import (
+    DeviceEnrollmentCertificateView,
     DeviceEnrollmentSubmissionView,
     EnrollmentAuthorizationView,
+    EnrollmentCertificateChainView,
     EnrollmentIntentStatusView,
 )
 
 urlpatterns = [
     path("device-enrollment/submissions/", DeviceEnrollmentSubmissionView.as_view(), name="device-enrollment-submit"),
     path(
+        "device-enrollment/submissions/<uuid:intent_id>/certificate-chain/",
+        DeviceEnrollmentCertificateView.as_view(),
+        name="device-enrollment-certificate-chain-by-token",
+    ),
+    path(
         "platform/tenants/<uuid:tenant_id>/device-issuance-intents/<uuid:intent_id>/",
         EnrollmentIntentStatusView.as_view(),
         name="device-enrollment-intent-status",
+    ),
+    path(
+        "platform/tenants/<uuid:tenant_id>/device-issuance-intents/<uuid:intent_id>/certificate-chain/",
+        EnrollmentCertificateChainView.as_view(),
+        name="device-enrollment-certificate-chain",
     ),
     path(
         "platform/tenants/<uuid:tenant_id>/devices/<uuid:device_id>/enrollment-authorizations/",

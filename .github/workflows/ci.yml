@@ -101,6 +101,31 @@ jobs:
       - name: Run isolated mTLS, topic ACL, CRL, and live-reload tests
         run: bash infrastructure/mqtt/poc/run.sh
 
+  step-ca-poc:
+    name: Isolated step-ca adapter proof of concept
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install pinned step CLI
+        run: |
+          curl -fsSL -o /tmp/step.tgz https://github.com/smallstep/cli/releases/download/v0.30.2/step_linux_0.30.2_amd64.tar.gz
+          echo "abf5ffe9a39c01c7b4e777d50a96f30f33f5bd8eeafa2dfeef22b8a4abeee14a  /tmp/step.tgz" | sha256sum -c -
+          tar -xzf /tmp/step.tgz -C /tmp
+          sudo install -m 0755 /tmp/step_0.30.2/bin/step /usr/local/bin/step
+      - name: Install adapter exercise dependencies
+        run: python -m pip install "Django>=5.2,<5.3" "djangorestframework>=3.16,<3.17" "drf-spectacular>=0.28,<1" "cryptography>=44,<52" "psycopg[binary]>=3.2,<4" "PyJWT[crypto]>=2.10,<3"
+      - name: Start isolated step-ca and wait for health
+        run: bash infrastructure/pki/step-ca/poc/setup.sh
+      - name: Exercise issuer adapter against the isolated CA
+        run: python3 infrastructure/pki/step-ca/poc/exercise_adapter.py --step-cli "$(command -v step)"
+      - name: Stop isolated step-ca
+        if: always()
+        run: docker compose -f infrastructure/pki/step-ca/poc/compose.yaml down --remove-orphans
+
   esp32-firmware-poc:
     name: ESP-IDF 5.5.2 ${{ matrix.profile }} firmware profile
     runs-on: ubuntu-latest
@@ -135,7 +160,7 @@ jobs:
           . "$IDF_PATH/export.sh"
           python -m pip install "cryptography==44.0.2" "pyserial==3.5"
           python -m py_compile send_lab_wifi.py validate_lab_certificate.py
-          python -m unittest -v test_csr_profile.py test_sec2_lab.py test_size_guard.py test_sec2_lab_integration.py test_validate_profile.py test_lab_safe_source.py test_send_lab_wifi.py test_send_lab_time.py test_validate_lab_certificate.py
+          python -m unittest -v test_csr_profile.py test_sec2_lab.py test_size_guard.py test_sec2_lab_integration.py test_validate_profile.py test_lab_safe_source.py test_send_lab_wifi.py test_send_lab_time.py test_validate_lab_certificate.py test_a3_protocol.py test_send_a3_live_session.py
 
   android:
     name: Android native build and unit tests

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -15,55 +16,64 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from validate_csr_profile import validate_csr_profile
 
+MAX_CHAIN_CERTIFICATES = 5
+
 
 def _require_validity(cert: x509.Certificate, now: datetime, label: str) -> None:
     if cert.not_valid_before_utc > now or cert.not_valid_after_utc < now:
         raise ValueError(f"{label} is not currently valid")
 
 
-def validate_lab_certificate(
+def validate_lab_certificate_chain(
     csr_pem: bytes,
     certificate_pem: bytes,
-    intermediate_pem: bytes,
-    root_pem: bytes,
+    chain_pem: Sequence[bytes],
     expected_device_id: str,
     *,
     now: datetime | None = None,
     max_validity: timedelta = timedelta(hours=24),
 ) -> x509.Certificate:
-    """Verify chain, device identity, key binding, client-only EKU and lifetime."""
+    """Verify an ordered leaf-to-root chain, device identity, and client profile."""
     if now is None:
         now = datetime.now(timezone.utc)
     if now.tzinfo is None:
         raise ValueError("validation time must be timezone-aware")
     if max_validity <= timedelta(0):
         raise ValueError("maximum validity must be positive")
+    if isinstance(chain_pem, (bytes, bytearray)) or not 1 <= len(chain_pem) <= (
+        MAX_CHAIN_CERTIFICATES - 1
+    ):
+        raise ValueError("certificate chain must contain between one and four CA certificates")
 
     csr = validate_csr_profile(csr_pem, expected_device_id)
     try:
         certificate = x509.load_pem_x509_certificate(certificate_pem)
-        intermediate = x509.load_pem_x509_certificate(intermediate_pem)
-        root = x509.load_pem_x509_certificate(root_pem)
-    except ValueError as error:
+        chain = [x509.load_pem_x509_certificate(item) for item in chain_pem]
+    except (TypeError, ValueError) as error:
         raise ValueError("certificate chain contains invalid PEM") from error
 
-    _require_validity(certificate, now, "device certificate")
-    _require_validity(intermediate, now, "intermediate CA")
-    _require_validity(root, now, "root CA")
+    root = chain[-1]
+    if root.subject != root.issuer:
+        raise ValueError("certificate chain does not terminate at a self-signed root")
+    for index, cert in enumerate([certificate, *chain]):
+        _require_validity(cert, now, "device certificate" if index == 0 else "CA certificate")
 
     try:
-        certificate.verify_directly_issued_by(intermediate)
-        intermediate.verify_directly_issued_by(root)
+        certificate.verify_directly_issued_by(chain[0])
+        for child, issuer in zip(chain, chain[1:], strict=False):
+            child.verify_directly_issued_by(issuer)
         root.verify_directly_issued_by(root)
     except (InvalidSignature, ValueError) as error:
         raise ValueError("certificate chain signature/issuer validation failed") from error
 
-    if certificate.issuer != intermediate.subject:
+    if certificate.issuer != chain[0].subject:
         raise ValueError("device certificate issuer does not match the supplied intermediate")
-    if intermediate.issuer != root.subject:
-        raise ValueError("intermediate issuer does not match the supplied root")
+    for child, issuer in zip(chain, chain[1:], strict=False):
+        if child.issuer != issuer.subject:
+            raise ValueError("certificate chain issuer does not match the supplied root")
 
-    for ca_cert, label in ((intermediate, "intermediate"), (root, "root")):
+    for index, ca_cert in enumerate(chain):
+        label = "root" if index == len(chain) - 1 else "intermediate"
         try:
             constraints = ca_cert.extensions.get_extension_for_class(
                 x509.BasicConstraints
@@ -149,21 +159,51 @@ def validate_lab_certificate(
     return certificate
 
 
+def validate_lab_certificate(
+    csr_pem: bytes,
+    certificate_pem: bytes,
+    intermediate_pem: bytes,
+    root_pem: bytes,
+    expected_device_id: str,
+    *,
+    now: datetime | None = None,
+    max_validity: timedelta = timedelta(hours=24),
+) -> x509.Certificate:
+    """Backward-compatible single-intermediate wrapper around the ordered chain check."""
+    return validate_lab_certificate_chain(
+        csr_pem,
+        certificate_pem,
+        [intermediate_pem, root_pem],
+        expected_device_id,
+        now=now,
+        max_validity=max_validity,
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csr", required=True, type=Path)
     parser.add_argument("--certificate", required=True, type=Path)
-    parser.add_argument("--intermediate", required=True, type=Path)
-    parser.add_argument("--root", required=True, type=Path)
+    parser.add_argument("--chain", action="append", type=Path,
+                        help="ordered CA PEM file, repeatable, root last")
+    parser.add_argument("--intermediate", action="append", type=Path,
+                        help="deprecated single-intermediate input")
+    parser.add_argument("--root", type=Path, help="deprecated root input")
     parser.add_argument("--device-id", required=True)
     parser.add_argument("--max-validity-hours", type=float, default=24.0)
     args = parser.parse_args()
+    chain = list(args.chain or [])
+    if args.intermediate or args.root:
+        if chain:
+            parser.error("combine --chain or the deprecated --intermediate/--root options, not both")
+        chain = [*(args.intermediate or []), args.root] if args.root else []
+    if not chain:
+        parser.error("provide at least one --chain CA file")
     try:
-        certificate = validate_lab_certificate(
+        certificate = validate_lab_certificate_chain(
             args.csr.read_bytes(),
             args.certificate.read_bytes(),
-            args.intermediate.read_bytes(),
-            args.root.read_bytes(),
+            [path.read_bytes() for path in chain],
             args.device_id,
             max_validity=timedelta(hours=args.max_validity_hours),
         )

@@ -72,6 +72,28 @@ def validate_no_private_key_material(value):
     _reject_private_key_material(value)
 
 
+def validate_public_certificate_pem(value):
+    if not isinstance(value, str) or len(value.encode("utf-8")) > 128 * 1024:
+        raise ValidationError("Certificate PEM must be text no larger than 128 KiB.")
+    if value and (
+        not value.startswith("-----BEGIN CERTIFICATE-----\n")
+        or not value.rstrip().endswith("-----END CERTIFICATE-----")
+        or value.count("-----BEGIN CERTIFICATE-----") != 1
+        or value.count("-----END CERTIFICATE-----") != 1
+    ):
+        raise ValidationError("Exactly one public certificate PEM is required.")
+    validate_no_private_key_material({"certificate_pem": value})
+
+
+def validate_public_certificate_chain(value):
+    if not isinstance(value, list) or len(value) > 5:
+        raise ValidationError("Certificate chain must be a list of at most five certificates.")
+    if sum(len(item.encode("utf-8")) for item in value if isinstance(item, str)) > 256 * 1024:
+        raise ValidationError("Certificate chain exceeds 256 KiB.")
+    for certificate_pem in value:
+        validate_public_certificate_pem(certificate_pem)
+
+
 class Device(models.Model):
     """Platform-scoped machine identity; tenant ownership lives in DeviceAssignment."""
 
@@ -373,6 +395,8 @@ class DeviceIssuanceIntent(models.Model):
     recovery_reason_code = models.CharField(max_length=64, blank=True)
     certificate_serial_number = models.CharField(max_length=160, blank=True)
     certificate_fingerprint = models.CharField(max_length=64, blank=True)
+    issued_certificate_pem = models.TextField(blank=True, validators=[validate_public_certificate_pem])
+    issued_chain_pem = models.JSONField(default=list, validators=[validate_public_certificate_chain])
     valid_from = models.DateTimeField(null=True, blank=True)
     expires_at = models.DateTimeField(null=True, blank=True)
     external_credential_reference = models.CharField(max_length=512, blank=True)

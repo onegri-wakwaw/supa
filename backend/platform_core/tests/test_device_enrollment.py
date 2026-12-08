@@ -23,6 +23,7 @@ from platform_core.devices.enrollment import (
     RevocationOutcome,
     RevocationResult,
     create_enrollment_authorization,
+    get_issued_certificate_chain,
     process_issuance_intent,
     submit_enrollment_csr,
     validate_device_csr,
@@ -703,7 +704,13 @@ def test_successful_issuance_binds_only_pending_credential_and_is_idempotent(
     assert credential.device_id == registered_device.id
     assert credential.certificate_fingerprint == completed.certificate_fingerprint
     assert credential.certificate_serial_number == completed.certificate_serial_number
+    assert completed.issued_certificate_pem
+    assert completed.issued_chain_pem
     assert DeviceCredential.objects.filter(device=registered_device).count() == 1
+    chain = get_issued_certificate_chain(tenant_id=tenant.id, intent_id=completed.id)
+    assert chain["certificate_pem"] == completed.issued_certificate_pem
+    assert chain["chain_pem"] == completed.issued_chain_pem
+    assert "PRIVATE KEY" not in str(chain)
     assert issuer.issue_calls[0][0] == completed.issuer_request_reference
 
     replay = process_issuance_intent(
@@ -714,6 +721,139 @@ def test_successful_issuance_binds_only_pending_credential_and_is_idempotent(
     assert len(issuer.issue_calls) == 1
     registered_device.refresh_from_db()
     assert registered_device.lifecycle_status == DeviceLifecycleStatus.PENDING_REGISTRATION
+
+
+def test_bound_issuance_chain_is_available_for_pending_credential_and_denied_after_revocation(
+    tenant, registered_device, enrollment_context, certificate_material
+):
+    _authorization, _token, csr_pem, intent = enrollment_context
+    root, build_issued = certificate_material
+    issuer = FakeIssuer(lambda: build_issued(registered_device.id, csr_pem))
+    completed = process_issuance_intent(
+        tenant_id=tenant.id,
+        intent_id=intent.id,
+        issuer=issuer,
+        verifier=FakeChainVerifier(root),
+    )
+    assert get_issued_certificate_chain(
+        tenant_id=tenant.id, intent_id=completed.id
+    )["certificate_pem"] == completed.issued_certificate_pem
+    credential = DeviceCredential.objects.get(device=registered_device)
+    assert credential.status == DeviceCredentialStatus.PENDING
+    credential.status = DeviceCredentialStatus.ACTIVE
+    credential.save(update_fields=("status",))
+    assert get_issued_certificate_chain(
+        tenant_id=tenant.id, intent_id=completed.id
+    )["certificate_pem"] == completed.issued_certificate_pem
+    credential.status = DeviceCredentialStatus.REVOKED
+    credential.revoked_at = timezone.now()
+    credential.save(update_fields=("status", "revoked_at"))
+    with pytest.raises(PermissionDenied, match="ineligible Registry identity"):
+        get_issued_certificate_chain(tenant_id=tenant.id, intent_id=completed.id)
+
+
+def test_token_scoped_certificate_chain_is_bound_to_the_consumed_authorization(
+    platform_admin, tenant, registered_device, enrollment_context, certificate_material
+):
+    authorization, token, csr_pem, intent = enrollment_context
+    root, build_issued = certificate_material
+    path = f"/api/v1/device-enrollment/submissions/{intent.id}/certificate-chain/"
+    client = APIClient()
+
+    assert client.post(path, {"enrollment_token": token}, format="json").status_code == 403
+    assert client.post(path, {"enrollment_token": "supa1.invalid"}, format="json").status_code == 403
+    assert client.post(
+        path, {"enrollment_token": ""}, format="json"
+    ).status_code == 400
+
+    completed = process_issuance_intent(
+        tenant_id=tenant.id,
+        intent_id=intent.id,
+        issuer=FakeIssuer(lambda: build_issued(registered_device.id, csr_pem)),
+        verifier=FakeChainVerifier(root),
+    )
+    assert completed.status == EnrollmentIntentStatus.BOUND
+
+    response = client.post(path, {"enrollment_token": token}, format="json")
+    assert response.status_code == 200
+    assert response.data["intent_id"] == str(completed.id)
+    assert response.data["certificate_pem"] == completed.issued_certificate_pem
+    assert response.data["chain_pem"] == completed.issued_chain_pem
+    assert "PRIVATE KEY" not in str(response.data)
+    assert response["Cache-Control"] == "no-store"
+
+    second_authorization, second_token = create_enrollment_authorization(
+        actor=platform_admin,
+        tenant_id=tenant.id,
+        device_id=registered_device.id,
+        idempotency_key=f"second-token-{uuid.uuid4()}",
+    )
+    assert second_authorization.id != authorization.id
+    assert client.post(path, {"enrollment_token": second_token}, format="json").status_code == 404
+
+    replacement = "A" if token[10] != "A" else "B"
+    tampered = token[:10] + replacement + token[11:]
+    assert client.post(path, {"enrollment_token": tampered}, format="json").status_code == 403
+
+    foreign_intent = uuid.uuid4()
+    assert client.post(
+        f"/api/v1/device-enrollment/submissions/{foreign_intent}/certificate-chain/",
+        {"enrollment_token": token},
+        format="json",
+    ).status_code == 404
+
+
+def test_certificate_chain_api_requires_platform_admin_and_bound_identity(
+    platform_admin, tenant_admin, tenant, registered_device, enrollment_context, certificate_material
+):
+    _authorization, _token, csr_pem, intent = enrollment_context
+    root, build_issued = certificate_material
+    path = f"/api/v1/platform/tenants/{tenant.id}/device-issuance-intents/{intent.id}/certificate-chain/"
+
+    unbound_admin = APIClient()
+    unbound_admin.force_login(platform_admin)
+    assert unbound_admin.get(path).status_code == 403
+
+    completed = process_issuance_intent(
+        tenant_id=tenant.id,
+        intent_id=intent.id,
+        issuer=FakeIssuer(lambda: build_issued(registered_device.id, csr_pem)),
+        verifier=FakeChainVerifier(root),
+    )
+    assert completed.status == EnrollmentIntentStatus.BOUND
+
+    tenant_client = APIClient()
+    tenant_client.force_login(tenant_admin)
+    assert tenant_client.get(path).status_code == 403
+
+    admin_client = APIClient()
+    admin_client.force_login(platform_admin)
+    response = admin_client.get(path)
+    assert response.status_code == 200
+    assert response.data["intent_id"] == str(completed.id)
+    assert response.data["device_id"] == str(registered_device.id)
+    assert response.data["certificate_pem"] == completed.issued_certificate_pem
+    assert response.data["chain_pem"] == completed.issued_chain_pem
+    assert response.data["certificate_fingerprint"] == completed.certificate_fingerprint
+    assert "PRIVATE KEY" not in str(response.data)
+    assert response["Cache-Control"] == "no-store"
+
+    other_tenant = Tenant.objects.create(
+        name="Foreign chain tenant",
+        slug=f"foreign-chain-{uuid.uuid4().hex[:8]}",
+        status=TenantStatus.ACTIVE,
+    )
+    foreign_path = (
+        f"/api/v1/platform/tenants/{other_tenant.id}/device-issuance-intents/"
+        f"{completed.id}/certificate-chain/"
+    )
+    assert admin_client.get(foreign_path).status_code == 404
+
+    credential = DeviceCredential.objects.get(pk=completed.bound_credential_id)
+    credential.status = DeviceCredentialStatus.REVOKED
+    credential.revoked_at = timezone.now()
+    credential.save(update_fields=("status", "revoked_at"))
+    assert admin_client.get(path).status_code == 403
 
 
 def test_unknown_issuer_result_is_reconciled_not_blindly_resubmitted(
