@@ -18,13 +18,13 @@ jobs:
     name: Backend quality and platform tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           cache: pip
       - name: Install backend and development dependencies
-        run: python -m pip install --upgrade pip && python -m pip install "Django>=5.2,<5.3" "djangorestframework>=3.16,<3.17" "drf-spectacular>=0.28,<1" "cryptography>=44,<52" "psycopg[binary]>=3.2,<4" "PyJWT[crypto]>=2.10,<3" "pytest>=8.3,<9" "pytest-django>=4.11,<5" "ruff>=0.11,<1"
+        run: python -m pip install --upgrade pip && python -m pip install "Django>=6.0.11,<6.1" "djangorestframework>=3.18.3,<3.19" "drf-spectacular>=0.30.0,<0.31" "cryptography>=51.0.1,<52" "psycopg[binary]>=3.3.9,<3.4" "PyJWT[crypto]>=2.15.1,<3" "pytest>=9.2.0,<10" "pytest-django>=4.14.0,<5" "ruff>=0.17.6,<0.18"
       - name: Lint
         run: ruff check backend
       - name: Compile
@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17
+        image: postgres:18.7
         env:
           POSTGRES_DB: supa
           POSTGRES_USER: supa_admin
@@ -64,12 +64,12 @@ jobs:
       POSTGRES_PORT: 5432
       SUPA_RUNTIME_DB_PASSWORD: ci-runtime-password
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.14"
       - name: Install PostgreSQL test dependencies
-        run: python -m pip install "Django>=5.2,<5.3" "djangorestframework>=3.16,<3.17" "drf-spectacular>=0.28,<1" "cryptography>=44,<52" "psycopg[binary]>=3.2,<4" "PyJWT[crypto]>=2.10,<3"
+        run: python -m pip install "Django>=6.0.11,<6.1" "djangorestframework>=3.18.3,<3.19" "drf-spectacular>=0.30.0,<0.31" "cryptography>=51.0.1,<52" "psycopg[binary]>=3.3.9,<3.4" "PyJWT[crypto]>=2.15.1,<3"
       - name: Django system checks
         run: python backend/manage.py check
       - name: Apply PostgreSQL migrations and RLS policies
@@ -81,7 +81,7 @@ jobs:
     name: Infrastructure configuration
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Validate Compose configuration
         run: |
           docker compose config --quiet
@@ -112,14 +112,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.14"
       - name: Install MQTT and Django Registry test dependencies
         run: |
           sudo apt-get update && sudo apt-get install -y mosquitto-clients openssl
-          python -m pip install "Django>=5.2,<5.3" "djangorestframework>=3.16,<3.17" "drf-spectacular>=0.28,<1" "cryptography>=44,<52" "psycopg[binary]>=3.2,<4" "PyJWT[crypto]>=2.10,<3"
+          python -m pip install "Django>=6.0.11,<6.1" "djangorestframework>=3.18.3,<3.19" "drf-spectacular>=0.30.0,<0.31" "cryptography>=51.0.1,<52" "psycopg[binary]>=3.3.9,<3.4" "PyJWT[crypto]>=2.15.1,<3"
       - name: Test live Registry material renderer
         run: python -m unittest discover -s infrastructure/mqtt/poc -p "test_render_live_registry_acl.py" -v
       - name: Validate physical broker harness shell syntax
@@ -132,10 +132,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.14"
       - name: Install pinned step CLI
         run: |
           curl -fsSL -o /tmp/step.tgz https://github.com/smallstep/cli/releases/download/v0.30.2/step_linux_0.30.2_amd64.tar.gz
@@ -143,7 +143,7 @@ jobs:
           tar -xzf /tmp/step.tgz -C /tmp
           sudo install -m 0755 /tmp/step_0.30.2/bin/step /usr/local/bin/step
       - name: Install adapter exercise dependencies
-        run: python -m pip install "Django>=5.2,<5.3" "djangorestframework>=3.16,<3.17" "drf-spectacular>=0.28,<1" "cryptography>=44,<52" "psycopg[binary]>=3.2,<4" "PyJWT[crypto]>=2.10,<3"
+        run: python -m pip install "Django>=6.0.11,<6.1" "djangorestframework>=3.18.3,<3.19" "drf-spectacular>=0.30.0,<0.31" "cryptography>=51.0.1,<52" "psycopg[binary]>=3.3.9,<3.4" "PyJWT[crypto]>=2.15.1,<3"
       - name: Start isolated step-ca and wait for health
         run: bash infrastructure/pki/step-ca/poc/setup.sh
       - name: Exercise issuer adapter against the isolated CA
@@ -165,7 +165,7 @@ jobs:
     env:
       IDF_PATH: /opt/esp/idf
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Build and validate explicit firmware profile
         working-directory: firmware/m5_2_1_phase_a
         run: |
@@ -184,7 +184,7 @@ jobs:
         working-directory: firmware/m5_2_1_phase_a/tools
         run: |
           . "$IDF_PATH/export.sh"
-          python -m pip install "cryptography==44.0.2" "pyserial==3.5"
+          python -m pip install "cryptography==51.0.1" "pyserial==3.5"
           python -m py_compile send_lab_wifi.py validate_lab_certificate.py
           python -m unittest -v test_csr_profile.py test_sec2_lab.py test_size_guard.py test_sec2_lab_integration.py test_validate_profile.py test_lab_safe_source.py test_send_lab_wifi.py test_send_lab_time.py test_validate_lab_certificate.py test_a3_protocol.py test_send_a3_live_session.py
 
@@ -192,22 +192,22 @@ jobs:
     name: Android native build and unit tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: "17"
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6.4.1
         with:
-          gradle-version: "8.11.1"
+          gradle-version: "9.9.3"
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4.0.4
         with:
           packages: "platform-tools"
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+        run: sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools"
       - name: Run Android unit tests and assemble debug APK
         working-directory: android
         run: gradle testDebugUnitTest assembleDebug --no-daemon
