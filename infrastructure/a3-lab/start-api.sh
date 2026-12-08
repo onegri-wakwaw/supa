@@ -51,7 +51,7 @@ connection = psycopg.connect(
 )
 with connection, connection.cursor() as cursor:
     cursor.execute(
-        "SELECT r.rolsuper, r.rolbypassrls, current_setting('row_security'), "
+        "SELECT r.rolsuper, r.rolbypassrls, r.rolcreatedb, r.rolcreaterole, current_setting('row_security'), "
         "(SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
         "WHERE n.nspname='public' AND c.relname = ANY(%s) "
         "AND pg_get_userbyid(c.relowner)=current_user) "
@@ -59,8 +59,8 @@ with connection, connection.cursor() as cursor:
         (["platform_core_device", "platform_core_deviceassignment", "platform_core_devicecredential"],),
     )
     row = cursor.fetchone()
-if row is None or row[0] or row[1] or row[2] != "on" or row[3]:
-    raise SystemExit("Configured API database identity must be non-owner, non-superuser, NOBYPASSRLS with row_security=on")
+if row is None or any(row[index] for index in (0, 1, 2, 3)) or row[4] != "on" or row[5]:
+    raise SystemExit("Configured API database identity must be non-owner, non-superuser, NOCREATEDB, NOCREATEROLE, NOBYPASSRLS with row_security=on")
 PY
 echo "Starting A3-only Django API on 127.0.0.1:8000. Keep this terminal open."
 exec python manage.py runserver 127.0.0.1:8000 --noreload
