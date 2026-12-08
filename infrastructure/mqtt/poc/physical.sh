@@ -6,7 +6,7 @@ IMAGE="${MQTT_POC_IMAGE:-eclipse-mosquitto:2.1.4-alpine}"
 PLUGIN_IMAGE="${MQTT_POC_PLUGIN_IMAGE:-supa-mqtt-poc-plugin:2.1.4}"
 CONTAINER="supa-mqtt-a3-physical"
 PORT="${MQTT_POC_PORT:-18883}"
-SERVER_NAME="${MQTT_POC_SERVER_NAME:-mqtt-poc.local}"
+SERVER_NAME="${MQTT_POC_SERVER_NAME:-mqtt-poc.home.arpa}"
 STATE_DIR="${MQTT_POC_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/supa/mqtt-a3-physical}"
 BROKER_DIR="$STATE_DIR/broker"
 
