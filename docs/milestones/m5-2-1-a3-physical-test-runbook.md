@@ -155,6 +155,24 @@ The ACL fixture must also contain the actual intended tenant/device topic permis
 
 The helper refuses HTTP. It needs an HTTPS API URL and a separate CA file that validates the API server's TLS certificate. The step-ca root used for the device certificate chain is not automatically the API TLS trust anchor. The current backend run instructions do not provision or start a TLS-terminating API endpoint. Do not replace HTTPS with HTTP or disable certificate verification.
 
+### 4.8 Persistent physical broker harness implementation
+
+A separate implementation now exists at `infrastructure/mqtt/poc/physical.sh`; the original disposable `run.sh` remains unchanged for CI's synthetic 15-check regression.
+
+The physical harness:
+- Starts a named persistent Mosquitto container with `--restart unless-stopped`, publishing only to a selected private host LAN IPv4 address.
+- Creates a lab broker server CA and a server certificate whose DNS SAN is the configured TLS SNI name.
+- Configures Mosquitto to trust the supplied step-ca root for client-certificate validation; the ESP32 separately trusts the broker server CA.
+- Validates the issued leaf/chain, then reads the configured Django Registry and renders only the target device's active ACL block and exact active certificate fingerprint binding.
+- Does not create fixture tenants/devices, mutate Registry data, open firewall ports, configure DNS, or operate the ESP32.
+- Provides explicit `start`, `status`, and `stop`; stop removes only the broker container and preserves the state directory for evidence review.
+
+The renderer has unit tests for certificate identity/profile, expiry, exact Registry fingerprint matching, device-only ACL selection, and restrictive output permissions. The shell harness is syntax-checked in CI.
+
+**This closes the implementation gaps for persistent broker lifecycle, LAN-only publication, server SAN, step-ca client trust, and live Registry binding at source level.** It does not prove the broker has been started on the operator laptop, that its LAN DNS/firewall is configured, or that the ESP32 can complete mTLS. CI must pass before considering the source implementation validated.
+
+The harness requires the actual active Registry credential to already match the freshly issued device certificate. If the enrollment workflow has not yet bound that certificate into Device Registry, the renderer must fail closed; do not insert a synthetic binding or manually edit the fingerprint map.
+
 ### 4.7 CSR evidence output
 
 The helper now writes the public CSR to the requested --csr-output path before token entry and API submission. It rejects paths inside the Git working tree, creates the file exclusively with mode 0600, and refuses overwrite. The regression tests must remain green.
