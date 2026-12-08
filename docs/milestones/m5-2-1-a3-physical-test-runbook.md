@@ -260,9 +260,26 @@ The step-ca POC is used by the host/backend issuance path; the ESP32 does not co
 
 Start PostgreSQL, Django API, and Caddy in the order documented by infrastructure/a3-lab/README.md. The Django upstream is loopback-only; Caddy is bound to one selected private LAN address. API TLS uses the exported Caddy root certificate, not the step-ca root.
 
-Run the backend against the intended disposable test database and a Platform Admin fixture authorized to create an enrollment authorization. Use the repository's actual fixture/bootstrap mechanism; do not copy guessed emails, tenant slugs, or UUIDs from examples.
+Run the backend against the intended disposable test database. If no local Platform Admin exists, create a dedicated local superuser using the restricted runtime DB role:
 
-Create a fresh authorization immediately before the A3 session. Verify:
+~~~bash
+source .venv/bin/activate
+bash infrastructure/a3-lab/create-platform-admin.sh
+~~~
+
+Immediately before the A3 session, create the one-time authorization through the HTTPS API. The interactive client logs in with the Platform Admin session, uses CSRF protection, and prints the token once; it does not write credentials or the token to a file:
+
+~~~bash
+python infrastructure/a3-lab/authorize-device.py \
+  --api-base-url "https://supa-api.home.arpa:8443" \
+  --api-ca-file "$HOME/.local/state/supa/a3-lab/api-root.crt" \
+  --tenant-id "$TENANT_UUID" \
+  --device-id "$DEVICE_UUID"
+~~~
+
+Do not redirect the output. Copy the token directly into the helper's hidden prompt within 15 minutes. Do not reuse a consumed token or idempotency key.
+
+Verify:
 
 - Device UUID is the immutable Registry UUID supplied to the helper.
 - Device has exactly the intended active tenant assignment.
