@@ -216,9 +216,15 @@ stop() {
   need docker
   STATE_DIR="$(validate_state_dir)"
   BROKER_DIR="$STATE_DIR/broker"
-  if [[ -n "$(docker ps -aq -f "name=^/$CONTAINER$")" ]]; then docker rm -f "$CONTAINER"
-  else echo "Container $CONTAINER is already absent."; fi
-  echo "Persistent broker state retained at $STATE_DIR; review evidence before manual deletion."
+  if [[ -n "$(docker ps -aq -f "name=^/$CONTAINER$")" ]]; then
+    mkdir -p "$BROKER_DIR"
+    docker logs "$CONTAINER" > "$BROKER_DIR/mosquitto.log" 2>&1 || true
+    chmod 0600 "$BROKER_DIR/mosquitto.log"
+    docker rm -f "$CONTAINER"
+  else
+    echo "Container $CONTAINER is already absent."
+  fi
+  echo "Persistent broker state and captured logs retained at $STATE_DIR; review evidence before manual deletion."
 }
 usage() {
   cat <<'EOF'
