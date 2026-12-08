@@ -24,9 +24,11 @@ PY
 : "${SUPA_STEP_CA_CLI_COMMAND:=step}"
 : "${SUPA_STEP_CA_CERTIFICATE_LIFETIME:=23h}"
 POSTGRES_APP_PASSWORD="${POSTGRES_APP_PASSWORD:-${SUPA_RUNTIME_DB_PASSWORD:-}}"
-[[ -n "$POSTGRES_APP_PASSWORD" ]] || fail "set POSTGRES_APP_PASSWORD/SUPA_RUNTIME_DB_PASSWORD in .env"
+[[ -n "$POSTGRES_APP_PASSWORD" && "$POSTGRES_APP_PASSWORD" != "local-runtime-only" ]] || fail "set a non-placeholder POSTGRES_APP_PASSWORD/SUPA_RUNTIME_DB_PASSWORD in .env"
 [[ -s "$SUPA_STEP_CA_ROOT_CERTIFICATE" && -s "$SUPA_STEP_CA_PROVISIONER_PASSWORD_FILE" ]] || fail "step-ca POC is not initialized"
 command -v "$SUPA_STEP_CA_CLI_COMMAND" >/dev/null 2>&1 || fail "step CLI 0.30.2 is required on PATH"
+step_version="$("$SUPA_STEP_CA_CLI_COMMAND" version 2>/dev/null)" || fail "could not read step CLI version"
+[[ "$step_version" == *"0.30.2"* ]] || fail "step CLI must be pinned to version 0.30.2"
 export DJANGO_DB_ENGINE=django.db.backends.postgresql POSTGRES_DB POSTGRES_HOST POSTGRES_PORT POSTGRES_APP_USER POSTGRES_APP_PASSWORD
 export SUPA_STEP_CA_URL SUPA_STEP_CA_ROOT_CERTIFICATE SUPA_STEP_CA_PROVISIONER SUPA_STEP_CA_PROVISIONER_PASSWORD_FILE SUPA_STEP_CA_JOURNAL SUPA_STEP_CA_CLI_COMMAND SUPA_STEP_CA_CERTIFICATE_LIFETIME
 echo "Checking restricted PostgreSQL worker identity..."
