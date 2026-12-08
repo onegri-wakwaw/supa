@@ -149,9 +149,20 @@ The old disposable run.sh trusts its synthetic fixture CA. physical.sh instead u
 
 The old disposable run.sh uses synthetic Device A/Device B fixtures. physical.sh validates the live step-ca leaf and reads the exact PENDING credential from the configured Registry, then creates a fingerprint-to-device binding and a narrowly scoped pre-activation ACL. The new ACL grants only that device's own tenant/device topics; it does not mark the credential ACTIVE or mutate Registry data.
 
-### 4.6 Backend HTTPS endpoint is not provisioned
+### 4.6 Isolated backend HTTPS endpoint
 
-The helper refuses HTTP. It needs an HTTPS API URL and a separate CA file that validates the API server's TLS certificate. The step-ca root used for the device certificate chain is not automatically the API TLS trust anchor. The current backend run instructions do not provision or start a TLS-terminating API endpoint. Do not replace HTTPS with HTTP or disable certificate verification.
+An A3-only lab endpoint is now implemented under infrastructure/a3-lab/:
+
+- start-api.sh runs Django on 127.0.0.1:8000 only. Pending migrations run as the local database owner; the API process uses the restricted supa_runtime role. Startup fails if that role owns protected device tables, is superuser/BYPASSRLS, or has row_security disabled.
+- Caddy terminates TLS on the selected private LAN IPv4 address and proxies only to the loopback Django upstream.
+- Caddy uses a disposable internal CA. start-https.sh exports only the public root certificate to $HOME/.local/state/supa/a3-lab/api-root.crt and verifies the hostname, trust chain, and /api/schema/ request. The private CA key stays in the Caddy data directory.
+- process-intent.sh runs the existing process_device_issuance command for one exact tenant+intent pair using the isolated step-ca adapter and the restricted database role.
+- infrastructure/a3-lab/README.md contains prerequisites, pinned step CLI installation, startup, verification, worker, and shutdown instructions.
+
+The API TLS trust anchor is independent from the step-ca root used to verify the device certificate. Do not substitute one for the other. The helper still requires HTTPS and explicit --api-ca-file; never use HTTP or disable hostname/certificate verification.
+
+The endpoint is not yet operator-host verified. It remains a source implementation until the user's laptop starts the stack, proves the HTTPS request, and reports the output without exposing private keys, passwords, or enrollment tokens. Do not proceed to physical hardware merely because the scripts exist.
+
 
 ### 4.8 Persistent physical broker harness implementation
 
@@ -213,7 +224,8 @@ Physical A3 remains NO-GO until all of the following exist and are tested:
 - CI passing for the persistent physical broker implementation and its Registry renderer tests.
 - Operator-host startup check confirming LAN bind, DNS resolution, server SAN, and TLS reachability.
 - Live Registry renderer succeeds for the exact pending credential and rejects mismatches.
-- Working HTTPS backend API endpoint and its independent trust CA file.
+- Working HTTPS backend API endpoint and its independent trust CA file, verified from the operator laptop.
+- Successful processing of one synthetic/dedicated lab issuance intent using process-intent.sh and the restricted DB runtime role.
 - Tested CSR evidence-output path (implemented; regression coverage added).
 - Regression tests and green CI for every code/configuration change.
 
@@ -221,15 +233,17 @@ Physical A3 remains NO-GO until all of the following exist and are tested:
 
 ## 5. CA and backend preparation (only after §4 is closed)
 
-The isolated step-ca initializer can be run with:
+Initialize the disposable step-ca POC only if its state directory does not already exist:
 
 ~~~bash
-bash infrastructure/pki/step-ca/poc/setup.sh --reset
+bash infrastructure/pki/step-ca/poc/setup.sh
 ~~~
 
-Expected health URL: https://localhost:19443.
+Do not pass --reset when state exists. Preserve the CA root, intermediate, provisioner, and journal for any unresolved issuance outcome. Expected host health URL: https://localhost:19443.
 
-The step-ca POC is used by the host/backend issuance path; the ESP32 does not connect directly to step-ca. Do not expose the CA listener to the LAN.
+The step-ca POC is used by the host/backend issuance path; the ESP32 does not connect directly to step-ca. Do not expose the CA listener to the LAN. Install the pinned Smallstep CLI 0.30.2 on the host as documented in infrastructure/a3-lab/README.md.
+
+Start PostgreSQL, Django API, and Caddy in the order documented by infrastructure/a3-lab/README.md. The Django upstream is loopback-only; Caddy is bound to one selected private LAN address. API TLS uses the exported Caddy root certificate, not the step-ca root.
 
 Run the backend against the intended disposable test database and a Platform Admin fixture authorized to create an enrollment authorization. Use the repository's actual fixture/bootstrap mechanism; do not copy guessed emails, tenant slugs, or UUIDs from examples.
 
