@@ -171,7 +171,7 @@ The renderer has unit tests for certificate identity/profile, expiry, exact Regi
 
 **This closes the implementation gaps for persistent broker lifecycle, LAN-only publication, server SAN, step-ca client trust, and live Registry binding at source level.** It does not prove the broker has been started on the operator laptop, that its LAN DNS/firewall is configured, or that the ESP32 can complete mTLS. CI must pass before considering the source implementation validated.
 
-The harness requires the actual active Registry credential to already match the freshly issued device certificate. If the enrollment workflow has not yet bound that certificate into Device Registry, the renderer must fail closed; do not insert a synthetic binding or manually edit the fingerprint map.
+The harness requires the actual PENDING Registry credential to already match the freshly issued device certificate. The enrollment workflow binds metadata as PENDING; the physical mTLS/ACL proof is the evidence required before any separate trusted activation step. This test-only ACL does not activate the credential. If the enrollment workflow has not yet bound that certificate into Device Registry, the renderer must fail closed; do not insert a synthetic binding or manually edit the fingerprint map.
 
 ### 4.7 CSR evidence output
 
