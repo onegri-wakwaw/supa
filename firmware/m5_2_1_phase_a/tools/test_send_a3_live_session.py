@@ -2,7 +2,9 @@ import base64
 import hashlib
 import json
 import urllib.error
+import urllib.request
 import unittest
+import tempfile
 import uuid
 import zlib
 from pathlib import Path
@@ -13,6 +15,7 @@ from cryptography.hazmat.primitives import hashes
 
 from send_a3_live_session import (
     IssuanceError,
+    _open_api_request,
     build_a3_material_frames,
     encode_a3_frame,
     fetch_device_certificate_chain,
@@ -63,6 +66,27 @@ def chain_payload():
     csr, cert, intermediate, root, _now = make_chain()
     leaf = x509.load_pem_x509_certificate(cert)
     return csr, cert, intermediate, root, leaf.fingerprint(hashes.SHA256()).hex()
+
+
+class A3ApiTransportTests(unittest.TestCase):
+    def test_default_api_transport_bypasses_ambient_proxy_configuration(self):
+        _csr, _cert, _intermediate, root, _fingerprint = chain_payload()
+        with tempfile.TemporaryDirectory() as directory:
+            ca_file = Path(directory) / "api-root.pem"
+            ca_file.write_bytes(root)
+            request = urllib.request.Request("https://supa-api.home.arpa:8443/api/schema/")
+            with patch("send_a3_live_session.urllib.request.build_opener") as build_opener:
+                build_opener.return_value.open.return_value = FakeResponse({})
+                _open_api_request(
+                    request=request,
+                    ca_file=ca_file,
+                    timeout=5,
+                    urlopen=urllib.request.urlopen,
+                )
+            handlers = build_opener.call_args.args
+            proxy_handlers = [item for item in handlers if isinstance(item, urllib.request.ProxyHandler)]
+            self.assertEqual(len(proxy_handlers), 1)
+            self.assertEqual(proxy_handlers[0].proxies, {})
 
 
 class A3MaterialFrameTests(unittest.TestCase):
