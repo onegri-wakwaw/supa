@@ -17,6 +17,10 @@ for command in python openssl pg_isready; do command -v "$command" >/dev/null 2>
 : "${POSTGRES_APP_USER:=supa_runtime}"
 : "${DJANGO_ALLOWED_HOSTS:=supa-api.home.arpa,localhost,127.0.0.1}"
 : "${A3_API_HOSTNAME:=supa-api.home.arpa}"
+case ",$DJANGO_ALLOWED_HOSTS," in
+  *,"$A3_API_HOSTNAME",*) ;;
+  *) DJANGO_ALLOWED_HOSTS="$A3_API_HOSTNAME,$DJANGO_ALLOWED_HOSTS" ;;
+esac
 : "${A3_LAB_STATE_DIR:=${XDG_STATE_HOME:-$HOME/.local/state}/supa/a3-lab}"
 : "${SUPA_STEP_CA_URL:=https://localhost:19443}"
 : "${SUPA_STEP_CA_ROOT_CERTIFICATE:=$ROOT/infrastructure/pki/step-ca/poc/state/certs/root_ca.crt}"
