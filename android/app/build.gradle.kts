@@ -5,7 +5,7 @@ plugins {
 }
 android {
     namespace = "com.supa.mobile"
-    compileSdk = 37
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.supa.mobile"
         minSdk = 26
