@@ -7,7 +7,7 @@ from pathlib import Path
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID, SignatureAlgorithmOID
 
 def validate_live_device_certificate(certificate_path: Path, device_id: uuid.UUID) -> str:
     certificate = x509.load_pem_x509_certificate(certificate_path.read_bytes())
@@ -29,6 +29,8 @@ def validate_live_device_certificate(certificate_path: Path, device_id: uuid.UUI
     eku = certificate.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
     if list(eku) != [ExtendedKeyUsageOID.CLIENT_AUTH]:
         raise ValueError("device certificate EKU must contain clientAuth only")
+    if certificate.signature_algorithm_oid != SignatureAlgorithmOID.ECDSA_WITH_SHA256:
+        raise ValueError("device certificate signature must use ECDSA with SHA-256")
     now = datetime.now(UTC)
     if certificate.not_valid_before_utc > now or certificate.not_valid_after_utc <= now:
         raise ValueError("device certificate is not currently valid")
@@ -77,6 +79,82 @@ def write_private_file(path: Path, content: str) -> None:
         except OSError: pass
         raise
 
+def build_physical_a3_acl(*, tenant_id: uuid.UUID, device_id: uuid.UUID,
+                           certificate_fingerprint: str) -> tuple[str, str]:
+    """Render a narrow pre-activation ACL from one pending live Registry credential.
+
+    This is only for the isolated A3 possession/mTLS proof. It does not activate
+    the credential or replace the normal ACTIVE-only production ACL renderer.
+    """
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+    repository_root = Path(__file__).resolve().parents[3]
+    sys.path.insert(0, str(repository_root / "backend"))
+    import django
+    django.setup()
+    from django.core.exceptions import ObjectDoesNotExist
+    from django.utils import timezone
+    from platform_core.devices.models import (
+        Device, DeviceAssignment, DeviceAssignmentStatus, DeviceCredential,
+        DeviceCredentialStatus, DeviceLifecycleStatus,
+    )
+    from platform_core.devices.services import device_row_scope
+    from platform_core.models import Tenant, TenantStatus
+    from platform_core.tenants.services import tenant_database_scope
+
+    now = timezone.now()
+    with tenant_database_scope(tenant_id):
+        try:
+            tenant = Tenant.objects.get(pk=tenant_id)
+            assignment = DeviceAssignment.objects.get(
+                tenant_id=tenant_id, device_id=device_id, status=DeviceAssignmentStatus.ACTIVE
+            )
+        except ObjectDoesNotExist as error:
+            raise ValueError("device has no exact active assignment in the selected tenant") from error
+        if tenant.status != TenantStatus.ACTIVE:
+            raise ValueError("selected Registry tenant is not active")
+        with device_row_scope(device_id):
+            try:
+                device = Device.objects.get(pk=device_id)
+            except Device.DoesNotExist as error:
+                raise ValueError("Registry device is unavailable") from error
+            if device.lifecycle_status not in {
+                DeviceLifecycleStatus.PENDING_REGISTRATION,
+                DeviceLifecycleStatus.PROVISIONING,
+                DeviceLifecycleStatus.ACTIVE,
+            }:
+                raise ValueError("Registry device lifecycle is not eligible for A3 enrollment")
+            credentials = DeviceCredential.objects.filter(
+                device_id=device_id,
+                status=DeviceCredentialStatus.PENDING,
+                revoked_at__isnull=True,
+                valid_from__lte=now,
+                expires_at__gt=now,
+            )
+            try:
+                credential = credentials.get(certificate_fingerprint=certificate_fingerprint)
+            except DeviceCredential.DoesNotExist as error:
+                raise ValueError(
+                    "issued certificate is not the matching, currently valid PENDING Registry credential"
+                ) from error
+            if credentials.count() != 1:
+                raise ValueError("device has multiple current PENDING credentials; refusing ambiguous broker binding")
+
+    # A pending credential gets only its own telemetry/heartbeat/status publish
+    # and command/configuration subscribe rights during this isolated proof.
+    root = f"platform/{tenant_id}/devices/{device_id}"
+    acl = "\n".join((
+        f"user {device_id}",
+        f"topic write {root}/telemetry",
+        f"topic write {root}/heartbeat",
+        f"topic write {root}/status",
+        f"topic read {root}/command",
+        f"topic read {root}/configuration",
+        f"topic write {root}/command_ack",
+        "",
+    ))
+    return acl, f"{credential.certificate_fingerprint.lower()} {device_id}\n"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tenant-id", type=uuid.UUID, required=True)
@@ -86,34 +164,17 @@ def main() -> int:
     parser.add_argument("--bindings-output", type=Path, required=True)
     args = parser.parse_args()
     fingerprint = validate_live_device_certificate(args.device_certificate, args.device_id)
-    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
-    repository_root = Path(__file__).resolve().parents[3]
-    sys.path.insert(0, str(repository_root / "backend"))
-    import django
-    django.setup()
-    from django.core.exceptions import ObjectDoesNotExist
-    from django.utils import timezone
-    from platform_core.devices.mqtt_acl import render_mqtt_device_acl, render_mqtt_device_certificate_bindings
-    from platform_core.models import Tenant, TenantStatus
-    from platform_core.tenants.services import tenant_database_scope
-    with tenant_database_scope(args.tenant_id):
-        try: tenant = Tenant.objects.get(pk=args.tenant_id)
-        except ObjectDoesNotExist as error:
-            raise SystemExit("requested tenant does not exist in the configured Registry database") from error
-    if tenant.status != TenantStatus.ACTIVE:
-        raise SystemExit("requested tenant is not active in the Device Registry")
-    now = timezone.now()
     try:
-        acl, binding = select_registry_material(
-            render_mqtt_device_acl(tenant=tenant, now=now),
-            render_mqtt_device_certificate_bindings(tenant=tenant, now=now),
-            device_id=args.device_id, expected_fingerprint=fingerprint)
+        acl, binding = build_physical_a3_acl(
+            tenant_id=args.tenant_id, device_id=args.device_id,
+            certificate_fingerprint=fingerprint,
+        )
     except ValueError as error:
         raise SystemExit(str(error)) from error
     write_private_file(args.acl_output, acl)
     write_private_file(args.bindings_output, binding)
-    print(f"Registry ACL rendered for device {args.device_id} in tenant {args.tenant_id}")
-    print(f"Active certificate SHA-256: {fingerprint}")
+    print(f"Pre-activation A3 ACL rendered from Registry for device {args.device_id}")
+    print(f"Pending credential SHA-256: {fingerprint}")
     return 0
 
 if __name__ == "__main__":
