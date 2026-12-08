@@ -43,3 +43,87 @@ All certificates, keys, CRLs, ACLs, bindings, and broker state are generated in 
 ## Security warning
 
 Never reuse these keys or this CA in any non-POC environment. Do not expose the POC listener to a public network. This harness is not a production deployment configuration.
+
+
+## Persistent physical A3 broker
+
+The existing \`run.sh\` remains the disposable synthetic host-only regression harness.
+It starts on loopback, runs its checks, and removes temporary state. It is not the
+physical ESP32 broker.
+
+Use \`physical.sh\` as a separate persistent lab mode. It accepts the actual public
+leaf and intermediate chain returned by step-ca, validates the chain against the
+pinned step-ca root, validates the leaf identity/profile, and compares the exact
+SHA-256 fingerprint with the active credential in the configured Device Registry.
+It renders only that device's ACL block and fingerprint binding from live Registry
+state; it does not create fixture tenants/devices or mutate Registry rows.
+
+The broker uses two independent trust directions:
+- Mosquitto trusts the step-ca root for ESP32 client certificates.
+- ESP32 trusts the generated broker server CA for the broker's TLS server certificate.
+
+### Prerequisites
+
+- Linux host with Docker, OpenSSL, Python 3, \`ip\`, and Django/backend dependencies.
+- A private LAN IPv4 address assigned to the laptop.
+- A DNS name resolvable by the ESP32 to that LAN IP. mDNS is not assumed.
+- An active tenant/device assignment and active credential in the Registry matching
+  the issued device leaf certificate.
+- The public device leaf PEM, intermediate chain PEM, and pinned step-ca root PEM.
+  Never supply or copy a device private key.
+- Django database environment variables pointing to the intended SUPA database.
+  Use the intended restricted runtime role and tenant RLS; do not substitute a
+  database superuser for a tenant-scoped execution.
+
+### Start
+
+Set non-secret identifiers, addresses, and public certificate paths:
+
+\`\`\`bash
+export MQTT_POC_BIND_ADDRESS=192.168.1.20
+export MQTT_POC_SERVER_NAME=mqtt-poc.local
+export MQTT_POC_DEVICE_ID=11111111-1111-4111-8111-111111111111
+export MQTT_POC_TENANT_ID=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+export MQTT_POC_DEVICE_CERT=/secure/lab/device-leaf.pem
+export MQTT_POC_DEVICE_CHAIN=/secure/lab/device-chain.pem
+export MQTT_POC_STEP_CA_ROOT=/secure/lab/step-root.pem
+
+bash infrastructure/mqtt/poc/physical.sh start
+\`\`\`
+
+The IDs/IP are placeholders, not actual Registry values. The DNS name must resolve
+from the ESP32; the script does not configure router DNS.
+
+The persistent state defaults to
+\`$XDG_STATE_HOME/supa/mqtt-a3-physical\` or
+\`$HOME/.local/state/supa/mqtt-a3-physical\`, outside the Git working tree. It
+contains the disposable broker CA private key, broker server private key,
+certificates, generated ACL/binding map, and endpoint metadata. The broker
+container is named \`supa-mqtt-a3-physical\`, restarts unless explicitly stopped,
+and publishes only \`BIND_ADDRESS:PORT\`, never \`0.0.0.0\`.
+
+The script does not change firewall or DNS rules. The operator must independently
+allow the selected TCP port only from the isolated lab network and ensure the
+configured DNS name resolves to the selected LAN IP.
+
+### Helper values
+
+Use the endpoint printed by the script:
+- \`--broker-host\`: selected host LAN IPv4 address.
+- \`--broker-port\`: selected port (default 18883).
+- \`--broker-server-name\`: DNS name in the broker certificate SAN.
+- \`--broker-ca\`: \`broker/server-ca.crt\` from the persistent state directory.
+
+Never disable TLS hostname verification or use a hostname absent from the SAN.
+
+### Stop and preserve evidence
+
+\`\`\`bash
+bash infrastructure/mqtt/poc/physical.sh status
+bash infrastructure/mqtt/poc/physical.sh stop
+\`\`\`
+
+\`stop\` removes only the named broker container and retains its state directory.
+Do not delete that directory while an issuance outcome is UNKNOWN or before
+evidence review. The script never resets, power-cycles, flashes, erases, or writes
+to the ESP32.
