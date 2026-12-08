@@ -12,7 +12,6 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 for command in python openssl pg_isready; do command -v "$command" >/dev/null 2>&1 || fail "missing command: $command"; done
 : "${POSTGRES_DB:=supa}"
 : "${POSTGRES_USER:=supa}"
-: "${POSTGRES_USER:=supa}"
 : "${POSTGRES_HOST:=127.0.0.1}"
 : "${POSTGRES_PORT:=5432}"
 : "${POSTGRES_APP_USER:=supa_runtime}"
