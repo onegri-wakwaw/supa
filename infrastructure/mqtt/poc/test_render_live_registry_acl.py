@@ -5,7 +5,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
-from render_live_registry_acl import select_registry_material, validate_live_device_certificate, write_private_file
+from render_live_registry_acl import physical_a3_acl_text, validate_live_device_certificate, write_private_file
 
 DEVICE = uuid.UUID("11111111-1111-4111-8111-111111111111")
 FINGERPRINT = "a" * 64
@@ -50,17 +50,14 @@ class LiveRegistryMaterialTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, "currently valid"):
                 validate_live_device_certificate(self.write_cert(make_certificate(expired=True), directory), DEVICE)
-    def test_selects_only_matching_registry_device_and_binding(self):
-        acl = f"user {DEVICE}\ntopic write platform/t/devices/{DEVICE}/telemetry\n\nuser other\ntopic read other\n"
-        selected, binding = select_registry_material(acl, f"{FINGERPRINT} {DEVICE}\n",
-            device_id=DEVICE, expected_fingerprint=FINGERPRINT)
-        self.assertTrue(selected.startswith(f"user {DEVICE}\n"))
-        self.assertNotIn("other", selected)
-        self.assertEqual(binding, f"{FINGERPRINT} {DEVICE}\n")
-    def test_rejects_registry_fingerprint_mismatch(self):
-        with self.assertRaisesRegex(ValueError, "fingerprint"):
-            select_registry_material(f"user {DEVICE}\ntopic write own\n", f"{'b' * 64} {DEVICE}\n",
-                device_id=DEVICE, expected_fingerprint=FINGERPRINT)
+    def test_physical_acl_grants_only_the_device_own_topics(self):
+        tenant = uuid.UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+        acl = physical_a3_acl_text(tenant, DEVICE)
+        self.assertIn(f"user {DEVICE}", acl)
+        self.assertIn(f"topic write platform/{tenant}/devices/{DEVICE}/telemetry", acl)
+        self.assertIn(f"topic read platform/{tenant}/devices/{DEVICE}/command", acl)
+        self.assertNotIn("other-tenant", acl)
+        self.assertNotIn("other-device", acl)
     def test_private_output_mode(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "aclfile"
