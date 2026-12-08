@@ -12,8 +12,8 @@ contains the corresponding private CA key and must remain private.
 - Python 3.14 environment with this repository's refreshed backend dependencies installed.
 - A local .env created from the root .env.example, with non-placeholder
   local PostgreSQL owner/runtime passwords. Never use production credentials.
-- The root Compose PostgreSQL service initialized with its restricted
-  supa_runtime role. The API process itself runs as that non-owner,
+- A disposable PostgreSQL 18 database initialized with its restricted
+  supa_runtime role (either the root Compose service or the host PostgreSQL 18 instance). The API process itself runs as that non-owner,
   non-superuser, NOBYPASSRLS role; only migrations run as the local DB owner.
 - The isolated step-ca POC initialized using
   infrastructure/pki/step-ca/poc/setup.sh.
