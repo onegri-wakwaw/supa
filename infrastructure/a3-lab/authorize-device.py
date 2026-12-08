@@ -81,6 +81,7 @@ def main() -> int:
     context = ssl.create_default_context(cafile=str(args.api_ca_file))
     jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
         urllib.request.HTTPCookieProcessor(jar),
         urllib.request.HTTPSHandler(context=context),
     )
