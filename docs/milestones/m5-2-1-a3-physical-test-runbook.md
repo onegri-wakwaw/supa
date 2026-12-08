@@ -125,7 +125,7 @@ sha256sum build/lab-safe/supa_m521_phase_a.bin \
 
 ## 4. Physical execution blockers — all must be closed first
 
-<badge>NO-GO</badge>
+**NO-GO**
 
 ### 4.1 Mosquitto harness is ephemeral
 
