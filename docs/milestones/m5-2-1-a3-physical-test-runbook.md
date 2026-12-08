@@ -256,59 +256,92 @@ bash infrastructure/mqtt/poc/run.sh
 
 It must report 15 checks passed. It then cleans up its broker and temporary material. This result does not prepare a physical broker.
 
-Before physical A3, verify the persistent broker mode provides:
+Before physical A3:
 
-1. Protected lab-only server certificate and private key.
-2. Server certificate SAN exactly matching --broker-server-name.
-3. ESP32-reachable broker IP and port.
-4. Mosquitto cafile trusts the step-ca device issuer.
-5. ESP32 receives the broker server CA through --broker-ca.
-6. Plugin binding map includes the live device certificate SHA-256 fingerprint and exact Registry device UUID.
-7. ACL grants the device only its own tenant/device topic paths.
-8. Cross-device and cross-tenant test identities/topics are distinct and valid.
-9. Broker logs and state are retained only for the test and sanitized before evidence export.
+1. Run physical.sh prepare before starting the ESP32 helper. Confirm the broker starts with an empty deny-all ACL and publishes only on the selected private LAN address.
+2. Verify the generated server certificate SAN matches --broker-server-name and local DNS resolves that name to the broker LAN address from the ESP32 network.
+3. Confirm the broker trusts the pinned step-ca root and the helper's --broker-ca points to the generated broker server CA.
+4. Run the helper with --public-material-dir and --wait-for-broker. Do not close it or restart the board while the prompt is waiting.
+5. In a second terminal, run physical.sh bind with the emitted leaf/chain files and the restricted PostgreSQL runtime role.
+6. Confirm bind reports the PENDING credential fingerprint and successful SIGHUP reload before resuming the helper.
+7. Keep broker logs and state restricted; sanitize evidence before export.
 
 The host-only 15-check test must retain its existing security meaning and continue passing after physical mode is added.
 
 ---
 
-## 7. Correct helper invocation template (not executable until §4 is closed)
+## 7. Correct helper invocation template (not executable until the NO-GO gates are closed)
 
-This is the correct option shape according to the current parser. Replace placeholders only after physical prerequisites are closed. Do not type angle-bracket placeholders literally.
+Prepare the persistent broker first:
+
+~~~bash
+export MQTT_POC_BIND_ADDRESS="$BROKER_LAN_IP"
+export MQTT_POC_SERVER_NAME=mqtt-poc.local
+export MQTT_POC_TENANT_ID="$TENANT_UUID"
+export MQTT_POC_STEP_CA_ROOT=infrastructure/pki/step-ca/poc/state/certs/root_ca.crt
+export MQTT_POC_PORT=18883
+export MQTT_POC_STATE_DIR="$HOME/.local/state/supa/mqtt-a3-physical"
+bash infrastructure/mqtt/poc/physical.sh prepare
+~~~
+
+Then run the helper in API issuance mode. The broker CA path is printed by prepare:
 
 ~~~bash
 python firmware/m5_2_1_phase_a/tools/send_a3_live_session.py \
   --port /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0 \
   --baud 115200 \
   --device-id "$DEVICE_UUID" \
-  --csr-output /tmp/a3-evidence/device.csr.pem \
-  --root infrastructure/pki/step-ca/poc/state/certs/root_ca.crt \
-  --broker-ca "$BROKER_SERVER_CA_PEM" \
+  --csr-output /secure/lab/a3-device.csr.pem \
+  --root "$MQTT_POC_STEP_CA_ROOT" \
+  --broker-ca "$MQTT_POC_STATE_DIR/broker/server-ca.crt" \
   --broker-host "$BROKER_LAN_IP" \
-  --broker-port 18883 \
-  --broker-server-name mqtt-poc.local \
+  --broker-port "$MQTT_POC_PORT" \
+  --broker-server-name "$MQTT_POC_SERVER_NAME" \
   --tenant-id "$TENANT_UUID" \
   --peer-device-id "$PEER_DEVICE_UUID" \
   --other-tenant-id "$OTHER_TENANT_UUID" \
   --api-base-url "$A3_HTTPS_API_URL" \
-  --api-ca-file "$A3_API_TLS_CA_PEM"
+  --api-ca-file "$A3_API_TLS_CA_PEM" \
+  --public-material-dir /secure/lab/a3-public-material \
+  --wait-for-broker
 ~~~
+
+The helper saves the public leaf and intermediate/root chain in that directory
+with mode 0600, then pauses. The ESP32 retains its private key in RAM during the
+pause; do not close the helper, reset, or power-cycle the board.
+
+In a second terminal, export the same network, tenant, root, state-directory,
+and PostgreSQL runtime-role environment. Set the actual device UUID and paths
+printed by the helper, then bind:
+
+~~~bash
+export MQTT_POC_DEVICE_ID="$DEVICE_UUID"
+export MQTT_POC_DEVICE_CERT=/secure/lab/a3-public-material/device-leaf.pem
+export MQTT_POC_DEVICE_CHAIN=/secure/lab/a3-public-material/device-chain.pem
+bash infrastructure/mqtt/poc/physical.sh bind
+~~~
+
+Only after bind reports success should the operator return to the helper terminal
+and press Enter. The helper then sends the certificate chain to the ESP32 and
+waits for the mTLS and ACL results.
 
 Input behavior:
 
 1. Helper opens the serial port and waits for Lab-safe firmware.
 2. It sends the Registry device UUID.
 3. It prompts for Wi-Fi SSID, then reads the Wi-Fi password with terminal echo disabled.
-4. It asks the operator to type SYNC to authorize the host's current UTC timestamp for this boot.
-5. It receives a fresh CSR from ESP32.
+4. It asks the operator to type SYNC to authorize this UTC time for this boot.
+5. It receives a fresh CSR from ESP32 and saves public CSR evidence.
 6. It prompts for the one-time enrollment token with terminal echo disabled.
 7. It submits the CSR once, prints the durable intent ID, and polls that same intent.
-8. It validates the returned public certificate material and sends bounded certificate frames.
-9. It waits for all expected positive and negative MQTT status results.
+8. It validates the returned certificate/chain and writes only public material.
+9. It waits for the operator to bind the live Registry fingerprint and ACL, then sends bounded certificate frames.
+10. It waits for all expected positive and negative MQTT status results.
 
-Do not use shell variables containing secrets. Variables above are identifiers, addresses, or file paths only. This command is a template, not a GO signal while §4 remains open.
-
----
+Do not use shell variables containing secrets. Wi-Fi password and enrollment
+token are hidden TTY inputs, never command-line arguments or environment
+variables. This command is a template, not a GO signal while the NO-GO gates
+remain open.
 
 ## 8. Expected physical status and acceptance criteria
 
