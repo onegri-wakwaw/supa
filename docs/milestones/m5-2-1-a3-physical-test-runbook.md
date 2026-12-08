@@ -322,8 +322,12 @@ bash infrastructure/mqtt/poc/physical.sh bind
 ~~~
 
 Only after bind reports success should the operator return to the helper terminal
-and press Enter. The helper then sends the certificate chain to the ESP32 and
-waits for the mTLS and ACL results.
+and press Enter. The firmware session deadline is 180 seconds from CSR_READY;
+keep the bind terminal ready and complete the handoff promptly. The helper then
+sends the certificate chain to the ESP32 and waits for the mTLS and ACL results.
+If the session times out, assume the RAM-only private key is lost. Do not reuse
+the CSR or certificate in a new session; reconcile the durable issuance and
+revoke/recover the exact pending credential before starting with a fresh CSR.
 
 Input behavior:
 
