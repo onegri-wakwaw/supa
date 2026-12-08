@@ -9,7 +9,7 @@ contains the corresponding private CA key and must remain private.
 ## Preconditions
 
 - Linux host with Docker Engine/Compose v2, OpenSSL, curl, getent, ip, and PostgreSQL client tools.
-- Existing Python environment with this repository's backend dependencies installed.
+- Python 3.14 environment with this repository's refreshed backend dependencies installed.
 - A local .env created from the root .env.example, with non-placeholder
   local PostgreSQL owner/runtime passwords. Never use production credentials.
 - The root Compose PostgreSQL service initialized with its restricted
@@ -36,13 +36,13 @@ step version
 
 ## Start sequence
 
-1. Start only the local PostgreSQL service:
+1. Choose exactly one PostgreSQL endpoint. The recommended isolated Docker service uses PostgreSQL 18.7 on host port 55432 (the new Compose volume is separate from any older PG17 volume):
 
    ~~~bash
-   docker compose up -d postgres
+   POSTGRES_PORT=55432 docker compose up -d postgres
    ~~~
 
-2. Initialize/start the isolated step-ca POC if it has not already been
+   Ensure POSTGRES_HOST=127.0.0.1 and POSTGRES_PORT=55432 in the local .env when using this container. If using the already-installed host PostgreSQL 18 instead, do not start the Compose postgres service; set POSTGRES_HOST=127.0.0.1 and POSTGRES_PORT=5432, and initialize the local database/runtime role there.\n\n2. Initialize/start the isolated step-ca POC if it has not already been
    initialized. Do not use --reset when state exists:
 
    ~~~bash
