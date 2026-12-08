@@ -2,7 +2,7 @@
 
 **Status: NO-GO for physical execution (2026-12-08).**
 
-This is an audited readiness document, not authorization to operate the ESP32. The A3 software slice builds and host/CI tests pass, but the current MQTT harness and helper are not yet wired into a runnable physical-device topology. Do not start the A3 live helper against the board until every blocker in `4 is closed and the operator has separately authorized the exact hardware procedure.
+This is an audited readiness document, not authorization to operate the ESP32. The A3 software slice builds and host/CI tests pass, but the current MQTT harness and helper are not yet wired into a runnable physical-device topology. Do not start the A3 live helper against the board until every blocker in §4 is closed and the operator has separately authorized the exact hardware procedure.
 
 PR #13 remains OPEN, Draft, and unmerged. This document does not authorize flash, erase, reset, power-cycle, serial provisioning write, eFuse changes, Flash Encryption, Secure Boot, production CA, production credentials, or production tenant use.
 
@@ -79,7 +79,7 @@ The parser accepts:
 
 It does not accept --ssid, --password, --ca-file, or --enrollment-token.
 
-**Helper defect:** --csr-output is required by the parser, but the audited main() path does not write the received CSR to that path. Fix and test this before physical execution; do not rely on this option to preserve CSR evidence.
+**CSR evidence output (fixed):** the A3 helper now writes the freshly received public CSR to --csr-output before submitting it. The path must be outside the Git working tree; the file is created exclusively with mode 0600 and is never overwritten. Regression tests cover successful output, restrictive permissions, no-overwrite behavior, and rejection of in-repository paths. This fix does not close the broker/API topology blockers below.
 
 ---
 
@@ -155,11 +155,11 @@ The ACL fixture must also contain the actual intended tenant/device topic permis
 
 The helper refuses HTTP. It needs an HTTPS API URL and a separate CA file that validates the API server's TLS certificate. The step-ca root used for the device certificate chain is not automatically the API TLS trust anchor. The current backend run instructions do not provision or start a TLS-terminating API endpoint. Do not replace HTTPS with HTTP or disable certificate verification.
 
-### 4.7 CSR evidence output is not implemented
+### 4.7 CSR evidence output
 
-The helper requires --csr-output but does not currently write the CSR there. Fix and test this behavior, or remove the option and define a separate safe evidence capture mechanism, before using the helper.
+The helper now writes the public CSR to the requested --csr-output path before token entry and API submission. It rejects paths inside the Git working tree, creates the file exclusively with mode 0600, and refuses overwrite. The regression tests must remain green.
 
-### Exit criteria for `4
+### Exit criteria for §4
 
 Physical A3 remains NO-GO until all of the following exist and are tested:
 
@@ -169,12 +169,12 @@ Physical A3 remains NO-GO until all of the following exist and are tested:
 - Broker trust bundle that validates step-ca-issued client certificates.
 - Deterministic, auditable binding of the actual issued certificate fingerprint to the correct device UUID and tenant ACL.
 - Working HTTPS backend API endpoint and its independent trust CA file.
-- Tested CSR evidence-output path.
+- Tested CSR evidence-output path (implemented; regression coverage added).
 - Regression tests and green CI for every code/configuration change.
 
 ---
 
-## 5. CA and backend preparation (only after `4 is closed)
+## 5. CA and backend preparation (only after §4 is closed)
 
 The isolated step-ca initializer can be run with:
 
@@ -227,7 +227,7 @@ The host-only 15-check test must retain its existing security meaning and contin
 
 ---
 
-## 7. Correct helper invocation template (not executable until `4 is closed)
+## 7. Correct helper invocation template (not executable until §4 is closed)
 
 This is the correct option shape according to the current parser. Replace placeholders only after physical prerequisites are closed. Do not type angle-bracket placeholders literally.
 
@@ -261,7 +261,7 @@ Input behavior:
 8. It validates the returned public certificate material and sends bounded certificate frames.
 9. It waits for all expected positive and negative MQTT status results.
 
-Do not use shell variables containing secrets. Variables above are identifiers, addresses, or file paths only. This command is a template, not a GO signal while `4 remains open.
+Do not use shell variables containing secrets. Variables above are identifiers, addresses, or file paths only. This command is a template, not a GO signal while §4 remains open.
 
 ---
 
@@ -356,10 +356,11 @@ Cleanup must be scoped to disposable lab resources:
 | Repository | onegri-wakwaw/supa |
 | Branch | feat/m5.2.1-phase-a-esp32-poc |
 | PR | #13 — OPEN, Draft, unmerged |
-| Audited starting commit | 84a9417cd14ef0b209ccc10383d246d20636ff84 |
+| Runbook audit baseline | 84a9417cd14ef0b209ccc10383d246d20636ff84 |
+| CSR evidence implementation | 87c6994d150e99a5af7577c9cb75e20e2f017d7a |
 | Firmware profile | lab-safe |
 | ESP-IDF | v5.5.2 |
 | step-ca POC | smallstep/step-ca:0.30.2 |
 | Mosquitto POC | eclipse-mosquitto:2.1.4-alpine |
 
-**Disposition:** A3 software/CI evidence remains separate from physical evidence. The physical procedure is NO-GO until `4 is closed, the helper CSR-output defect is fixed, and separate hardware-operation authorization is given.
+**Disposition:** A3 software/CI evidence remains separate from physical evidence. The physical procedure is NO-GO until the remaining broker/API topology blockers in §4 are closed and separate hardware-operation authorization is given.
