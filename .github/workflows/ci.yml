@@ -213,9 +213,9 @@ jobs:
           sudo install -m 0755 "$RUNNER_TEMP/android" /usr/local/bin/android
           android --version
       - name: Inspect available Android preview SDK packages
-        run: android sdk list --canary --all
+        run: android sdk list --all
       - name: Install Android SDK packages
-        run: android sdk install --canary platforms/android-37 build-tools/36.0.0 platform-tools
+        run: android sdk install platforms/android-37.2 build-tools/37.0.0 platform-tools
       - name: Run Android unit tests and assemble debug APK
         working-directory: android
         run: gradle testDebugUnitTest assembleDebug --no-daemon
