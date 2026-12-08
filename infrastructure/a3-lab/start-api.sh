@@ -34,6 +34,8 @@ POSTGRES_APP_PASSWORD="${POSTGRES_APP_PASSWORD:-${SUPA_RUNTIME_DB_PASSWORD:-}}"
 [[ -n "$POSTGRES_APP_PASSWORD" && "$POSTGRES_APP_PASSWORD" != "local-runtime-only" ]] || fail "set POSTGRES_APP_PASSWORD/SUPA_RUNTIME_DB_PASSWORD in .env"
 [[ -s "$SUPA_STEP_CA_ROOT_CERTIFICATE" && -s "$SUPA_STEP_CA_PROVISIONER_PASSWORD_FILE" ]] || fail "initialize the isolated step-ca POC first; CA root or provisioner password is missing"
 command -v "$SUPA_STEP_CA_CLI_COMMAND" >/dev/null 2>&1 || fail "install pinned step CLI 0.30.2 and ensure it is on PATH"
+step_version="$("$SUPA_STEP_CA_CLI_COMMAND" version 2>/dev/null)" || fail "could not read step CLI version"
+[[ "$step_version" == *"0.30.2"* ]] || fail "step CLI must be pinned to version 0.30.2"
 pg_isready -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null || fail "PostgreSQL is not ready; start the root compose postgres service"
 export DJANGO_DB_ENGINE=django.db.backends.postgresql POSTGRES_HOST POSTGRES_PORT POSTGRES_DB POSTGRES_USER
 export POSTGRES_APP_USER POSTGRES_APP_PASSWORD DJANGO_DEBUG=false DJANGO_ALLOWED_HOSTS A3_API_HOSTNAME
