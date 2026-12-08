@@ -60,13 +60,21 @@ def _ca_extensions(is_ca: bool, path_length: int | None):
     )
 
 
-def build_chain(ca_count: int, device_id, *, valid_signature: bool = True):
+def build_chain(ca_count: int, device_id, *, valid_signature: bool = True,
+                path_lengths: list[int | None] | None = None):
     """Return (leaf_pem, ordered_ca_pems[root-last], device_key, root_pem).
 
     ``ca_count`` is the number of CA certificates (root + intermediates). The leaf
     is signed by the deepest intermediate (or the root when ``ca_count`` is 1).
+
+    ``path_lengths`` optionally overrides BasicConstraints.path_length per
+    certificate in construction order (index 0 = root, then intermediates). When
+    omitted, each CA gets the tight valid bound (root = ca_count - 1, each
+    intermediate = number of subordinates below it).
     """
     assert ca_count >= 1
+    if path_lengths is not None:
+        assert len(path_lengths) == ca_count
     now = datetime.now(UTC)
     ca_keys = [ec.generate_private_key(ec.SECP256R1()) for _ in range(ca_count)]
     ca_certs: list[x509.Certificate] = []
@@ -80,7 +88,10 @@ def build_chain(ca_count: int, device_id, *, valid_signature: bool = True):
             .not_valid_before(now - timedelta(days=1))
             .not_valid_after(now + timedelta(days=30))
         )
-        constraints, usage = _ca_extensions(True, ca_count)
+        path_length = (
+            path_lengths[index] if path_lengths is not None else ca_count - 1 - index
+        )
+        constraints, usage = _ca_extensions(True, path_length)
         builder = builder.add_extension(constraints, critical=True).add_extension(usage, critical=True)
         if index == 0:
             cert = builder.issuer_name(subject).sign(key, hashes.SHA256())
@@ -252,6 +263,33 @@ def test_trust_verifier_rejects_one_over_three_ca_chain(tmp_path, registered_dev
 def test_trust_verifier_rejects_invalid_signature_chain(tmp_path, registered_device):
     """A leaf not signed by its claimed issuer must fail cryptographic validation."""
     leaf_pem, ca_pems, _key, root_pem = build_chain(3, registered_device.id, valid_signature=False)
+    root_path = tmp_path / "root.pem"
+    root_path.write_bytes(root_pem)
+    assert StepCaTrustVerifier(root_path).verify_chain(
+        certificate_pem=leaf_pem, chain_pem=tuple(ca_pems)
+    ) is False
+
+
+def test_trust_verifier_rejects_root_path_length_violation(tmp_path, registered_device):
+    """Root path_length=0 with intermediates below must be rejected."""
+    # Construction order: root, int1, int2. Root allows 0 subordinate CAs but
+    # two intermediates sit below it in the path.
+    leaf_pem, ca_pems, _key, root_pem = build_chain(
+        3, registered_device.id, path_lengths=[0, 2, 0]
+    )
+    root_path = tmp_path / "root.pem"
+    root_path.write_bytes(root_pem)
+    assert StepCaTrustVerifier(root_path).verify_chain(
+        certificate_pem=leaf_pem, chain_pem=tuple(ca_pems)
+    ) is False
+
+
+def test_trust_verifier_rejects_intermediate_path_length_violation(tmp_path, registered_device):
+    """An intermediate path_length that forbids a subordinate CA must be rejected."""
+    # int1 (construction index 1) allows 0 subordinates but int2 sits below it.
+    leaf_pem, ca_pems, _key, root_pem = build_chain(
+        3, registered_device.id, path_lengths=[3, 0, 0]
+    )
     root_path = tmp_path / "root.pem"
     root_path.write_bytes(root_pem)
     assert StepCaTrustVerifier(root_path).verify_chain(

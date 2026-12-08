@@ -118,8 +118,19 @@ def make_chain(*, eku=None, san_uri=None, mismatch_key=False,
     return pem(csr), pem(leaf), pem(intermediate), pem(root), now
 
 
-def make_multi_chain(intermediate_count):
-    """Return (csr_pem, leaf_pem, ordered_ca_pems[root-last]) for a deeper chain."""
+def make_multi_chain(intermediate_count, *, root_path_length=None,
+                     intermediate_path_lengths=None):
+    """Return (csr_pem, leaf_pem, ordered_ca_pems[root-last], now) for a deeper chain.
+
+    Defaults use tight, valid RFC 5280 path-length bounds: the root allows
+    ``intermediate_count`` subordinate CAs and intermediate ``index`` allows
+    ``intermediate_count - 1 - index`` CAs below it. Overrides allow constructing
+    deliberately invalid chains.
+    """
+    if intermediate_path_lengths is not None:
+        assert len(intermediate_path_lengths) == intermediate_count
+    if root_path_length is None:
+        root_path_length = intermediate_count
     now = datetime.now(timezone.utc)
     root_key = ec.generate_private_key(ec.SECP256R1())
     root_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "SUPA Multi Root")])
@@ -129,7 +140,7 @@ def make_multi_chain(intermediate_count):
         .public_key(root_key.public_key()).serial_number(x509.random_serial_number())
         .not_valid_before((now - timedelta(days=1)).replace(tzinfo=None))
         .not_valid_after((now + timedelta(days=30)).replace(tzinfo=None))
-        .add_extension(x509.BasicConstraints(ca=True, path_length=intermediate_count), critical=True)
+        .add_extension(x509.BasicConstraints(ca=True, path_length=root_path_length), critical=True)
         .add_extension(_key_usage(ca=True), critical=True)
         .sign(root_key, hashes.SHA256())
     )
@@ -137,6 +148,11 @@ def make_multi_chain(intermediate_count):
     prev_key = root_key
     intermediate_pems = []
     for index in range(intermediate_count):
+        path_length = (
+            intermediate_path_lengths[index]
+            if intermediate_path_lengths is not None
+            else intermediate_count - 1 - index
+        )
         key = ec.generate_private_key(ec.SECP256R1())
         name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"SUPA Multi Intermediate {index}")])
         certificate = (
@@ -145,7 +161,7 @@ def make_multi_chain(intermediate_count):
             .public_key(key.public_key()).serial_number(x509.random_serial_number())
             .not_valid_before((now - timedelta(days=1)).replace(tzinfo=None))
             .not_valid_after((now + timedelta(days=14)).replace(tzinfo=None))
-            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+            .add_extension(x509.BasicConstraints(ca=True, path_length=path_length), critical=True)
             .add_extension(_key_usage(ca=True), critical=True)
             .sign(prev_key, hashes.SHA256())
         )
@@ -202,6 +218,18 @@ class LabCertificateValidationTests(unittest.TestCase):
         csr, cert, chain, now = make_multi_chain(3)
         self.assertEqual(len(chain), 4)
         with self.assertRaisesRegex(ValueError, "one and three"):
+            validate_lab_certificate_chain(csr, cert, chain, DEVICE_ID, now=now)
+
+    def test_rejects_root_path_length_violation(self):
+        # Root allows 0 subordinate CAs but two intermediates sit below it.
+        csr, cert, chain, now = make_multi_chain(2, root_path_length=0)
+        with self.assertRaisesRegex(ValueError, "path-length"):
+            validate_lab_certificate_chain(csr, cert, chain, DEVICE_ID, now=now)
+
+    def test_rejects_intermediate_path_length_violation(self):
+        # The upper intermediate allows 0 subordinate CAs but another sits below it.
+        csr, cert, chain, now = make_multi_chain(2, intermediate_path_lengths=[0, 0])
+        with self.assertRaisesRegex(ValueError, "path-length"):
             validate_lab_certificate_chain(csr, cert, chain, DEVICE_ID, now=now)
 
     def test_rejects_server_auth_only_eku(self):

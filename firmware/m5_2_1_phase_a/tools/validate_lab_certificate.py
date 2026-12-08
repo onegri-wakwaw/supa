@@ -26,6 +26,32 @@ def _require_validity(cert: x509.Certificate, now: datetime, label: str) -> None
         raise ValueError(f"{label} is not currently valid")
 
 
+def _path_length_violated(certificates: Sequence[x509.Certificate]) -> bool:
+    """Return True if any CA BasicConstraints.path_length is exceeded.
+
+    ``certificates`` is ordered leaf-first, root-last. For the CA at index ``i``
+    the subordinate CAs in the path are the non-self-issued CA certificates in
+    ``certificates[1:i]``; RFC 5280 path_length caps that count. ``None`` means
+    unbounded. This mirrors the backend StepCaTrustVerifier rule.
+    """
+    for index in range(1, len(certificates)):
+        constraints = certificates[index].extensions.get_extension_for_class(
+            x509.BasicConstraints
+        ).value
+        if constraints.path_length is None:
+            continue
+        subordinate = 0
+        for lower in certificates[1:index]:
+            lower_constraints = lower.extensions.get_extension_for_class(
+                x509.BasicConstraints
+            ).value
+            if lower.subject != lower.issuer and lower_constraints.ca is True:
+                subordinate += 1
+        if subordinate > constraints.path_length:
+            return True
+    return False
+
+
 def validate_lab_certificate_chain(
     csr_pem: bytes,
     certificate_pem: bytes,
@@ -90,6 +116,9 @@ def validate_lab_certificate_chain(
             raise ValueError(f"{label} CA is missing KeyUsage") from error
         if not ca_usage.key_cert_sign:
             raise ValueError(f"{label} CA cannot sign certificates")
+
+    if _path_length_violated([certificate, *chain]):
+        raise ValueError("certificate chain violates a CA path-length constraint")
 
     try:
         leaf_constraints = certificate.extensions.get_extension_for_class(

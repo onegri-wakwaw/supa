@@ -103,9 +103,20 @@ deeper chains; it would require frame, buffer, timeout, and host-test changes.
 ## Verification
 
 - Backend: `test_a3_chain_bounds.py` (3 accepted, 4 rejected by verifier and by
-  issuance, invalid signature rejected).
+  issuance, invalid signature rejected, **root and intermediate `path_length`
+  violations rejected**).
 - Firmware host: `test_validate_lab_certificate.py` (root + 2 intermediates
-  accepted, root + 3 rejected), `test_send_a3_live_session.py` (2 CHAIN frames +
-  ROOT accepted), `test_a3_protocol.py` (3rd CHAIN frame → `-4`).
+  accepted, root + 3 rejected, **root and intermediate `path_length` violations
+  rejected**), `test_send_a3_live_session.py` (2 CHAIN frames + ROOT accepted),
+  `test_a3_protocol.py` (3rd CHAIN frame → `-4`).
 - Real CA: CI `step-ca-poc` via `exercise_adapter.py` asserts the backend trust
   verifier accepts the real chain and that it is within 3 CA certificates.
+
+### path_length enforcement
+
+Both `StepCaTrustVerifier.verify_chain` and the firmware host
+`validate_lab_certificate_chain` enforce X.509 `BasicConstraints.path_length`
+with identical counting: for the CA at each level, the number of non-self-issued
+subordinate CA certificates below it must not exceed its `path_length`
+(`None` = unbounded). This is in addition to the existing signature, validity,
+CA/KeyUsage, ordering, and pinned-root checks; intermediates are never skipped.

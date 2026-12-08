@@ -579,6 +579,32 @@ class StepCaTrustVerifier:
         else:
             raise ValueError("unsupported CA public-key algorithm")
 
+    @staticmethod
+    def _path_length_violated(certificates) -> bool:
+        """Return True if any CA BasicConstraints.path_length is exceeded.
+
+        ``certificates`` is ordered leaf-first, root-last. For the CA at index
+        ``i`` the subordinate CAs in the path are the non-self-issued CA
+        certificates in ``certificates[1:i]``; RFC 5280 path_length caps that
+        count. ``path_length is None`` means unbounded.
+        """
+        for index in range(1, len(certificates)):
+            constraints = certificates[index].extensions.get_extension_for_class(
+                x509.BasicConstraints
+            ).value
+            if constraints.path_length is None:
+                continue
+            subordinate = 0
+            for lower in certificates[1:index]:
+                lower_constraints = lower.extensions.get_extension_for_class(
+                    x509.BasicConstraints
+                ).value
+                if lower.subject != lower.issuer and lower_constraints.ca is True:
+                    subordinate += 1
+            if subordinate > constraints.path_length:
+                return True
+        return False
+
     def verify_chain(self, *, certificate_pem: bytes, chain_pem: tuple[bytes, ...]) -> bool:
         if not isinstance(chain_pem, tuple) or not 1 <= len(chain_pem) <= MAX_DEVICE_CHAIN_CERTIFICATES:
             return False
@@ -600,6 +626,8 @@ class StepCaTrustVerifier:
                 if not constraints.ca or not usage.key_cert_sign:
                     return False
                 self._verify_signature(child, issuer)
+            if self._path_length_violated(certificates):
+                return False
             self._verify_signature(self.root, self.root)
             root_constraints = self.root.extensions.get_extension_for_class(x509.BasicConstraints).value
             return root_constraints.ca is True
