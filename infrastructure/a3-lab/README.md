@@ -42,7 +42,9 @@ step version
    POSTGRES_PORT=55432 docker compose up -d postgres
    ~~~
 
-   Ensure POSTGRES_HOST=127.0.0.1 and POSTGRES_PORT=55432 in the local .env when using this container. If using the already-installed host PostgreSQL 18 instead, do not start the Compose postgres service; set POSTGRES_HOST=127.0.0.1 and POSTGRES_PORT=5432, and initialize the local database/runtime role there.\n\n2. Initialize/start the isolated step-ca POC if it has not already been
+   Ensure POSTGRES_HOST=127.0.0.1 and POSTGRES_PORT=55432 in the local .env when using this container. If using the already-installed host PostgreSQL 18 instead, do not start the Compose postgres service; set POSTGRES_HOST=127.0.0.1 and POSTGRES_PORT=5432, and initialize the local database/runtime role there.
+
+2. Initialize/start the isolated step-ca POC if it has not already been
    initialized. Do not use --reset when state exists:
 
    ~~~bash
