@@ -60,9 +60,9 @@ The transport contract is documented in [A3.1 live certificate session](m5-2-1-a
 - `infrastructure/mqtt/poc/README.md`: updated for the certificate-binding plugin, bindings map, and scope limits.
 - `docs/milestones/m5-2-1-a3.1-live-certificate-session.md`: frame contract and evidence updates.
 
-## Verification actually executed (local, 2026-12-08)
+## Verification actually executed (2026-12-08)
 
-All commands were run in this workspace; results below are observed, not assumed.
+All local checks were run in this workspace and CI was read back from GitHub Actions; results below are observed, not assumed.
 
 | Check | Command | Result |
 |---|---|---|
@@ -76,6 +76,8 @@ All commands were run in this workspace; results below are observed, not assumed
 | Mosquitto POC | `bash infrastructure/mqtt/poc/run.sh` | `M5.2.0 MQTT POC passed: 15 checks` |
 | step-ca POC (setup) | `bash infrastructure/pki/step-ca/poc/setup.sh --reset` | `Isolated step-ca is healthy on https://localhost:19443` |
 | step-ca POC (adapter) | `exercise_adapter.py --step-cli .../step` | issued serial/chain, `idempotent replay returned the same certificate`, `revoke=confirmed`, `reconcile_revocation=confirmed` |
+| PostgreSQL RLS script (local, PostgreSQL 17) | `manage.py migrate` then `scripts/check_postgres_rls.py` with a local `postgres:17` container | `PostgreSQL RLS integration checks passed.` |
+| GitHub Actions (implementation head `7516045`) | push run `48065929362` and PR run `48065938922` | both runs: **8/8 jobs success** (backend, RLS, infrastructure, Mosquitto, step-ca, both ESP-IDF profiles, Android) |
 
 ### Mosquitto POC assertions (observed)
 
@@ -119,11 +121,12 @@ The 23-hour request keeps the complete lifetime inside the 24-hour device-profil
 ## Open items and remaining hardware actions
 
 1. **Physical A3 evidence (requires separate authorization):** flash/run the A3 `lab-safe` firmware, connect the board over USB-UART, generate a fresh on-device CSR, run `send_a3_live_session.py` against the isolated Ca/broker, and capture sanitized evidence of issuance, on-device validation, in-RAM install, and ESP32 mTLS positive/negative topic tests. None of this was performed.
-2. **CI observation:** the workflow changes and the new `step-ca-poc` job must be observed green on the pushed branch head. This report does not claim CI passed.
+2. **CI:** the workflow and the new `step-ca-poc` job were observed green on implementation head `7516045584582c0803925264ebb21493d9c96327` (8/8 jobs on both the push and pull-request runs). The first run exposed a PostgreSQL not-null violation in the raw RLS fixture, fixed in that head; the final docs-only commit is a documentation change.
 3. **Production gaps (out of A3 scope):** production CA selection/custody, reviewed production broker auth plugin, atomic/monitored Registry-to-Mosquitto publisher, production revocation propagation, and high availability remain open.
 4. **A4/A5:** unchanged and not started/accepted here. Physical BLE Security 2 and the A5 end-to-end review remain blocked on hardware authorization and the A3 physical evidence above.
 
 ## Commit references
 
 - Implementation commit: `6fd8af52f42dfbaac17a886368781bf2b3f9226c` (`feat: implement A3 live certificate session and isolated CA/broker POC`).
+- RLS fixture fix / CI-green head: `7516045584582c0803925264ebb21493d9c96327` (`fix: seed new issuance-intent columns in the RLS fixture`).
 - Branch: `feat/m5.2.1-phase-a-esp32-poc`; PR #13 remains Draft and unmerged.
