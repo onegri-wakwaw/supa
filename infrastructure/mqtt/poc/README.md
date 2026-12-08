@@ -174,8 +174,12 @@ device-only ACL/fingerprint map, and sends SIGHUP so Mosquitto reloads both.
 It does not activate the credential or change Registry rows.
 
 Return to the helper terminal and press Enter only after bind reports success.
-The helper then sends the public certificate material to the ESP32, which
-validates it and performs mTLS plus positive/negative topic tests.
+The firmware session deadline is 180 seconds from CSR_READY, so keep the bind
+terminal ready and complete this handoff promptly. The helper then sends the
+public certificate material to the ESP32, which validates it and performs mTLS
+plus positive/negative topic tests. If the session times out, assume the RAM-only
+private key is lost: do not reuse that CSR/certificate for a new session; reconcile
+the issuance and revoke/recover the exact pending credential before a fresh CSR.
 
 The public material directory and files are created with restrictive permissions
 and are never overwritten. Keep them only as sanitized public evidence; never
