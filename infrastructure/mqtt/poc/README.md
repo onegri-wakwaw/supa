@@ -90,6 +90,11 @@ export MQTT_POC_BIND_ADDRESS=192.168.1.20
 export MQTT_POC_SERVER_NAME=mqtt-poc.local
 export MQTT_POC_TENANT_ID=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
 export MQTT_POC_STEP_CA_ROOT=/secure/lab/step-root.pem
+export MQTT_POC_PORT=18883
+export MQTT_POC_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/supa/mqtt-a3-physical"
+export MQTT_POC_DEVICE_ID=11111111-1111-4111-8111-111111111111
+export MQTT_POC_PEER_DEVICE_ID=22222222-2222-4222-8222-222222222222
+export MQTT_POC_OTHER_TENANT_ID=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
 
 bash infrastructure/mqtt/poc/physical.sh prepare
 ~~~
@@ -138,7 +143,9 @@ python firmware/m5_2_1_phase_a/tools/send_a3_live_session.py \
 ~~~
 
 Use real UUIDs and local file paths; the values above are examples. Set
-MQTT_POC_PORT to 18883 if not otherwise configured. Wi-Fi password and
+POSTGRES_APP_USER and the remaining PostgreSQL connection variables to the
+restricted Registry runtime role/database. The renderer rejects superuser or
+BYPASSRLS roles. Wi-Fi password and
 enrollment token remain hidden TTY prompts, never CLI arguments or environment
 variables.
 
@@ -148,8 +155,14 @@ environment and set the two public material paths printed by the helper:
 ~~~bash
 export MQTT_POC_DEVICE_CERT=/secure/lab/a3-public-material/device-leaf.pem
 export MQTT_POC_DEVICE_CHAIN=/secure/lab/a3-public-material/device-chain.pem
-export MQTT_POC_DEVICE_ID="$MQTT_POC_DEVICE_ID"
+export MQTT_POC_BIND_ADDRESS=192.168.1.20
+export MQTT_POC_SERVER_NAME=mqtt-poc.local
+export MQTT_POC_TENANT_ID=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+export MQTT_POC_STEP_CA_ROOT=/secure/lab/step-root.pem
+export MQTT_POC_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/supa/mqtt-a3-physical"
+export MQTT_POC_DEVICE_ID=11111111-1111-4111-8111-111111111111
 
+# Reuse the configured PostgreSQL runtime DB environment, including POSTGRES_APP_USER.
 bash infrastructure/mqtt/poc/physical.sh bind
 ~~~
 
