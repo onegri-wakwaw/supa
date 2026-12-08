@@ -81,6 +81,7 @@ def build_physical_a3_acl(*, tenant_id: uuid.UUID, device_id: uuid.UUID,
     import django
     django.setup()
     from django.core.exceptions import ObjectDoesNotExist
+    from django.db import connection
     from django.utils import timezone
     from platform_core.devices.models import (
         Device, DeviceAssignment, DeviceAssignmentStatus, DeviceCredential,
@@ -89,6 +90,19 @@ def build_physical_a3_acl(*, tenant_id: uuid.UUID, device_id: uuid.UUID,
     from platform_core.devices.services import device_row_scope
     from platform_core.models import Tenant, TenantStatus
     from platform_core.tenants.services import tenant_database_scope
+
+    expected_runtime_user = os.environ.get("POSTGRES_APP_USER", "").strip()
+    if connection.vendor != "postgresql" or not expected_runtime_user:
+        raise ValueError("physical A3 Registry rendering requires PostgreSQL and explicit POSTGRES_APP_USER")
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user"
+        )
+        role = cursor.fetchone()
+        cursor.execute("SHOW row_security")
+        row_security = cursor.fetchone()[0]
+    if role is None or role[0] != expected_runtime_user or role[1] or role[2] or row_security != "on":
+        raise ValueError("Registry connection must use the configured non-superuser, NOBYPASSRLS runtime role")
 
     now = timezone.now()
     with tenant_database_scope(tenant_id):
