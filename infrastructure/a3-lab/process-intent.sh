@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Process one exact A3 issuance intent using the isolated step-ca POC.
+set -Eeuo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+if [[ -f "$ROOT/.env" ]]; then set -a; source "$ROOT/.env"; set +a; fi
+fail() { echo "ERROR: $*" >&2; exit 1; }
+[[ $# -eq 2 ]] || fail "usage: $0 <tenant-uuid> <intent-uuid>"
+python - "$1" "$2" <<'PY'
+import re, sys
+for value in sys.argv[1:]:
+    if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", value):
+        raise SystemExit("tenant and intent IDs must be canonical lowercase UUID v4 values")
+PY
+: "${POSTGRES_DB:=supa}"
+: "${POSTGRES_HOST:=127.0.0.1}"
+: "${POSTGRES_PORT:=5432}"
+: "${POSTGRES_APP_USER:=supa_runtime}"
+: "${A3_LAB_STATE_DIR:=${XDG_STATE_HOME:-$HOME/.local/state}/supa/a3-lab}"
+: "${SUPA_STEP_CA_URL:=https://localhost:19443}"
+: "${SUPA_STEP_CA_ROOT_CERTIFICATE:=$ROOT/infrastructure/pki/step-ca/poc/state/certs/root_ca.crt}"
+: "${SUPA_STEP_CA_PROVISIONER:=admin}"
+: "${SUPA_STEP_CA_PROVISIONER_PASSWORD_FILE:=$ROOT/infrastructure/pki/step-ca/poc/state/secrets/provisioner-password}"
+: "${SUPA_STEP_CA_JOURNAL:=$A3_LAB_STATE_DIR/step-ca-journal.sqlite3}"
+: "${SUPA_STEP_CA_CLI_COMMAND:=step}"
+: "${SUPA_STEP_CA_CERTIFICATE_LIFETIME:=23h}"
+POSTGRES_APP_PASSWORD="${POSTGRES_APP_PASSWORD:-${SUPA_RUNTIME_DB_PASSWORD:-}}"
+[[ -n "$POSTGRES_APP_PASSWORD" ]] || fail "set POSTGRES_APP_PASSWORD/SUPA_RUNTIME_DB_PASSWORD in .env"
+[[ -s "$SUPA_STEP_CA_ROOT_CERTIFICATE" && -s "$SUPA_STEP_CA_PROVISIONER_PASSWORD_FILE" ]] || fail "step-ca POC is not initialized"
+command -v "$SUPA_STEP_CA_CLI_COMMAND" >/dev/null 2>&1 || fail "step CLI 0.30.2 is required on PATH"
+export DJANGO_DB_ENGINE=django.db.backends.postgresql POSTGRES_DB POSTGRES_HOST POSTGRES_PORT POSTGRES_APP_USER POSTGRES_APP_PASSWORD
+export SUPA_STEP_CA_URL SUPA_STEP_CA_ROOT_CERTIFICATE SUPA_STEP_CA_PROVISIONER SUPA_STEP_CA_PROVISIONER_PASSWORD_FILE SUPA_STEP_CA_JOURNAL SUPA_STEP_CA_CLI_COMMAND SUPA_STEP_CA_CERTIFICATE_LIFETIME
+cd "$ROOT/backend"
+exec python manage.py process_device_issuance --tenant-id "$1" --intent-id "$2"
