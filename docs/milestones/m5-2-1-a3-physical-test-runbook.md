@@ -135,21 +135,19 @@ Do not tell the operator to run run.sh and then use the resulting broker as if i
 
 ### 4.2 Broker listener is loopback-only
 
-The harness publishes 127.0.0.1:$PORT:18883. ESP32 loopback refers to the ESP32 itself, not the laptop. A physical session needs a broker address reachable from the ESP32 over the lab LAN, with a narrowly scoped host-interface bind and firewall rule. Do not expose the listener on all interfaces or the public internet.
+The old disposable run.sh still publishes loopback only and is not for the ESP32. physical.sh publishes the persistent broker only on the selected private host LAN IPv4 address. It does not open firewall ports; the operator must restrict the firewall to the isolated lab network.
 
 ### 4.3 Broker server certificate SAN does not match SNI
 
-The current generated server certificate has SAN entries for localhost and 127.0.0.1. The A3 helper/runbook uses mqtt-poc.local as --broker-server-name; firmware sets this as the TLS hostname. Hostname verification therefore cannot pass with the current certificate. A dedicated POC server certificate must include the exact DNS SAN used for SNI.
+The old disposable run.sh certificate remains localhost-only and must not be used by the ESP32. The new physical.sh creates a separate broker server certificate with the exact configured DNS SAN and checks it with OpenSSL. This source-level fix is subject to CI and operator-host verification.
 
 ### 4.4 Broker trusts the wrong client CA
 
-The current broker cafile points to the Mosquitto POC's own generated CA. The live device certificate is issued by the separate step-ca POC. The broker must trust the device-issuing CA (or an explicitly composed trust bundle), while the ESP32 separately trusts the broker server CA through --broker-ca. These are two different TLS trust directions.
+The old disposable run.sh trusts its synthetic fixture CA. physical.sh instead uses the supplied pinned step-ca root as Mosquitto's client-certificate trust anchor, while the ESP32 separately trusts physical.sh's broker server CA through --broker-ca. These are two different TLS trust directions.
 
 ### 4.5 Registry fingerprint binding is synthetic
 
-The current harness creates a binding map from synthetic Device A/Device B fixture certificates. It does not add the fingerprint of the newly issued ESP32 certificate. The broker plugin will reject a valid step-ca-issued device certificate until an explicit, audited binding maps that exact certificate fingerprint to the intended Registry device UUID.
-
-The ACL fixture must also contain the actual intended tenant/device topic permissions. Do not assume synthetic fixture IDs match backend Registry records.
+The old disposable run.sh uses synthetic Device A/Device B fixtures. physical.sh validates the live step-ca leaf and reads the exact PENDING credential from the configured Registry, then creates a fingerprint-to-device binding and a narrowly scoped pre-activation ACL. The new ACL grants only that device's own tenant/device topics; it does not mark the credential ACTIVE or mutate Registry data.
 
 ### 4.6 Backend HTTPS endpoint is not provisioned
 
@@ -163,11 +161,11 @@ The physical harness:
 - Starts a named persistent Mosquitto container with `--restart unless-stopped`, publishing only to a selected private host LAN IPv4 address.
 - Creates a lab broker server CA and a server certificate whose DNS SAN is the configured TLS SNI name.
 - Configures Mosquitto to trust the supplied step-ca root for client-certificate validation; the ESP32 separately trusts the broker server CA.
-- Validates the issued leaf/chain, then reads the configured Django Registry and renders only the target device's active ACL block and exact active certificate fingerprint binding.
+- Validates the issued leaf/chain, then reads the configured Django Registry and renders a narrow pre-activation ACL and exact fingerprint binding for the target device's PENDING credential.
 - Does not create fixture tenants/devices, mutate Registry data, open firewall ports, configure DNS, or operate the ESP32.
 - Provides explicit `start`, `status`, and `stop`; stop removes only the broker container and preserves the state directory for evidence review.
 
-The renderer has unit tests for certificate identity/profile, expiry, exact Registry fingerprint matching, device-only ACL selection, and restrictive output permissions. The shell harness is syntax-checked in CI.
+The renderer has unit tests for certificate identity/profile, expiry, own-device-only ACL generation, and restrictive output permissions. The shell harness is syntax-checked in CI.
 
 **This closes the implementation gaps for persistent broker lifecycle, LAN-only publication, server SAN, step-ca client trust, and live Registry binding at source level.** It does not prove the broker has been started on the operator laptop, that its LAN DNS/firewall is configured, or that the ESP32 can complete mTLS. CI must pass before considering the source implementation validated.
 
@@ -181,11 +179,9 @@ The helper now writes the public CSR to the requested --csr-output path before t
 
 Physical A3 remains NO-GO until all of the following exist and are tested:
 
-- Persistent, disposable Mosquitto POC mode with explicit cleanup.
-- LAN-reachable broker listener bound only to the chosen host LAN address.
-- Broker server certificate with the exact configured DNS SAN.
-- Broker trust bundle that validates step-ca-issued client certificates.
-- Deterministic, auditable binding of the actual issued certificate fingerprint to the correct device UUID and tenant ACL.
+- CI passing for the persistent physical broker implementation and its Registry renderer tests.
+- Operator-host startup check confirming LAN bind, DNS resolution, server SAN, and TLS reachability.
+- Live Registry renderer succeeds for the exact pending credential and rejects mismatches.
 - Working HTTPS backend API endpoint and its independent trust CA file.
 - Tested CSR evidence-output path (implemented; regression coverage added).
 - Regression tests and green CI for every code/configuration change.
@@ -229,7 +225,7 @@ bash infrastructure/mqtt/poc/run.sh
 
 It must report 15 checks passed. It then cleans up its broker and temporary material. This result does not prepare a physical broker.
 
-Before physical A3, the persistent broker mode must provide:
+Before physical A3, verify the persistent broker mode provides:
 
 1. Protected lab-only server certificate and private key.
 2. Server certificate SAN exactly matching --broker-server-name.
