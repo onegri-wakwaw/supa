@@ -449,7 +449,8 @@ def main() -> int:
         output = complete_csr_session(port, csr, args.csr_output)
         print(f"Public firmware CSR captured: {output}")
         print("Lab-safe firmware session ended and requested best-effort cleanup.")
-        print("The private key remains in device RAM; no private key is exported.")
+        print("The CSR-only session ended; firmware best-effort cleared its application-owned private key and CSR buffers before restart.")
+        print("No private key was exported; this session cannot be resumed for certificate installation or mTLS.")
         print("The helper did not save Wi-Fi credentials to a file.")
         print("Firmware RAM/driver cleanup and PHY/system persistence are not guaranteed by this message.")
         return 0
