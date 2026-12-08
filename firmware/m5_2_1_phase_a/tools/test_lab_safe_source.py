@@ -16,6 +16,23 @@ class LabSafeFirmwareSourceTests(unittest.TestCase):
         self.assertNotIn("NETWORK_PROV_SECURITY_2", TEXT)
         self.assertNotIn("scheme_ble", TEXT)
 
+    def test_registry_device_identity_is_required_before_wifi_and_csr(self):
+        self.assertIn("DEVICE_ID_WAIT_TIMEOUT_MS 120000U", TEXT)
+        self.assertIn('strncmp(body, "DEVICE|", 7U)', TEXT)
+        self.assertIn("is_registry_device_id(device_id)", TEXT)
+        identity_handler = TEXT.split("static esp_err_t parse_device_identity_frame", 1)[1].split(
+            "static esp_err_t parse_wifi_frame", 1
+        )[0]
+        self.assertIn("s_device_id[0] != '\\0'", identity_handler)
+        self.assertIn("memcpy(s_device_id, device_id, sizeof(s_device_id))", identity_handler)
+        startup = TEXT.split('emit_status("READY|LAB_SERIAL_ONLY")', 1)[1]
+        self.assertLess(startup.index('strncmp(s_body, "DEVICE|", 7U)'),
+                        startup.index("parse_wifi_frame(s_body"))
+        self.assertLess(startup.index("is_registry_device_id(s_device_id)"),
+                        startup.index("parse_wifi_frame(s_body"))
+        self.assertIn('restart_session("DEVICE_ID_TIMEOUT", ESP_ERR_TIMEOUT)', startup)
+        self.assertIn("DEVICE_ID_WAIT_TIMEOUT_MS", startup)
+
     def test_wifi_config_is_ram_only_and_no_flash_storage(self):
         self.assertIn("WIFI_STORAGE_RAM", TEXT)
         self.assertIn("wifi_init.nvs_enable = 0", TEXT)

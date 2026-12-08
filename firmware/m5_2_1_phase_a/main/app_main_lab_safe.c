@@ -13,7 +13,6 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
-#include "esp_random.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
@@ -32,6 +31,7 @@
 #define UART_LINE_SIZE 256U
 #define UART_FRAME_TIMEOUT_MS 120000U
 #define CSR_SESSION_TIMEOUT_MS 120000U
+#define DEVICE_ID_WAIT_TIMEOUT_MS 120000U
 #define WIFI_CONNECTED BIT0
 #define WIFI_DISCONNECTED BIT1
 #define LAB_TIME_MIN_UNIX 1735689600ULL
@@ -70,6 +70,24 @@ static int hex_value(char c)
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
     if (c >= 'A' && c <= 'F') return c - 'A' + 10;
     return -1;
+}
+
+static bool is_registry_device_id(const char *value)
+{
+    if (value == NULL || strlen(value) != 36U || value[14] != '4' ||
+        (value[19] != '8' && value[19] != '9' && value[19] != 'a' &&
+         value[19] != 'b')) {
+        return false;
+    }
+    for (size_t i = 0; i < 36U; i++) {
+        if (i == 8U || i == 13U || i == 18U || i == 23U) {
+            if (value[i] != '-') return false;
+        } else if (!((value[i] >= '0' && value[i] <= '9') ||
+                     (value[i] >= 'a' && value[i] <= 'f'))) {
+            return false;
+        }
+    }
+    return true;
 }
 
 static esp_err_t decode_hex_exact(const char *src, size_t chars,
@@ -285,6 +303,20 @@ static esp_err_t decode_serial_frame(char *line, char *body, size_t body_capacit
     }
     memcpy(body, line + 6U, body_length);
     body[body_length] = '\0';
+    return ESP_OK;
+}
+
+static esp_err_t parse_device_identity_frame(char *body)
+{
+    if (body == NULL || strncmp(body, "DEVICE|", 7U) != 0 ||
+        s_device_id[0] != '\0') {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const char *device_id = body + 7U;
+    if (!is_registry_device_id(device_id)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    memcpy(s_device_id, device_id, sizeof(s_device_id));
     return ESP_OK;
 }
 
@@ -530,7 +562,6 @@ static esp_err_t generate_ram_device_csr(void)
 {
     esp_err_t err = ESP_FAIL;
     int ret;
-    uint8_t uuid[16] = {0};
     uint8_t csr_digest[32] = {0};
     uint8_t signature_digest[MBEDTLS_MD_MAX_SIZE] = {0};
     char subject[48] = {0};
@@ -556,19 +587,8 @@ static esp_err_t generate_ram_device_csr(void)
     mbedtls_x509write_csr_init(&request);
     mbedtls_x509_csr_init(&parsed_csr);
 
-    esp_fill_random(uuid, sizeof(uuid));
-    uuid[6] = (uint8_t)((uuid[6] & 0x0fU) | 0x40U);
-    uuid[8] = (uint8_t)((uuid[8] & 0x3fU) | 0x80U);
-    const int uuid_len = snprintf(
-        s_device_id, sizeof(s_device_id),
-        "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
-        (unsigned)uuid[0], (unsigned)uuid[1], (unsigned)uuid[2], (unsigned)uuid[3],
-        (unsigned)uuid[4], (unsigned)uuid[5], (unsigned)uuid[6], (unsigned)uuid[7],
-        (unsigned)uuid[8], (unsigned)uuid[9], (unsigned)uuid[10], (unsigned)uuid[11],
-        (unsigned)uuid[12], (unsigned)uuid[13], (unsigned)uuid[14], (unsigned)uuid[15]);
-    mbedtls_platform_zeroize(uuid, sizeof(uuid));
-    if (uuid_len != 36) {
-        err = ESP_ERR_INVALID_SIZE;
+    if (!is_registry_device_id(s_device_id)) {
+        err = ESP_ERR_INVALID_STATE;
         goto cleanup;
     }
 
@@ -727,7 +747,6 @@ cleanup:
     mbedtls_platform_zeroize(&entropy, sizeof(entropy));
     mbedtls_platform_zeroize(csr_digest, sizeof(csr_digest));
     mbedtls_platform_zeroize(signature_digest, sizeof(signature_digest));
-    mbedtls_platform_zeroize(uuid, sizeof(uuid));
     mbedtls_platform_zeroize(subject, sizeof(subject));
     mbedtls_platform_zeroize(san_uri, sizeof(san_uri));
     mbedtls_platform_zeroize(parsed_subject, sizeof(parsed_subject));
@@ -799,8 +818,18 @@ void app_main(void)
     ESP_LOGW(TAG, "No BLE or application credential persistence; PHY storage is separate");
     emit_status("READY|LAB_SERIAL_ONLY");
 
+    const int64_t device_id_deadline_us = esp_timer_get_time() +
+        ((int64_t)DEVICE_ID_WAIT_TIMEOUT_MS * 1000LL);
     for (;;) {
-        err = read_uart_line(s_line, sizeof(s_line), UART_FRAME_TIMEOUT_MS);
+        const int64_t remaining_us = device_id_deadline_us - esp_timer_get_time();
+        if (remaining_us <= 0) {
+            restart_session("DEVICE_ID_TIMEOUT", ESP_ERR_TIMEOUT);
+        }
+        uint32_t poll_timeout_ms = UART_FRAME_TIMEOUT_MS;
+        if (remaining_us < (int64_t)poll_timeout_ms * 1000LL) {
+            poll_timeout_ms = (uint32_t)((remaining_us + 999LL) / 1000LL);
+        }
+        err = read_uart_line(s_line, sizeof(s_line), poll_timeout_ms);
         if (err != ESP_OK) reject_uart_input(err);
         err = decode_serial_frame(s_line, s_body, sizeof(s_body));
         if (err != ESP_OK) reject_uart_input(err);
@@ -809,6 +838,17 @@ void app_main(void)
             mbedtls_platform_zeroize(s_body, sizeof(s_body));
             emit_status("READY|LAB_SERIAL_ONLY");
             continue;
+        }
+        if (strncmp(s_body, "DEVICE|", 7U) == 0) {
+            err = parse_device_identity_frame(s_body);
+            if (err != ESP_OK) reject_uart_input(err);
+            mbedtls_platform_zeroize(s_line, sizeof(s_line));
+            mbedtls_platform_zeroize(s_body, sizeof(s_body));
+            emit_status("DEVICE_ID_ACCEPTED");
+            continue;
+        }
+        if (!is_registry_device_id(s_device_id)) {
+            reject_uart_input(ESP_ERR_INVALID_STATE);
         }
         err = parse_wifi_frame(s_body, &s_wifi_config);
         if (err != ESP_OK) reject_uart_input(err);

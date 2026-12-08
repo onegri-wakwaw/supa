@@ -23,6 +23,7 @@ from send_lab_wifi import (
     read_hidden_password,
     read_wifi_credentials,
     receive_csr,
+    send_registry_device_identity,
     send_wifi_credentials,
     write_public_csr_outside_repository,
 )
@@ -182,6 +183,44 @@ class LabSerialProtocolTests(unittest.TestCase):
         ))
         close.assert_called_once_with(17)
 
+    def test_registry_device_identity_frame_is_validated_and_zeroized(self):
+        device_id = "35a9291d-b405-40f7-b23d-0204fb0b0940"
+        port = FakePort()
+        zeroized_buffers = []
+        original_zeroize = _zeroize
+
+        def capture_zeroized_buffer(buffer):
+            zeroized_buffers.append((bytes(buffer), buffer))
+            original_zeroize(buffer)
+
+        with mock.patch.object(client, "_zeroize", side_effect=capture_zeroized_buffer):
+            send_registry_device_identity(port, device_id)
+        self.assertEqual(len(port.writes), 1)
+        frame = port.writes[0]
+        self.assertTrue(any(
+            prior == frame and current == bytearray(len(current))
+            for prior, current in zeroized_buffers
+        ))
+        self.assertTrue(frame.startswith(f"SUPA1|DEVICE|{device_id}|".encode("ascii")))
+        prefix, checksum = frame.rstrip(b"\n").rsplit(b"|", 1)
+        body = prefix[len(b"SUPA1|"):]
+        self.assertEqual(body, f"DEVICE|{device_id}".encode("ascii"))
+        self.assertEqual(int(checksum, 16), zlib.crc32(body) & 0xFFFFFFFF)
+
+    def test_registry_device_identity_rejects_noncanonical_or_non_v4_uuid(self):
+        invalid_ids = (
+            "35A9291D-B405-40F7-B23D-0204FB0B0940",
+            "35a9291d-b405-50f7-b23d-0204fb0b0940",
+            "35a9291d-b405-40f7-723d-0204fb0b0940",
+            "not-a-uuid",
+        )
+        for device_id in invalid_ids:
+            with self.subTest(device_id=device_id):
+                port = FakePort()
+                with self.assertRaisesRegex(ValueError, "canonical lowercase"):
+                    send_registry_device_identity(port, device_id)
+                self.assertEqual(port.writes, [])
+
     def test_send_zeroizes_password_payload_and_frame_after_write(self):
         password = bytearray(b"secret-pass")
         port = FakePort()
@@ -194,6 +233,18 @@ class LabSerialProtocolTests(unittest.TestCase):
         prefix, checksum = frame.rstrip(b"\n").rsplit(b"|", 1)
         body = prefix[len(b"SUPA1|"):]
         self.assertEqual(int(checksum, 16), zlib.crc32(body) & 0xFFFFFFFF)
+
+    def test_cli_requires_registry_device_identity(self):
+        parser = build_argument_parser()
+        with self.assertRaises(SystemExit) as raised:
+            parser.parse_args(["--port", "/dev/ttyUSB-test", "--csr-output", "/tmp/device.csr"])
+        self.assertEqual(raised.exception.code, 2)
+        args = parser.parse_args([
+            "--port", "/dev/ttyUSB-test",
+            "--csr-output", "/tmp/device.csr",
+            "--device-id", "35a9291d-b405-40f7-b23d-0204fb0b0940",
+        ])
+        self.assertEqual(args.device_id, "35a9291d-b405-40f7-b23d-0204fb0b0940")
 
     def test_no_password_cli_option_or_environment_input_and_no_file_creation(self):
         parser = build_argument_parser()

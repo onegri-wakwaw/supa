@@ -4,6 +4,7 @@ import argparse
 import base64
 import hashlib
 import os
+import re
 import sys
 import termios
 import time
@@ -13,6 +14,9 @@ from pathlib import Path
 
 LAB_TIME_MIN_UNIX = 1735689600
 LAB_TIME_MAX_UNIX = 2051222400
+DEVICE_UUID_PATTERN = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+)
 UART_BAUD = 115200
 MAX_FRAME_BYTES = 256
 
@@ -194,6 +198,19 @@ def read_wifi_credentials(input_func=None, password_reader=None) -> tuple[str, b
         raise
     finally:
         _zeroize(payload)
+
+
+def send_registry_device_identity(port, device_id: str) -> None:
+    """Send the operator-supplied immutable Registry UUID for this lab session."""
+    if not isinstance(device_id, str) or not DEVICE_UUID_PATTERN.fullmatch(device_id):
+        raise ValueError("Device identity must be a canonical lowercase Registry UUID v4")
+    frame = bytearray()
+    try:
+        frame = encode_frame(f"DEVICE|{device_id}")
+        port.write(frame)
+        port.flush()
+    finally:
+        _zeroize(frame)
 
 
 def send_wifi_credentials(port, ssid: str, password: bytearray) -> None:
@@ -382,6 +399,8 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--baud", type=int, default=UART_BAUD)
     parser.add_argument("--csr-output", required=True,
                         help="new CSR file path outside the Git working tree")
+    parser.add_argument("--device-id", required=True,
+                        help="immutable canonical UUID from the Device Registry")
     return parser
 
 
@@ -392,6 +411,8 @@ def main() -> int:
         parser.error("provide --port or set SUPA_SERIAL_PORT")
     if args.baud != UART_BAUD:
         parser.error("Lab-safe firmware UART baud is fixed at 115200")
+    if not DEVICE_UUID_PATTERN.fullmatch(args.device_id):
+        parser.error("--device-id must be a canonical lowercase Registry UUID v4")
 
     try:
         import serial  # type: ignore[import-not-found]
@@ -402,6 +423,8 @@ def main() -> int:
         print("Waiting for SUPA Lab-safe USB-UART firmware...")
         wait_for_ready(port, timeout=30)
         print("Device ready. Physical USB-UART access is the Lab-safe trust boundary.")
+        send_registry_device_identity(port, args.device_id)
+        wait_for_status(port, "SUPA1|DEVICE_ID_ACCEPTED", timeout=10)
         ssid, password = read_wifi_credentials()
         send_wifi_credentials(port, ssid, password)
         wait_for_status(port, "SUPA1|WIFI_ACCEPTED")
