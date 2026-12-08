@@ -276,7 +276,7 @@ Prepare the persistent broker first:
 
 ~~~bash
 export MQTT_POC_BIND_ADDRESS="$BROKER_LAN_IP"
-export MQTT_POC_SERVER_NAME=mqtt-poc.local
+export MQTT_POC_SERVER_NAME=mqtt-poc.home.arpa
 export MQTT_POC_TENANT_ID="$TENANT_UUID"
 export MQTT_POC_STEP_CA_ROOT=infrastructure/pki/step-ca/poc/state/certs/root_ca.crt
 export MQTT_POC_PORT=18883
