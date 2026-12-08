@@ -187,7 +187,7 @@ or device records, open firewall ports, configure DNS, or operate the ESP32.
 The normal production ACL renderer remains ACTIVE-only.
 
 The Registry renderer requires PostgreSQL, an explicit POSTGRES_APP_USER, and
-a connected role that is neither superuser nor BYPASSRLS; tenant and device row
+a connected role that is not owner of the protected device tables, is neither superuser nor BYPASSRLS, and has row_security enabled; tenant and device row
 scopes are applied while reading the assignment and credential. A mismatched,
 expired, revoked, ambiguous, or not-yet-bound certificate fails closed.
 
