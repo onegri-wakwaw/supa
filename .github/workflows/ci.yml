@@ -104,7 +104,7 @@ jobs:
             -e A3_API_BIND_ADDRESS=192.0.2.10 \
             -e A3_API_PORT=8443 \
             -v "$PWD/infrastructure/a3-lab/Caddyfile:/etc/caddy/Caddyfile:ro" \
-            caddy:2.10.2-alpine \
+            caddy:2.11.9-alpine \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
   mqtt-security-poc:
