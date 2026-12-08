@@ -100,7 +100,8 @@ bash infrastructure/mqtt/poc/physical.sh prepare
 ~~~
 
 The IDs/IP are placeholders, not actual Registry values. The DNS name must
-resolve from the ESP32; the script does not configure router DNS. prepare
+resolve on the host to the selected LAN IP (the script checks this with getent)
+and must also resolve from the ESP32. The script does not configure router DNS. prepare
 creates the broker server CA/SAN certificate, installs the pinned Mosquitto
 plugin, and starts the persistent broker with an empty deny-all ACL.
 
@@ -187,7 +188,7 @@ bash infrastructure/mqtt/poc/physical.sh status
 bash infrastructure/mqtt/poc/physical.sh stop
 ```
 
-`stop` removes only the named broker container and retains its state directory.
-Do not delete that directory while an issuance outcome is UNKNOWN or before
-evidence review. The script never resets, power-cycles, flashes, erases, or writes
+`stop` captures the broker's Docker logs to broker/mosquitto.log, removes only
+the named broker container, and retains its state directory. Do not delete that
+directory while an issuance outcome is UNKNOWN or before evidence review. The script never resets, power-cycles, flashes, erases, or writes
 to the ESP32.
