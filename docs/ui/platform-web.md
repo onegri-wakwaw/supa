@@ -86,11 +86,41 @@ UI hiding is **not** a security boundary: every action re-checks permission and 
 
 ## 5. Running and testing
 
-```bash
-# Local server (existing workflow)
-source .venv/bin/activate
-python backend/manage.py runserver 127.0.0.1:8000
+`DEBUG` defaults to `false`, so the loopback Django server does not serve static files on its own and
+rejects the reverse-proxy hostname unless it is explicitly allowed. Run it with the same environment
+`infrastructure/a3-lab/start-api.sh` uses:
 
+```bash
+set -a; . ./.env; set +a
+export DJANGO_DB_ENGINE=django.db.backends.postgresql
+export DJANGO_DEBUG=false
+export DJANGO_ALLOWED_HOSTS="supa-api.home.arpa,localhost,127.0.0.1,testserver"
+export DJANGO_TRUST_X_FORWARDED_PROTO=true
+export POSTGRES_HOST="${POSTGRES_HOST:-127.0.0.1}"
+.venv/bin/python backend/manage.py runserver 127.0.0.1:8000 --insecure
+```
+
+- `--noreload` is **not** required; omit it and the dev server autoreloads on change.
+- `--insecure` serves `web/static/` while `DEBUG=false`. Static files are served by Django behind the
+  Caddy proxy (Caddy only reverse-proxies; it has no `file_server`).
+- `DJANGO_ALLOWED_HOSTS` must contain the Caddy hostname (`supa-api.home.arpa`), otherwise Django
+  answers `400 Bad Request` (DisallowedHost) for HTML routes while static assets still load.
+- `DJANGO_TRUST_X_FORWARDED_PROTO=true` makes the session/CSRF cookies `Secure` and lets Django verify
+  the CSRF `Origin` for HTTPS posts through the proxy.
+
+Verified end-to-end through `https://supa-api.home.arpa:8443` with this setup:
+
+| Request | Result |
+|---|---|
+| `GET /` | 200 (landing page) |
+| `GET /app/login/` | 200 (login page) |
+| `GET /static/webapp/app.css` | 200 |
+| `GET /api/schema/` | 200 |
+| `POST /app/login/` without CSRF token | 403 |
+| `POST /app/login/` with CSRF token, bad credentials | 200, generic error, no traceback |
+| `GET /app/platform/` anonymous | 302 → `/app/login/` |
+
+```bash
 # Static checks
 .venv/bin/python backend/manage.py check
 .venv/bin/ruff check backend
@@ -125,5 +155,5 @@ no Node build pipeline was added to the application. Suggested capture:
 - Reassignment is exposed but the service requires the previous assignment to be released first;
   the UI surfaces the service error otherwise.
 - No screenshots (PNG) of the portal were captured in this environment (no browser binary); see §6.
-- The existing running dev server uses `--noreload`; restart it to serve the new UI during manual
-  review.
+- The dev server must be started with the environment shown in §5; without `DJANGO_ALLOWED_HOSTS`
+  it answers `400` for requests arriving through the Caddy hostname.
