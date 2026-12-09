@@ -25,6 +25,7 @@ from send_lab_wifi import (
     receive_csr,
     send_registry_device_identity,
     send_wifi_credentials,
+    wait_for_ready,
     wait_for_status,
     write_public_csr_outside_repository,
 )
@@ -279,6 +280,18 @@ class LabSerialProtocolTests(unittest.TestCase):
     def test_ping_frame_can_request_ready_banner_after_host_opens_port(self):
         self.assertTrue(encode_frame("PING").startswith(b"SUPA1|PING|"))
 
+    def test_ready_exchange_tolerates_queued_ready_before_device_ack(self):
+        port = FakePort([
+            b"SUPA1|READY|LAB_SERIAL_ONLY\n",
+            b"SUPA1|READY|LAB_SERIAL_ONLY\n",
+            b"SUPA1|DEVICE_ID_ACCEPTED\n",
+        ])
+
+        wait_for_ready(port, timeout=1.0)
+        wait_for_status(port, "SUPA1|DEVICE_ID_ACCEPTED", timeout=1.0)
+
+        self.assertEqual(port.writes, [bytes(encode_frame("PING"))])
+
     def test_rejects_non_ascii_and_oversized_frames(self):
         with self.assertRaises(ValueError):
             encode_frame("WIFI|é")
@@ -293,6 +306,8 @@ class LabSerialProtocolTests(unittest.TestCase):
     def test_session_failure_includes_only_allowlisted_error_code(self):
         port = FakePort([
             b"SUPA1|INPUT_REJECTED\n",
+            b"SUPA1|REJECTION_STAGE|DEVICE_BODY_OR_UUID\n",
+            b"SUPA1|REJECTION_STAGE|UUID|do-not-print\n",
             b"\x1b[0;31mE (8123) supa_lab_serial: UART frame rejected (error 0x102)\x1b[0m\r\n",
             b"E (8123) supa_lab_serial: Lab-safe session failed (error 0x102)\n",
             b"SUPA1|SESSION_FAILED\n",
@@ -301,11 +316,40 @@ class LabSerialProtocolTests(unittest.TestCase):
             RuntimeError,
             r"SESSION_FAILED while waiting for 'SUPA1\|DEVICE_ID_ACCEPTED'; "
             r"diagnostics: firmware reported INPUT_REJECTED; "
+            r"rejection stage: DEVICE body/UUID; "
             r"UART frame rejected \(ESP-IDF error 0x00000102\)",
         ) as raised:
             wait_for_status(port, "SUPA1|DEVICE_ID_ACCEPTED", timeout=0.01)
         self.assertNotIn("8123", str(raised.exception))
         self.assertNotIn("\x1b", str(raised.exception))
+        self.assertNotIn("do-not-print", str(raised.exception))
+
+    def test_allowlisted_rejection_stages_are_safe_and_unknown_stages_omitted(self):
+        stages = {
+            "UART_LINE_COLLECTION": "UART byte/line collection",
+            "FRAME_PREFIX_OR_CRC_SYNTAX": "frame prefix/CRC syntax",
+            "FRAME_CRC_MISMATCH": "frame CRC mismatch",
+            "DEVICE_BODY_OR_UUID": "DEVICE body/UUID",
+            "DUPLICATE_IDENTITY_STATE": "duplicate/already-populated identity state",
+            "DEVICE_ID_REQUIRED": "DEVICE identity required before Wi-Fi",
+        }
+        for code, label in stages.items():
+            with self.subTest(stage=code):
+                port = FakePort([
+                    f"SUPA1|REJECTION_STAGE|{code}\n".encode(),
+                    b"SUPA1|SESSION_FAILED\n",
+                ])
+                with self.assertRaises(RuntimeError) as raised:
+                    wait_for_status(port, "SUPA1|DEVICE_ID_ACCEPTED", timeout=0.01)
+                self.assertIn(f"rejection stage: {label}", str(raised.exception))
+
+        port = FakePort([
+            b"SUPA1|REJECTION_STAGE|UUID|sensitive-value\n",
+            b"SUPA1|SESSION_FAILED\n",
+        ])
+        with self.assertRaises(RuntimeError) as raised:
+            wait_for_status(port, "SUPA1|DEVICE_ID_ACCEPTED", timeout=0.01)
+        self.assertNotIn("sensitive-value", str(raised.exception))
 
     def test_session_failure_omits_unrecognized_serial_payloads(self):
         port = FakePort([

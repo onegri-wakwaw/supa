@@ -34,6 +34,44 @@ class LabSafeFirmwareSourceTests(unittest.TestCase):
         self.assertIn('restart_session("DEVICE_ID_TIMEOUT", ESP_ERR_TIMEOUT)', startup)
         self.assertIn("DEVICE_ID_WAIT_TIMEOUT_MS", startup)
 
+    def test_ping_ready_and_device_status_consume_one_line_each(self):
+        startup = TEXT.split('emit_status("READY|LAB_SERIAL_ONLY")', 1)[1]
+        ping = startup.split('if (strcmp(s_body, "PING") == 0)', 1)[1].split(
+            'if (strncmp(s_body, "DEVICE|", 7U) == 0)', 1
+        )[0]
+        self.assertIn("mbedtls_platform_zeroize(s_line", ping)
+        self.assertIn("mbedtls_platform_zeroize(s_body", ping)
+        self.assertIn('emit_status("READY|LAB_SERIAL_ONLY")', ping)
+        self.assertIn("continue;", ping)
+
+        device = startup.split(
+            'if (strncmp(s_body, "DEVICE|", 7U) == 0)', 1
+        )[1].split("if (!is_registry_device_id(s_device_id))", 1)[0]
+        self.assertIn("parse_device_identity_frame(s_body)", device)
+        self.assertIn("mbedtls_platform_zeroize(s_line", device)
+        self.assertIn("mbedtls_platform_zeroize(s_body", device)
+        self.assertIn('emit_status("DEVICE_ID_ACCEPTED")', device)
+        self.assertIn("continue;", device)
+
+    def test_initial_uart_rejections_emit_only_fixed_stage_labels(self):
+        stage_emitter = TEXT.split(
+            "static void emit_uart_rejection_stage", 1
+        )[1].split("static void reject_uart_input_with_stage", 1)[0]
+        for stage in (
+            "UART_LINE_COLLECTION",
+            "FRAME_PREFIX_OR_CRC_SYNTAX",
+            "FRAME_CRC_MISMATCH",
+            "DEVICE_BODY_OR_UUID",
+            "DUPLICATE_IDENTITY_STATE",
+            "DEVICE_ID_REQUIRED",
+        ):
+            with self.subTest(stage=stage):
+                self.assertIn(f"REJECTION_STAGE|{stage}", stage_emitter)
+        self.assertNotIn("s_line", stage_emitter)
+        self.assertNotIn("s_body", stage_emitter)
+        self.assertIn("reject_uart_input_with_stage(err, UART_REJECTION_LINE_COLLECTION)", TEXT)
+        self.assertIn("UART_REJECTION_DUPLICATE_IDENTITY", TEXT)
+
     def test_wifi_config_is_ram_only_and_no_flash_storage(self):
         self.assertIn("WIFI_STORAGE_RAM", TEXT)
         self.assertIn("wifi_init.nvs_enable = 0", TEXT)

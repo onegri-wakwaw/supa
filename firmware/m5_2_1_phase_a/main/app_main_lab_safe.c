@@ -90,6 +90,16 @@ static char s_a3_tenant_id[37];
 static char s_a3_peer_device_id[37];
 static char s_a3_other_tenant_id[37];
 
+typedef enum {
+    UART_REJECTION_NONE,
+    UART_REJECTION_LINE_COLLECTION,
+    UART_REJECTION_FRAME_SYNTAX,
+    UART_REJECTION_FRAME_CRC_MISMATCH,
+    UART_REJECTION_DEVICE_BODY_UUID,
+    UART_REJECTION_DUPLICATE_IDENTITY,
+    UART_REJECTION_DEVICE_ID_REQUIRED,
+} uart_rejection_stage_t;
+
 static esp_err_t cleanup_session_resources(void);
 static void a3_clear_certificates(void);
 
@@ -258,21 +268,24 @@ static esp_err_t read_uart_line(char *line, size_t capacity, uint32_t timeout_ms
     }
 }
 
-static esp_err_t decode_serial_frame(char *line, char *body, size_t body_capacity)
+static esp_err_t decode_serial_frame(char *line, char *body, size_t body_capacity,
+                                     uart_rejection_stage_t *rejection_stage)
 {
     const lab_uart_frame_result_t result = lab_uart_decode_frame(
         line, UART_LINE_SIZE, body, body_capacity);
+    if (rejection_stage != NULL) {
+        *rejection_stage = result == LAB_UART_FRAME_INVALID_CRC
+            ? UART_REJECTION_FRAME_CRC_MISMATCH : UART_REJECTION_FRAME_SYNTAX;
+    }
     if (result == LAB_UART_FRAME_OK) return ESP_OK;
     if (result == LAB_UART_FRAME_INVALID_CRC) return ESP_ERR_INVALID_CRC;
     if (result == LAB_UART_FRAME_INVALID_SIZE) return ESP_ERR_INVALID_SIZE;
     return ESP_ERR_INVALID_ARG;
 }
 
-static esp_err_t parse_device_identity_frame(char *body)
+static lab_uart_frame_result_t parse_device_identity_frame(char *body)
 {
-    const lab_uart_frame_result_t result = lab_uart_parse_device_identity(
-        body, s_device_id, sizeof(s_device_id));
-    return result == LAB_UART_FRAME_OK ? ESP_OK : ESP_ERR_INVALID_ARG;
+    return lab_uart_parse_device_identity(body, s_device_id, sizeof(s_device_id));
 }
 
 static esp_err_t parse_wifi_frame(char *body, wifi_config_t *config)
@@ -1177,12 +1190,46 @@ static void fail_closed(esp_err_t error)
     restart_session("SESSION_FAILED", error);
 }
 
-static void reject_uart_input(esp_err_t error)
+static void emit_uart_rejection_stage(uart_rejection_stage_t stage)
+{
+    switch (stage) {
+    case UART_REJECTION_LINE_COLLECTION:
+        emit_status("REJECTION_STAGE|UART_LINE_COLLECTION");
+        break;
+    case UART_REJECTION_FRAME_SYNTAX:
+        emit_status("REJECTION_STAGE|FRAME_PREFIX_OR_CRC_SYNTAX");
+        break;
+    case UART_REJECTION_FRAME_CRC_MISMATCH:
+        emit_status("REJECTION_STAGE|FRAME_CRC_MISMATCH");
+        break;
+    case UART_REJECTION_DEVICE_BODY_UUID:
+        emit_status("REJECTION_STAGE|DEVICE_BODY_OR_UUID");
+        break;
+    case UART_REJECTION_DUPLICATE_IDENTITY:
+        emit_status("REJECTION_STAGE|DUPLICATE_IDENTITY_STATE");
+        break;
+    case UART_REJECTION_DEVICE_ID_REQUIRED:
+        emit_status("REJECTION_STAGE|DEVICE_ID_REQUIRED");
+        break;
+    case UART_REJECTION_NONE:
+    default:
+        break;
+    }
+}
+
+static void reject_uart_input_with_stage(esp_err_t error,
+                                         uart_rejection_stage_t stage)
 {
     clear_application_secrets();
     emit_status("INPUT_REJECTED");
+    emit_uart_rejection_stage(stage);
     ESP_LOGE(TAG, "UART frame rejected (error 0x%x)", (unsigned)error);
     fail_closed(error);
+}
+
+static void reject_uart_input(esp_err_t error)
+{
+    reject_uart_input_with_stage(error, UART_REJECTION_NONE);
 }
 
 static esp_err_t generate_ram_device_csr(void)
@@ -1457,9 +1504,13 @@ void app_main(void)
             poll_timeout_ms = (uint32_t)((remaining_us + 999LL) / 1000LL);
         }
         err = read_uart_line(s_line, sizeof(s_line), poll_timeout_ms);
-        if (err != ESP_OK) reject_uart_input(err);
-        err = decode_serial_frame(s_line, s_body, sizeof(s_body));
-        if (err != ESP_OK) reject_uart_input(err);
+        if (err != ESP_OK) {
+            reject_uart_input_with_stage(err, UART_REJECTION_LINE_COLLECTION);
+        }
+        uart_rejection_stage_t rejection_stage = UART_REJECTION_FRAME_SYNTAX;
+        err = decode_serial_frame(s_line, s_body, sizeof(s_body),
+                                  &rejection_stage);
+        if (err != ESP_OK) reject_uart_input_with_stage(err, rejection_stage);
         if (strcmp(s_body, "PING") == 0) {
             mbedtls_platform_zeroize(s_line, sizeof(s_line));
             mbedtls_platform_zeroize(s_body, sizeof(s_body));
@@ -1467,15 +1518,23 @@ void app_main(void)
             continue;
         }
         if (strncmp(s_body, "DEVICE|", 7U) == 0) {
-            err = parse_device_identity_frame(s_body);
-            if (err != ESP_OK) reject_uart_input(err);
+            const lab_uart_frame_result_t identity_result =
+                parse_device_identity_frame(s_body);
+            if (identity_result != LAB_UART_FRAME_OK) {
+                const uart_rejection_stage_t identity_stage =
+                    identity_result == LAB_UART_FRAME_DUPLICATE_IDENTITY
+                    ? UART_REJECTION_DUPLICATE_IDENTITY
+                    : UART_REJECTION_DEVICE_BODY_UUID;
+                reject_uart_input_with_stage(ESP_ERR_INVALID_ARG, identity_stage);
+            }
             mbedtls_platform_zeroize(s_line, sizeof(s_line));
             mbedtls_platform_zeroize(s_body, sizeof(s_body));
             emit_status("DEVICE_ID_ACCEPTED");
             continue;
         }
         if (!is_registry_device_id(s_device_id)) {
-            reject_uart_input(ESP_ERR_INVALID_STATE);
+            reject_uart_input_with_stage(
+                ESP_ERR_INVALID_STATE, UART_REJECTION_DEVICE_ID_REQUIRED);
         }
         err = parse_wifi_frame(s_body, &s_wifi_config);
         if (err != ESP_OK) reject_uart_input(err);
@@ -1509,7 +1568,7 @@ void app_main(void)
     emit_status("TIME_REQUIRED");
     err = read_uart_line(s_line, sizeof(s_line), UART_FRAME_TIMEOUT_MS);
     if (err != ESP_OK) reject_uart_input(err);
-    err = decode_serial_frame(s_line, s_body, sizeof(s_body));
+    err = decode_serial_frame(s_line, s_body, sizeof(s_body), NULL);
     if (err != ESP_OK) reject_uart_input(err);
     uint64_t unix_seconds = 0U;
     err = parse_time_frame(s_body, &unix_seconds);
@@ -1566,7 +1625,7 @@ void app_main(void)
         }
         if (err != ESP_OK) fail_closed(err);
 
-        err = decode_serial_frame(s_line, s_body, sizeof(s_body));
+        err = decode_serial_frame(s_line, s_body, sizeof(s_body), NULL);
         if (err != ESP_OK) reject_uart_input(err);
         struct lab_a3_event event;
         const int protocol = lab_a3_accept(&s_a3_state, s_body,

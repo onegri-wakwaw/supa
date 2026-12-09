@@ -14,6 +14,11 @@ typedef enum {
     LAB_UART_FRAME_INVALID_SIZE,
     LAB_UART_FRAME_INVALID_CRC,
     LAB_UART_FRAME_INCOMPLETE,
+    LAB_UART_FRAME_INVALID_LINE,
+    LAB_UART_FRAME_INVALID_PREFIX,
+    LAB_UART_FRAME_INVALID_CRC_SYNTAX,
+    LAB_UART_FRAME_INVALID_DEVICE_ID,
+    LAB_UART_FRAME_DUPLICATE_IDENTITY,
 } lab_uart_frame_result_t;
 
 /* Consume one byte using the same bounded line rules as the firmware reader. */

@@ -26,7 +26,7 @@ There is no firmware-side UART frame/CRC/UUID counter or acknowledgement carryin
 5. `decode_serial_frame()` checks the prefix, final CRC separator/length, hex encoding, and CRC; CRC mismatch returns `ESP_ERR_INVALID_CRC` (`app_main_lab_safe.c`, lines 310–335).
 6. `parse_device_identity_frame()` checks the `DEVICE|` prefix, unset current ID, exact canonical lowercase UUID v4; parse rejection returns `ESP_ERR_INVALID_ARG` (`app_main_lab_safe.c`, lines 103–120 and 337–349).
 7. The READY-to-identity loop calls those three steps in order. On a successful identity it clears the line/body and emits `DEVICE_ID_ACCEPTED` (`app_main_lab_safe.c`, lines 1517–1555). A rejected UART/read/frame/identity input calls `reject_uart_input()`, which clears application-owned buffers, emits `SUPA1|INPUT_REJECTED`, logs an ESP-IDF error, then `fail_closed()` logs the same numeric cause and emits `SUPA1|SESSION_FAILED` via restart (`app_main_lab_safe.c`, lines 1245–1259).
-8. If no input reaches the firmware but no other failure intervenes, this loop's bounded path emits `DEVICE_ID_TIMEOUT` after 120 seconds (`app_main_lab_safe.c`, lines 46 and 1521–1527), not `SESSION_FAILED`.
+8. **Follow-up source correction:** the `DEVICE_ID_TIMEOUT` branch is not the default result when no UART bytes arrive. Both the outer DEVICE wait and the first `read_uart_line()` use 120-second timeouts. When the line reader returns `ESP_ERR_TIMEOUT`, the caller immediately routes it through `reject_uart_input()`, producing `INPUT_REJECTED`, the UART-line stage/error, and `SESSION_FAILED`; the outer `DEVICE_ID_TIMEOUT` is reached only if control returns to the top of the loop after a completed frame. The earlier statement that a silent UART necessarily produces only `DEVICE_ID_TIMEOUT` was incorrect.
 
 Thus the displayed `SESSION_FAILED` is evidence that the firmware emitted its generic failure status. On this pre-acceptance path, the source makes UART/input rejection the leading explanation, but the actual failing branch and its code cannot be established from the saved host output. In particular, it does **not** establish that the DEVICE body was parsed and UUID rejected: frame read, envelope/CRC decode, identity parse, or disconnect while reading remain distinguishable only with the omitted diagnostic evidence. No conclusion that a host/firmware framing bug exists is supported by the source comparison and host-only tests.
 
@@ -51,11 +51,11 @@ The firmware currently reports codes as hexadecimal numeric `esp_err_t` values. 
 | `0x00000102` | `ESP_ERR_INVALID_ARG` | malformed prefix/CRC hex, invalid byte, or UUID/body parse rejection; alone it does not distinguish these |
 | `0x00000103` | `ESP_ERR_INVALID_STATE` | already-set identity or Wi-Fi-disconnect state while the UART reader is active |
 | `0x00000104` | `ESP_ERR_INVALID_SIZE` | overlong frame, bad CRC field length, or other bounded-size failure |
-| `0x00000107` | `ESP_ERR_TIMEOUT` | timed UART read; device-ID overall deadline instead emits `DEVICE_ID_TIMEOUT` directly |
+| `0x00000107` | `ESP_ERR_TIMEOUT` | first UART line read can time out into generic rejection (including when no bytes arrive); the outer `DEVICE_ID_TIMEOUT` occurs only if the loop resumes after processing a frame |
 | `0x00000109` | `ESP_ERR_INVALID_CRC` | complete frame received but CRC32 mismatch |
 | `0xffffffff` | `ESP_FAIL` (cast for logging) | generic I/O failure; `read_uart_line()` can return this when stdin read/setup fails |
 
-The source tree in this workstation did not include the ESP-IDF headers/toolchain (`IDF_PATH` is unset), so these symbolic mappings are documented from ESP-IDF's standard error constants, not verified by compiling this checkout here. A numeric diagnostic must be interpreted with the stage and surrounding status; it is not proof by itself that a particular UUID was wrong.
+At the time of the original check the host environment lacked ESP-IDF headers. A follow-up compile in the pinned `espressif/idf:v5.5.2` container verified these values against `/opt/esp/idf/components/esp_common/include/esp_err.h`; the same follow-up also built both profile variants. See [the DEVICE identity UART follow-up](m5-2-1-a3-device-identity-uart-investigation.md). A numeric diagnostic must still be interpreted with its stage and surrounding status; it is not proof by itself that a particular UUID was wrong.
 
 ## Tests and verification actually run
 

@@ -36,9 +36,9 @@ lab_uart_frame_result_t lab_uart_consume_byte(char *line, size_t capacity,
     *line_complete = false;
     if (byte == '\n') {
         if (*too_long) return LAB_UART_FRAME_INVALID_SIZE;
-        if (*invalid_byte) return LAB_UART_FRAME_INVALID_ARGUMENT;
+        if (*invalid_byte) return LAB_UART_FRAME_INVALID_LINE;
         if (*length > 0U && line[*length - 1U] == '\r') (*length)--;
-        if (*length == 0U) return LAB_UART_FRAME_INVALID_ARGUMENT;
+        if (*length == 0U) return LAB_UART_FRAME_INVALID_LINE;
         line[*length] = '\0';
         *line_complete = true;
         return LAB_UART_FRAME_OK;
@@ -67,7 +67,7 @@ lab_uart_frame_result_t lab_uart_decode_frame(const char *line,
     const size_t line_length = strnlen(line, line_capacity);
     if (line_length == line_capacity) return LAB_UART_FRAME_INVALID_SIZE;
     if (strncmp(line, "SUPA1|", 6U) != 0) {
-        return LAB_UART_FRAME_INVALID_ARGUMENT;
+        return LAB_UART_FRAME_INVALID_PREFIX;
     }
     const char *crc_separator = strrchr(line + 6U, '|');
     if (crc_separator == NULL || strlen(crc_separator + 1U) != 8U) {
@@ -80,7 +80,7 @@ lab_uart_frame_result_t lab_uart_decode_frame(const char *line,
     uint32_t supplied_crc = 0U;
     for (size_t i = 0; i < 8U; i++) {
         const int digit = lab_uart_hex_value(crc_separator[1U + i]);
-        if (digit < 0) return LAB_UART_FRAME_INVALID_ARGUMENT;
+        if (digit < 0) return LAB_UART_FRAME_INVALID_CRC_SYNTAX;
         supplied_crc = (supplied_crc << 4U) | (uint32_t)digit;
     }
     if (crc32_ieee((const uint8_t *)(line + 6U), body_length) != supplied_crc) {
@@ -114,13 +114,16 @@ lab_uart_frame_result_t lab_uart_parse_device_identity(const char *body,
                                                         size_t device_id_capacity)
 {
     if (body == NULL || device_id == NULL ||
-        device_id_capacity < LAB_UART_DEVICE_ID_SIZE ||
-        strncmp(body, "DEVICE|", 7U) != 0 || device_id[0] != '\0') {
+        device_id_capacity < LAB_UART_DEVICE_ID_SIZE) {
         return LAB_UART_FRAME_INVALID_ARGUMENT;
+    }
+    if (device_id[0] != '\0') return LAB_UART_FRAME_DUPLICATE_IDENTITY;
+    if (strncmp(body, "DEVICE|", 7U) != 0) {
+        return LAB_UART_FRAME_INVALID_DEVICE_ID;
     }
     const char *candidate = body + 7U;
     if (!lab_uart_is_registry_device_id(candidate)) {
-        return LAB_UART_FRAME_INVALID_ARGUMENT;
+        return LAB_UART_FRAME_INVALID_DEVICE_ID;
     }
     memcpy(device_id, candidate, LAB_UART_DEVICE_ID_SIZE);
     return LAB_UART_FRAME_OK;

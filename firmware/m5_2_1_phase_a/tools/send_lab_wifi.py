@@ -24,6 +24,14 @@ _SAFE_FIRMWARE_ERROR = re.compile(
     r"(?P<message>UART frame rejected|Lab-safe session failed) "
     r"\(error (?P<code>0x[0-9a-fA-F]{1,8})\)"
 )
+_SAFE_REJECTION_STAGES = {
+    "UART_LINE_COLLECTION": "UART byte/line collection",
+    "FRAME_PREFIX_OR_CRC_SYNTAX": "frame prefix/CRC syntax",
+    "FRAME_CRC_MISMATCH": "frame CRC mismatch",
+    "DEVICE_BODY_OR_UUID": "DEVICE body/UUID",
+    "DUPLICATE_IDENTITY_STATE": "duplicate/already-populated identity state",
+    "DEVICE_ID_REQUIRED": "DEVICE identity required before Wi-Fi",
+}
 
 
 def _zeroize(buffer: bytearray) -> None:
@@ -301,6 +309,7 @@ def wait_for_status(
     deadline = time.monotonic() + timeout
     diagnostics: list[str] = []
     diagnostic_codes: set[int] = set()
+    rejection_stages_seen: set[str] = set()
     input_rejected_seen = False
     while time.monotonic() < deadline:
         line = port.readline()
@@ -313,6 +322,14 @@ def wait_for_status(
             if not input_rejected_seen:
                 diagnostics.append("firmware reported INPUT_REJECTED")
                 input_rejected_seen = True
+            continue
+        stage_prefix = "SUPA1|REJECTION_STAGE|"
+        if status.startswith(stage_prefix):
+            stage = status[len(stage_prefix):]
+            label = _SAFE_REJECTION_STAGES.get(stage)
+            if label is not None and stage not in rejection_stages_seen:
+                diagnostics.append(f"rejection stage: {label}")
+                rejection_stages_seen.add(stage)
             continue
         safe_error = _safe_firmware_error(status)
         if safe_error is not None:
