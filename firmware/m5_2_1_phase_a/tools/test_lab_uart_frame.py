@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 from send_lab_wifi import encode_frame
@@ -118,6 +119,37 @@ class LabUartFrameCrossLanguageTests(unittest.TestCase):
         )
         self.assertEqual(parse_result, 0)
         self.assertEqual(device_id.value.decode("ascii"), DEVICE_ID)
+
+    def test_python_encoded_ping_frame_decodes_in_firmware_c(self):
+        wire_frame = encode_frame("PING")
+        self.assertEqual(wire_frame[-1:], b"\n")
+        result, body = self.decode_wire_frame(bytes(wire_frame))
+        self.assertEqual(result, 0)
+        self.assertEqual(body, b"PING")
+
+    def test_firmware_c_rejects_invalid_prefix_with_valid_body_crc(self):
+        wire_frame = bytearray(encode_frame("PING"))
+        wire_frame[:6] = b"WRONG|"
+        body_start = len(b"SUPA1|")
+        crc_separator = wire_frame.rfind(b"|")
+        body = bytes(wire_frame[body_start:crc_separator])
+        supplied_crc = bytes(wire_frame[crc_separator + 1:-1])
+        self.assertEqual(
+            supplied_crc.decode("ascii"),
+            f"{zlib.crc32(body) & 0xffffffff:08x}",
+        )
+
+        result, decoded_body = self.decode_wire_frame(bytes(wire_frame))
+        self.assertEqual(result, 1)  # LAB_UART_FRAME_INVALID_ARGUMENT (prefix)
+        self.assertIsNone(decoded_body)
+
+    def test_firmware_c_rejects_non_hexadecimal_crc_field(self):
+        wire_frame = bytearray(encode_frame("PING"))
+        wire_frame[-9:-1] = b"12ab45g8"
+
+        result, body = self.decode_wire_frame(bytes(wire_frame))
+        self.assertEqual(result, 1)  # LAB_UART_FRAME_INVALID_ARGUMENT (CRC digit)
+        self.assertIsNone(body)
 
     def test_python_encoded_device_frame_accepts_lf_and_crlf(self):
         wire_frame = bytes(encode_frame(f"DEVICE|{DEVICE_ID}"))

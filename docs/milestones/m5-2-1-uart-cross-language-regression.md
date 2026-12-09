@@ -15,9 +15,9 @@ This is host-side software evidence only. It does not establish physical A3 read
 
 ## Covered behavior
 
-- A Python-encoded, canonical UUID v4 DEVICE frame is decoded by C and parsed into the firmware identity buffer.
+- Python-encoded PING and canonical UUID v4 DEVICE frames are decoded by C; DEVICE identity is parsed into the firmware identity buffer.
 - LF and CRLF terminators are accepted.
-- Wrong CRC, malformed/truncated checksum, invalid UUID version, embedded NUL, and an overlong line are rejected.
+- Wrong CRC, a non-hexadecimal CRC digit, malformed/truncated checksum, invalid frame prefix (with a separately verified correct CRC over its body), invalid UUID version, embedded NUL, and an overlong line are rejected.
 - The source-level firmware tests assert that the Lab-safe entrypoint delegates to the shared decoder/parser.
 
 ## Local validation
@@ -31,10 +31,10 @@ Run from the repository root:
 
 Observed on this branch:
 
-- Cross-language regression: **6 passed**.
-- Lab-safe firmware source tests: **16 passed, 14 subtests passed**.
-- Full firmware-tools suite: **118 passed, 1 skipped, 44 subtests passed**.
-- Ruff on the changed Python tests, Python byte-compilation, and `git diff --check`: passed.
+- Cross-language regression: **9 passed**.
+- Full firmware-tools suite: **121 passed, 1 skipped, 44 subtests passed**.
+- Ruff on `test_lab_uart_frame.py`, Python byte-compilation of the firmware-tools Python files, and `git diff --check`: passed.
+- Ruff over the entire firmware-tools directory reports six pre-existing findings in `build_profile.py`, `test_send_a3_live_session.py`, `test_validate_lab_certificate.py`, and `validate_lab_certificate.py`; these unrelated files were not changed.
 
 The CI firmware host-test command also includes `test_lab_uart_frame.py`.
 
