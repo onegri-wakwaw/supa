@@ -196,14 +196,17 @@ jobs:
           test -n "$(find "$OUT" -type f -name '*.bin' -print -quit)"
           {
             printf 'profile=lab-safe\n'
-            printf 'commit=%s\n' "$(git rev-parse HEAD)"
+            printf 'commit=%s\n' "$GITHUB_SHA"
             printf 'ref=%s\n' "$GITHUB_REF"
             printf 'run_id=%s\n' "$GITHUB_RUN_ID"
             printf 'run_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
             printf 'idf_version=%s\n' "$(idf.py --version)"
           } > "$OUT/BUILD-METADATA.txt"
-          find "$OUT" -type f ! -name SHA256SUMS -print0 \
-            | sort -z | xargs -0 sha256sum > "$OUT/SHA256SUMS"
+          (
+            cd "$OUT"
+            find . -type f ! -name SHA256SUMS -print0 \
+              | sort -z | xargs -0 sha256sum > SHA256SUMS
+          )
       - name: Upload Lab-safe firmware artifact
         if: matrix.profile == 'lab-safe'
         uses: actions/upload-artifact@v4.6.2
