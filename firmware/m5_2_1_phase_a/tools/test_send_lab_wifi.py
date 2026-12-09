@@ -25,6 +25,7 @@ from send_lab_wifi import (
     receive_csr,
     send_registry_device_identity,
     send_wifi_credentials,
+    wait_for_status,
     write_public_csr_outside_repository,
 )
 
@@ -288,6 +289,32 @@ class LabSerialProtocolTests(unittest.TestCase):
         self.assertEqual(decode_status(b"SUPA1|READY\r\n"), "SUPA1|READY")
         with self.assertRaises(RuntimeError):
             decode_status(b"\xff")
+
+    def test_session_failure_includes_only_allowlisted_error_code(self):
+        port = FakePort([
+            b"SUPA1|INPUT_REJECTED\n",
+            b"\x1b[0;31mE (8123) supa_lab_serial: UART frame rejected (error 0x102)\x1b[0m\r\n",
+            b"E (8123) supa_lab_serial: Lab-safe session failed (error 0x102)\n",
+            b"SUPA1|SESSION_FAILED\n",
+        ])
+        with self.assertRaisesRegex(
+            RuntimeError,
+            r"SESSION_FAILED while waiting for 'SUPA1\|DEVICE_ID_ACCEPTED'; "
+            r"diagnostics: firmware reported INPUT_REJECTED; "
+            r"UART frame rejected \(ESP-IDF error 0x00000102\)",
+        ) as raised:
+            wait_for_status(port, "SUPA1|DEVICE_ID_ACCEPTED", timeout=0.01)
+        self.assertNotIn("8123", str(raised.exception))
+        self.assertNotIn("\x1b", str(raised.exception))
+
+    def test_session_failure_omits_unrecognized_serial_payloads(self):
+        port = FakePort([
+            b"E (44) supa_lab_serial: Wi-Fi password: do-not-print\n",
+            b"SUPA1|SESSION_FAILED\n",
+        ])
+        with self.assertRaisesRegex(RuntimeError, "SESSION_FAILED") as raised:
+            wait_for_status(port, "SUPA1|DEVICE_ID_ACCEPTED", timeout=0.01)
+        self.assertNotIn("do-not-print", str(raised.exception))
 
     def test_csr_capture_requires_both_markers_and_valid_pem(self):
         port = FakePort([

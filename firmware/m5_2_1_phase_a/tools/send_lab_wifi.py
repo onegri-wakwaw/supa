@@ -19,6 +19,11 @@ DEVICE_UUID_PATTERN = re.compile(
 )
 UART_BAUD = 115200
 MAX_FRAME_BYTES = 256
+_SAFE_FIRMWARE_ERROR = re.compile(
+    r"E \(\d+\) supa_lab_serial: "
+    r"(?P<message>UART frame rejected|Lab-safe session failed) "
+    r"\(error (?P<code>0x[0-9a-fA-F]{1,8})\)"
+)
 
 
 def _zeroize(buffer: bytearray) -> None:
@@ -279,10 +284,24 @@ def wait_for_ready(port, timeout: float = 30.0) -> None:
     raise TimeoutError("Timed out waiting for Lab-safe USB-UART firmware readiness")
 
 
+def _safe_firmware_error(line: str) -> tuple[str, int] | None:
+    """Return only allowlisted ESP-IDF error labels and numeric codes."""
+    # IDF may color the severity prefix. Strip only ANSI SGR sequences; never
+    # print an unrecognized serial line because it may contain a payload.
+    normalized = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
+    match = _SAFE_FIRMWARE_ERROR.fullmatch(normalized)
+    if match is None:
+        return None
+    return match.group("message"), int(match.group("code"), 16)
+
+
 def wait_for_status(
     port, expected: str, timeout: float = 60.0, *, allow_wifi_disconnect: bool = False
 ) -> None:
     deadline = time.monotonic() + timeout
+    diagnostics: list[str] = []
+    diagnostic_codes: set[int] = set()
+    input_rejected_seen = False
     while time.monotonic() < deadline:
         line = port.readline()
         if not line:
@@ -290,14 +309,31 @@ def wait_for_status(
         status = decode_status(line)
         if status == expected:
             return
+        if status == "SUPA1|INPUT_REJECTED":
+            if not input_rejected_seen:
+                diagnostics.append("firmware reported INPUT_REJECTED")
+                input_rejected_seen = True
+            continue
+        safe_error = _safe_firmware_error(status)
+        if safe_error is not None:
+            message, code = safe_error
+            if code not in diagnostic_codes:
+                diagnostics.append(f"{message} (ESP-IDF error 0x{code:08x})")
+                diagnostic_codes.add(code)
+            continue
         if status.startswith("SUPA1|WIFI_DISCONNECTED") and allow_wifi_disconnect:
             continue
-        if status.startswith((
+        failure = next((prefix for prefix in (
             "SUPA1|WIFI_FAILED", "SUPA1|WIFI_DISCONNECTED",
             "SUPA1|SESSION_FAILED", "SUPA1|SESSION_TIMEOUT",
             "SUPA1|SESSION_WIFI_DISCONNECTED",
-        )):
-            raise RuntimeError(f"Device reported session failure: {status}")
+        ) if status.startswith(prefix)), None)
+        if failure is not None:
+            details = f"; diagnostics: {'; '.join(diagnostics)}" if diagnostics else ""
+            raise RuntimeError(
+                f"Device reported session failure: {failure} while waiting for "
+                f"{expected!r}{details}"
+            )
     raise TimeoutError(f"Timed out waiting for device status {expected!r}")
 
 
