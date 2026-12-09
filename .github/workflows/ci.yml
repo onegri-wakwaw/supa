@@ -184,6 +184,7 @@ jobs:
       - name: Package Lab-safe firmware with provenance
         if: matrix.profile == 'lab-safe'
         working-directory: firmware/m5_2_1_phase_a
+        shell: bash
         run: |
           set -euo pipefail
           . "$IDF_PATH/export.sh"
