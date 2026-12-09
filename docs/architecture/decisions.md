@@ -24,6 +24,7 @@ These decisions establish the starting point. Material changes require a documen
 | [ADR-018](adr-018-self-hosted-mosquitto.md) | Self-hosted Eclipse Mosquitto for device connectivity | Owner-selected self-hosted Mosquitto broker with mandatory mTLS, registry-backed device identity, deny-by-default per-device topic authorization, separate PKI, and a broker-neutral integration boundary. |
 | [ADR-019](adr/0019-device-pki-trust-boundary.md) (Proposed) | Device PKI trust boundary and enrollment ownership | Preserve platform-authorized enrollment, strict identity validation, CA-neutral recoverable issuance, and pending Registry binding; defer CA product, bootstrap trust, and production operator decisions. |
 | [ADR-020](decisions/ADR-020-a3-certificate-chain-bounds.md) | A3 device certificate chain bound of 3 CA certificates | Root + up to two intermediates matches the ESP32 frame parser and bounded buffers; the backend rejects wider chains fail-closed rather than enlarging firmware buffers speculatively. |
+| [ADR-021](adr/0021-hardware-agnostic-iot-and-automation.md) | Hardware-agnostic IoT devices, tenant onboarding, gateways, and automation | Support SUPA-provided and tenant-provided devices across microcontroller and industrial ecosystems; tenant-scoped registration; platform-governed trust; capability-based direct/gateway connectivity; local and platform automation with safe manual override. |
 
 ## Confirmed product decisions
 
