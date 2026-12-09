@@ -1,0 +1,28 @@
+{% extends "webapp/platform/base.html" %}
+{% block title %}Tenant · SUPA{% endblock %}
+{% block breadcrumb %}Tenant{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">TENANT MANAGEMENT</p><h1>Tenant</h1><p class="muted">Kelola siklus hidup tenant. Aktivasi dan penangguhan dicatat pada audit.</p></div>
+  <a class="button button-primary" href="{% url 'webapp:platform-tenant-new' %}">Tambah tenant</a>
+</div>
+<form class="filter-bar" method="get" role="search">
+  <input type="search" name="q" value="{{ query }}" placeholder="Cari nama atau slug" aria-label="Cari tenant">
+  <select name="status" aria-label="Filter status">
+    <option value="">Semua status</option>
+    {% for value, label in status_choices %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <button class="button button-secondary" type="submit">Terapkan</button>
+</form>
+<div class="data-table-wrap">
+  <table class="data-table"><thead><tr><th>Nama</th><th>Slug</th><th>Status</th><th>Dibuat</th><th></th></tr></thead><tbody>
+  {% for tenant in page_obj %}
+    <tr><td><strong>{{ tenant.name }}</strong></td><td>{{ tenant.slug }}</td>
+      <td><span class="status-pill status-{{ tenant.status }}">{{ tenant.get_status_display }}</span></td>
+      <td>{{ tenant.created_at|date:"d M Y" }}</td>
+      <td class="cell-action"><a class="text-link" href="{% url 'webapp:platform-tenant-detail' tenant.id %}">Detail →</a></td></tr>
+  {% empty %}<tr><td colspan="5" class="empty-row">Tidak ada tenant yang cocok.</td></tr>{% endfor %}
+  </tbody></table>
+</div>
+{% include "webapp/platform/_pagination.html" with page_obj=page_obj %}
+{% endblock %}

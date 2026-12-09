@@ -1,0 +1,16 @@
+{% extends "webapp/platform/base.html" %}
+{% block title %}Enrollment Token · SUPA{% endblock %}
+{% block breadcrumb %}<a href="{% url 'webapp:platform-enrollment' %}">Enrollment</a> / Token{% endblock %}
+{% block content %}
+<div class="narrow-content">
+  <div class="page-heading"><div><p class="eyebrow">AUTHORIZATION DIBUAT</p><h1>Token enrollment</h1><p class="muted">Token di bawah hanya ditampilkan satu kali dan tidak disimpan oleh server.</p></div></div>
+  <div class="token-panel">
+    <p class="muted">Device: <strong>{{ authorization.device.device_identifier }}</strong> · Tenant: {{ tenant.name }}</p>
+    <p class="muted">Authorization ID: <code>{{ authorization.id }}</code></p>
+    <p class="muted">Kedaluwarsa: <strong data-countdown="{{ authorization.expires_at|date:'c' }}">{{ authorization.expires_at|date:"d M Y H:i" }}</strong></p>
+    <div class="token-value" role="textbox" aria-readonly="true">{{ token }}</div>
+    <div class="message warning">Salin token ini sekarang ke helper enrollment. Jangan simpan ke file, log, atau riwayat clipboard. Setelah halaman ditutup, token tidak dapat ditampilkan kembali.</div>
+    <div class="form-actions"><a class="button button-secondary" href="{% url 'webapp:platform-enrollment' %}">Selesai</a></div>
+  </div>
+</div>
+{% endblock %}

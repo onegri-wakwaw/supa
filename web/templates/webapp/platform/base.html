@@ -1,0 +1,52 @@
+{% load static %}
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{% block title %}Platform Admin · SUPA{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'webapp/app.css' %}">
+</head>
+<body class="portal-body">
+<a class="skip-link" href="#portal-main">Lewati ke konten utama</a>
+<div class="app-shell portal-shell" id="app-shell">
+  <aside class="sidebar" id="app-sidebar">
+    <div class="sidebar-top">
+      <a class="brand" href="{% url 'webapp:platform-console' %}">
+        <span class="brand-mark">S</span><span>SUPA<small>Platform Admin</small></span>
+      </a>
+      <button class="icon-button sidebar-toggle" type="button" data-sidebar-toggle aria-label="Perkecil atau perbesar menu" aria-expanded="true">≡</button>
+    </div>
+    <div class="workspace-label">PLATFORM</div>
+    <nav class="primary-nav" aria-label="Navigasi platform">
+      <a href="{% url 'webapp:platform-console' %}" class="{% if request.resolver_match.url_name == 'platform-console' %}active{% endif %}"><span>⌂</span> Ringkasan</a>
+      <a href="{% url 'webapp:platform-tenants' %}" class="{% if 'platform-tenant' in request.resolver_match.url_name|default:'' %}active{% endif %}"><span>▤</span> Tenant</a>
+      <a href="{% url 'webapp:platform-devices' %}" class="{% if 'platform-device' in request.resolver_match.url_name|default:'' %}active{% endif %}"><span>▦</span> Device Registry</a>
+      <a href="{% url 'webapp:platform-enrollment' %}" class="{% if 'platform-enrollment' in request.resolver_match.url_name|default:'' %}active{% endif %}"><span>✶</span> Enrollment &amp; Issuance</a>
+      <a href="{% url 'webapp:platform-credentials' %}" class="{% if 'platform-credential' in request.resolver_match.url_name|default:'' and 'revoke' not in request.resolver_match.url_name|default:'' %}active{% endif %}"><span>⛨</span> Credential</a>
+      <a href="{% url 'webapp:platform-audit' %}" class="{% if request.resolver_match.url_name == 'platform-audit' %}active{% endif %}"><span>≡</span> Audit Log</a>
+    </nav>
+    <div class="sidebar-bottom">
+      <a href="{% url 'webapp:dashboard' %}">◇ Workspace tenant</a>
+    </div>
+  </aside>
+  <main class="main-panel" id="portal-main" tabindex="-1">
+    <header class="topbar">
+      <div class="breadcrumb"><span>Platform Admin</span><b>/</b>{% block breadcrumb %}Ringkasan{% endblock %}</div>
+      <div class="account-menu">
+        <span class="account-avatar">{{ request.user.email|first|upper }}</span>
+        <span class="account-email">{{ request.user.email }}</span>
+        <form method="post" action="{% url 'webapp:logout' %}">{% csrf_token %}<button class="text-button" type="submit">Keluar</button></form>
+      </div>
+    </header>
+    <section class="page-content">
+      {% if messages %}<div class="message-stack" aria-live="polite">{% for message in messages %}<div class="message {{ message.tags }}">{{ message }}</div>{% endfor %}</div>{% endif %}
+      {% block content %}{% endblock %}
+    </section>
+    <footer class="page-footer">SUPA · Platform administration</footer>
+  </main>
+</div>
+<script src="{% static 'webapp/platform.js' %}" defer></script>
+</body>
+</html>

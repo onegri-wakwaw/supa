@@ -1,0 +1,111 @@
+{% extends "webapp/platform/base.html" %}
+{% block title %}{{ device.device_identifier }} · Device{% endblock %}
+{% block breadcrumb %}<a href="{% url 'webapp:platform-devices' %}">Device Registry</a> / {{ device.device_identifier }}{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">DEVICE DETAIL</p>
+    <h1>{{ device.device_identifier }} <span class="status-pill status-{{ device.lifecycle_status }}">{{ device.get_lifecycle_status_display }}</span></h1>
+    <p class="muted">{{ device.device_type }} · {{ device.id }}</p>
+  </div>
+  <div class="heading-actions">
+    <a class="button button-secondary" href="{% url 'webapp:platform-tenant-detail' tenant.id %}">{{ tenant.name }} →</a>
+  </div>
+</div>
+
+<div class="two-column">
+  <section class="panel">
+    <div class="panel-head"><h2>Ringkasan</h2></div>
+    <dl class="detail-list">
+      <dt>Tenant</dt><dd><a href="{% url 'webapp:platform-tenant-detail' tenant.id %}">{{ tenant.name }}</a></dd>
+      <dt>Manufacturer</dt><dd>{{ device.manufacturer|default:"—" }}</dd>
+      <dt>Model</dt><dd>{{ device.model|default:"—" }}</dd>
+      <dt>Serial</dt><dd>{{ device.serial_number|default:"—" }}</dd>
+      <dt>Firmware</dt><dd>{{ device.firmware_version|default:"—" }}</dd>
+      <dt>Koneksi</dt><dd>{{ device_status.get_connection_state_display|default:"unknown" }}</dd>
+    </dl>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Tindakan lifecycle</h2></div>
+    {% if tenant.status == 'active' %}
+    <div class="action-group">
+      {% for target in allowed_transitions %}
+      <form method="post" action="{% url 'webapp:platform-device-lifecycle' device.id %}" data-confirm="Ubah lifecycle ke {{ target }}?">{% csrf_token %}
+        <input type="hidden" name="tenant_id" value="{{ tenant.id }}">
+        <input type="hidden" name="target_status" value="{{ target }}">
+        <button class="button button-secondary" type="submit">{{ target }}</button>
+      </form>
+      {% empty %}<p class="muted">Tidak ada transisi lifecycle yang tersedia dari status ini.</p>{% endfor %}
+    </div>
+    <form method="post" action="{% url 'webapp:platform-device-release' device.id %}" data-confirm="Lepas assignment? Tindakan ini memaksa reprovisioning.">{% csrf_token %}
+      <input type="hidden" name="tenant_id" value="{{ tenant.id }}">
+      <button class="button button-danger" type="submit">Lepas assignment</button>
+    </form>
+    <form class="inline-form" method="post" action="{% url 'webapp:platform-device-reassign' device.id %}" data-confirm="Reassign device ke tenant baru? Assignment sebelumnya harus sudah dilepas.">{% csrf_token %}
+      <input type="hidden" name="previous_tenant_id" value="{{ tenant.id }}">
+      <label for="new_tenant_id" class="sr-only">Tenant tujuan</label>
+      <select id="new_tenant_id" name="new_tenant_id" required>
+        <option value="">Tenant tujuan…</option>
+        {% for t in all_tenants %}{% if t.id != tenant.id %}<option value="{{ t.id }}">{{ t.name }}</option>{% endif %}{% endfor %}
+      </select>
+      <button class="button button-secondary" type="submit">Reassign</button>
+    </form>
+    {% else %}
+    <p class="muted">Tenant tidak aktif; tindakan lifecycle dinonaktifkan.</p>
+    {% endif %}
+  </section>
+</div>
+
+<section class="panel">
+  <div class="panel-head"><h2>Enrollment authorization</h2></div>
+  <p class="muted">Membuat authorization 15 menit. Token hanya ditampilkan sekali dan tidak disimpan.</p>
+  <form method="post" action="{% url 'webapp:platform-enrollment-create' %}" data-confirm="Buat enrollment authorization untuk device ini?">{% csrf_token %}
+    <input type="hidden" name="tenant_id" value="{{ tenant.id }}">
+    <input type="hidden" name="device_id" value="{{ device.id }}">
+    <button class="button button-primary" type="submit">Buat authorization</button>
+  </form>
+</section>
+
+<div class="two-column">
+  <section class="panel">
+    <div class="panel-head"><h2>Credential</h2></div>
+    <div class="data-table-wrap">
+      <table class="data-table"><thead><tr><th>Status</th><th>Berlaku</th><th></th></tr></thead><tbody>
+      {% for credential in credentials %}
+        <tr><td><span class="status-pill status-{{ credential.status }}">{{ credential.get_status_display }}</span><small class="mono">{{ credential.certificate_fingerprint|slice:":16" }}…</small></td>
+          <td>{{ credential.valid_from|date:"d M Y" }} – {{ credential.expires_at|date:"d M Y" }}</td>
+          <td>{% if credential.status != 'revoked' %}<form method="post" action="{% url 'webapp:platform-credential-revoke' device.id credential.id %}" data-confirm="Cabut credential ini?">{% csrf_token %}<input type="hidden" name="tenant_id" value="{{ tenant.id }}"><button class="text-button danger" type="submit">Cabut</button></form>{% endif %}</td></tr>
+      {% empty %}<tr><td colspan="3" class="empty-row">Belum ada credential.</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Issuance intent</h2></div>
+    <div class="data-table-wrap">
+      <table class="data-table"><thead><tr><th>Status</th><th>Dibuat</th></tr></thead><tbody>
+      {% for intent in intents %}
+        <tr><td><span class="status-pill">{{ intent.get_status_display }}</span></td><td>{{ intent.created_at|date:"d M Y H:i" }}</td></tr>
+      {% empty %}<tr><td colspan="2" class="empty-row">Belum ada intent.</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+  </section>
+</div>
+
+<section class="panel">
+  <div class="panel-head"><h2>Riwayat assignment</h2></div>
+  <div class="data-table-wrap">
+    <table class="data-table"><thead><tr><th>Tenant</th><th>Status</th><th>Assigned</th><th>Released</th></tr></thead><tbody>
+    {% for assignment in assignments %}
+      <tr><td>{{ assignment.tenant.name }}</td><td><span class="status-pill status-{{ assignment.status }}">{{ assignment.get_status_display }}</span></td><td>{{ assignment.assigned_at|date:"d M Y H:i" }}</td><td>{{ assignment.released_at|date:"d M Y H:i"|default:"—" }}</td></tr>
+    {% empty %}<tr><td colspan="4" class="empty-row">Belum ada assignment.</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</section>
+
+{% if capabilities %}
+<section class="panel">
+  <div class="panel-head"><h2>Capability</h2></div>
+  <ul class="plain-list">{% for capability in capabilities %}<li><strong>{{ capability.capability_code }}</strong><span class="muted">v{{ capability.capability_version }}</span></li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% endblock %}

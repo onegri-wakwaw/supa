@@ -1,0 +1,60 @@
+{% extends "webapp/platform/base.html" %}
+{% block title %}{{ tenant.name }} · Tenant{% endblock %}
+{% block breadcrumb %}<a href="{% url 'webapp:platform-tenants' %}">Tenant</a> / {{ tenant.name }}{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">TENANT DETAIL</p>
+    <h1>{{ tenant.name }} <span class="status-pill status-{{ tenant.status }}">{{ tenant.get_status_display }}</span></h1>
+    <p class="muted">{{ tenant.slug }} · {{ tenant.id }}</p>
+  </div>
+  <div class="heading-actions">
+    {% if tenant.status == 'pending' or tenant.status == 'suspended' %}
+      <form method="post" action="{% url 'webapp:platform-tenant-approve' tenant.id %}" data-confirm="Aktifkan tenant ini?">{% csrf_token %}<button class="button button-primary" type="submit">Aktifkan</button></form>
+    {% endif %}
+    {% if tenant.status == 'active' %}
+      <form method="post" action="{% url 'webapp:platform-tenant-transition' tenant.id %}" data-confirm="Tangguhkan tenant ini?">{% csrf_token %}<input type="hidden" name="target" value="suspended"><button class="button button-secondary" type="submit">Tangguhkan</button></form>
+    {% endif %}
+    {% if tenant.status == 'active' or tenant.status == 'suspended' %}
+      <form method="post" action="{% url 'webapp:platform-tenant-transition' tenant.id %}" data-confirm="Tutup tenant ini secara permanen?">{% csrf_token %}<input type="hidden" name="target" value="closed"><button class="button button-danger" type="submit">Tutup</button></form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="stats-grid stats-grid-4">
+  <article class="stat-card"><span>Perangkat</span><strong>{{ counts.devices }}</strong><small>Assignment aktif</small></article>
+  <article class="stat-card"><span>Credential aktif</span><strong>{{ counts.credentials_active }}</strong><small>{{ counts.credentials_pending }} pending</small></article>
+  <article class="stat-card"><span>Issuance terbuka</span><strong>{{ counts.intents_open }}</strong><small>Belum final</small></article>
+  <article class="stat-card"><span>Dibuat</span><strong class="stat-date">{{ tenant.created_at|date:"d M Y" }}</strong><small>Diperbarui {{ tenant.updated_at|date:"d M Y" }}</small></article>
+</div>
+
+<div class="two-column">
+  <section class="panel">
+    <div class="panel-head"><h2>Perangkat pada tenant</h2><a class="text-link" href="{% url 'webapp:platform-device-new' %}">Daftarkan device →</a></div>
+    <div class="data-table-wrap">
+      <table class="data-table"><thead><tr><th>Identifier</th><th>Tipe</th><th>Lifecycle</th></tr></thead><tbody>
+      {% for device in devices %}
+        <tr><td><a href="{% url 'webapp:platform-device-detail' device.id %}"><strong>{{ device.device_identifier }}</strong></a></td><td>{{ device.device_type }}</td><td><span class="status-pill status-{{ device.lifecycle_status }}">{{ device.get_lifecycle_status_display }}</span></td></tr>
+      {% empty %}<tr><td colspan="3" class="empty-row">Belum ada perangkat.</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Modul</h2></div>
+    <ul class="plain-list">
+      {% for entitlement in entitlements %}
+        <li><strong>{{ entitlement.module.name }}</strong><span class="status-pill status-{{ entitlement.status }}">{{ entitlement.get_status_display }}</span></li>
+      {% empty %}<li class="muted">Belum ada entitlement modul.</li>{% endfor %}
+    </ul>
+  </section>
+</div>
+
+<section class="panel">
+  <div class="panel-head"><h2>Riwayat audit tenant</h2></div>
+  <ul class="timeline">
+    {% for event in audit_events %}
+      <li><span class="timeline-dot"></span><div><strong>{{ event.action }}</strong><small>{{ event.actor.email|default:"sistem" }} · {{ event.occurred_at|date:"d M Y H:i" }}{% if event.resource_type %} · {{ event.resource_type }} {{ event.resource_id }}{% endif %}</small></div></li>
+    {% empty %}<li class="muted">Belum ada audit event.</li>{% endfor %}
+  </ul>
+</section>
+{% endblock %}

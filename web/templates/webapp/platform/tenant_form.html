@@ -1,0 +1,20 @@
+{% extends "webapp/platform/base.html" %}
+{% block title %}Tenant Baru · SUPA{% endblock %}
+{% block breadcrumb %}<a href="{% url 'webapp:platform-tenants' %}">Tenant</a> / Baru{% endblock %}
+{% block content %}
+<div class="narrow-content">
+  <div class="page-heading"><div><p class="eyebrow">TENANT MANAGEMENT</p><h1>Tambah tenant</h1><p class="muted">Tenant baru dibuat dengan status <strong>pending</strong> dan harus diaktifkan melalui alur persetujuan.</p></div></div>
+  <form class="form-panel" method="post">
+    {% csrf_token %}
+    <label for="name">Nama tenant</label>
+    <input id="name" name="name" type="text" maxlength="180" required autofocus>
+    <label for="slug">Slug</label>
+    <input id="slug" name="slug" type="text" maxlength="80" pattern="[a-z0-9](?:[a-z0-9-]*[a-z0-9])?" required>
+    <p class="form-hint">Huruf kecil, angka, dan tanda hubung. Contoh: <code>supa-a3-isolation-test</code>.</p>
+    <div class="form-actions">
+      <a class="button button-secondary" href="{% url 'webapp:platform-tenants' %}">Batal</a>
+      <button class="button button-primary" type="submit">Buat tenant</button>
+    </div>
+  </form>
+</div>
+{% endblock %}
