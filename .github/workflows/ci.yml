@@ -186,6 +186,7 @@ jobs:
         working-directory: firmware/m5_2_1_phase_a
         run: |
           set -euo pipefail
+          . "$IDF_PATH/export.sh"
           OUT="$RUNNER_TEMP/supa-lab-safe-firmware"
           mkdir -p "$OUT"
           find build/lab-safe -type f \
