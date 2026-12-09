@@ -29,6 +29,7 @@
 - [Architecture decisions](architecture/decisions.md)
 - [ADR-018: Self-hosted Mosquitto](architecture/adr-018-self-hosted-mosquitto.md)
 - [ADR-019 (Proposed): Device PKI trust boundary](architecture/adr/0019-device-pki-trust-boundary.md)
+- [ADR-021: Hardware-agnostic IoT and automation](architecture/adr/0021-hardware-agnostic-iot-and-automation.md)
 - [Device Registry](architecture/device-registry.md)
 - [MQTT broker architecture](architecture/mqtt-broker.md)
 - [M5.2.0 Mosquitto POC results](architecture/mqtt-poc-results.md)
