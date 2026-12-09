@@ -326,7 +326,7 @@ def wait_for_status(
         failure = next((prefix for prefix in (
             "SUPA1|WIFI_FAILED", "SUPA1|WIFI_DISCONNECTED",
             "SUPA1|SESSION_FAILED", "SUPA1|SESSION_TIMEOUT",
-            "SUPA1|SESSION_WIFI_DISCONNECTED",
+            "SUPA1|SESSION_WIFI_DISCONNECTED", "SUPA1|DEVICE_ID_TIMEOUT",
         ) if status.startswith(prefix)), None)
         if failure is not None:
             details = f"; diagnostics: {'; '.join(diagnostics)}" if diagnostics else ""

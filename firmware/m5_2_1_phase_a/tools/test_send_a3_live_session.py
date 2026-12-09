@@ -1,5 +1,7 @@
 import base64
+import contextlib
 import hashlib
+import io
 import json
 import urllib.error
 import urllib.request
@@ -13,10 +15,12 @@ from unittest.mock import patch
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 
+import send_a3_live_session as a3_session
 from send_a3_live_session import (
     IssuanceError,
     _open_api_request,
     build_a3_material_frames,
+    build_argument_parser,
     encode_a3_frame,
     fetch_device_certificate_chain,
     poll_device_certificate_chain,
@@ -27,6 +31,7 @@ from send_a3_live_session import (
     write_public_csr,
     write_public_material,
 )
+from send_lab_wifi import encode_frame
 from test_validate_lab_certificate import DEVICE_ID, make_chain
 from validate_lab_certificate import validate_lab_certificate_chain
 
@@ -66,6 +71,214 @@ def chain_payload():
     csr, cert, intermediate, root, _now = make_chain()
     leaf = x509.load_pem_x509_certificate(cert)
     return csr, cert, intermediate, root, leaf.fingerprint(hashes.SHA256()).hex()
+
+
+class FakeIdentityProbeSerial:
+    def __init__(self, lines):
+        self.lines = iter(lines)
+        self.writes = []
+        self.read_count = 0
+        self.is_open = False
+        self.closed = False
+        self.port_args = None
+        self.port_kwargs = None
+
+    def __enter__(self):
+        self.is_open = True
+        return self
+
+    def __exit__(self, *_args):
+        self.is_open = False
+        self.closed = True
+        return False
+
+    def readline(self):
+        self.read_count += 1
+        return next(self.lines, b"")
+
+    def write(self, value):
+        frame = bytes(value)
+        self.writes.append(frame)
+        return len(frame)
+
+    def flush(self):
+        pass
+
+
+class A3IdentityProbeTests(unittest.TestCase):
+    @staticmethod
+    def _argv(extra=()):
+        return [
+            "send_a3_live_session.py",
+            "--port", "/dev/fake-uart",
+            "--device-id", DEVICE_ID,
+            "--identity-probe-only",
+            *extra,
+        ]
+
+    @staticmethod
+    def _install_serial(lines):
+        port = FakeIdentityProbeSerial(lines)
+
+        def serial_factory(*args, **kwargs):
+            port.port_args = args
+            port.port_kwargs = kwargs
+            return port
+
+        serial_module = type("FakeSerialModule", (), {"Serial": staticmethod(serial_factory)})
+        return port, patch.dict("sys.modules", {"serial": serial_module})
+
+    def _run_probe(self, lines):
+        port, serial_patch = self._install_serial(lines)
+        output = io.StringIO()
+        errors = io.StringIO()
+        with serial_patch, patch("sys.argv", self._argv()), \
+                contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            result = a3_session.main()
+        return result, port, output.getvalue(), errors.getvalue()
+
+    def test_probe_sends_exactly_one_identity_frame_and_stops_on_success(self):
+        result, port, output, _errors = self._run_probe(
+            [
+                b"SUPA1|READY|LAB_SERIAL_ONLY\n",
+                b"SUPA1|DEVICE_ID_ACCEPTED\n",
+                b"SUPA1|WIFI_ACCEPTED\n",
+            ]
+        )
+        expected_identity = bytearray(encode_frame(f"DEVICE|{DEVICE_ID}"))
+        try:
+            identity_frames = [frame for frame in port.writes if b"|DEVICE|" in frame]
+            self.assertEqual(result, 0)
+            self.assertEqual(identity_frames, [bytes(expected_identity)])
+            self.assertEqual(port.writes.count(bytes(encode_frame("PING"))), 1)
+            self.assertEqual(port.read_count, 2)
+            self.assertIn("SUPA1|DEVICE_ID_ACCEPTED; identity probe complete.", output)
+            self.assertTrue(port.closed)
+            self.assertFalse(port.is_open)
+            self.assertEqual(port.port_args, ("/dev/fake-uart", 115200))
+            self.assertEqual(port.port_kwargs, {"timeout": 0.25, "write_timeout": 2})
+        finally:
+            for index in range(len(expected_identity)):
+                expected_identity[index] = 0
+
+    def test_probe_failure_prints_only_allowlisted_diagnostics_and_closes_serial(self):
+        result, port, _output, errors = self._run_probe(
+            [
+                b"SUPA1|READY|LAB_SERIAL_ONLY\n",
+                b"SUPA1|INPUT_REJECTED\n",
+                b"E (123) supa_lab_serial: UART frame rejected (error 0x109)\n",
+                b"SUPA1|SESSION_FAILED\n",
+                b"WIFI|ssid-password-secret\n",
+            ]
+        )
+        self.assertEqual(result, 1)
+        self.assertEqual(port.read_count, 4)
+        self.assertIn("INPUT_REJECTED", errors)
+        self.assertIn("ESP-IDF error 0x00000109", errors)
+        self.assertNotIn("ssid-password-secret", errors)
+        self.assertEqual(len([frame for frame in port.writes if b"|DEVICE|" in frame]), 1)
+        self.assertTrue(port.closed)
+        self.assertFalse(port.is_open)
+
+    def test_probe_does_not_call_wifi_sync_csr_token_issuance_or_mqtt_paths(self):
+        forbidden_functions = (
+            "read_wifi_credentials",
+            "send_wifi_credentials",
+            "encode_time_payload",
+            "receive_csr",
+            "read_hidden_enrollment_token",
+            "submit_device_csr",
+            "poll_device_certificate_chain",
+            "fetch_device_certificate_chain",
+            "send_a3_session_frames",
+            "build_a3_material_frames",
+        )
+        patches = [
+            patch.object(a3_session, name, side_effect=AssertionError(f"unexpected {name}"))
+            for name in forbidden_functions
+        ]
+        port, serial_patch = self._install_serial(
+            [b"SUPA1|READY|LAB_SERIAL_ONLY\n", b"SUPA1|DEVICE_ID_ACCEPTED\n"]
+        )
+        output = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(serial_patch)
+            stack.enter_context(patch("sys.argv", self._argv()))
+            stack.enter_context(contextlib.redirect_stdout(output))
+            for function_patch in patches:
+                stack.enter_context(function_patch)
+            result = a3_session.main()
+        self.assertEqual(result, 0)
+        self.assertTrue(port.closed)
+        self.assertNotIn("WIFI_ACCEPTED", output.getvalue())
+        self.assertNotIn("TIME_REQUIRED", output.getvalue())
+        self.assertNotIn("CSR_READY", output.getvalue())
+        self.assertEqual(port.read_count, 2)
+
+    def test_device_identity_timeout_is_a_probe_failure(self):
+        result, port, _output, errors = self._run_probe(
+            [
+                b"SUPA1|READY|LAB_SERIAL_ONLY\n",
+                b"SUPA1|DEVICE_ID_TIMEOUT\n",
+            ]
+        )
+        self.assertEqual(result, 1)
+        self.assertIn("DEVICE_ID_TIMEOUT", errors)
+        self.assertTrue(port.closed)
+        self.assertFalse(port.is_open)
+
+    def test_probe_closes_serial_when_ready_or_identity_wait_fails(self):
+        for lines in (
+            [b"SUPA1|SESSION_FAILED\n"],
+            [
+                b"SUPA1|READY|LAB_SERIAL_ONLY\n",
+                b"SUPA1|INPUT_REJECTED\n",
+                b"E (124) supa_lab_serial: UART frame rejected (error 0x109)\n",
+                b"SUPA1|SESSION_FAILED\n",
+            ],
+        ):
+            with self.subTest(lines=lines):
+                port, serial_patch = self._install_serial(lines)
+                with serial_patch, patch("sys.argv", self._argv()), \
+                        contextlib.redirect_stdout(io.StringIO()), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(a3_session.main(), 1)
+                self.assertTrue(port.closed)
+                self.assertFalse(port.is_open)
+
+    def test_probe_rejects_enrollment_options_before_opening_serial(self):
+        port, serial_patch = self._install_serial([])
+        with serial_patch, patch("sys.argv", self._argv(("--api-base-url", "https://api.example.test"))), \
+                contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as raised:
+                a3_session.main()
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIsNone(port.port_args)
+        self.assertFalse(port.closed)
+
+    def test_probe_flag_defaults_off_for_normal_mode(self):
+        args = build_argument_parser().parse_args([
+            "--device-id", DEVICE_ID,
+            "--csr-output", "/tmp/device.csr.pem",
+            "--root", "/tmp/root.pem",
+            "--broker-ca", "/tmp/broker-ca.pem",
+            "--broker-host", "broker.example.test",
+            "--broker-server-name", "broker.example.test",
+            "--tenant-id", TENANT,
+            "--peer-device-id", PEER,
+            "--other-tenant-id", OTHER_TENANT,
+        ])
+        self.assertFalse(args.identity_probe_only)
+
+    def test_normal_mode_still_requires_enrollment_options(self):
+        with patch("sys.argv", [
+            "send_a3_live_session.py",
+            "--port", "/dev/fake-uart",
+            "--device-id", DEVICE_ID,
+        ]), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as raised:
+                a3_session.main()
+        self.assertEqual(raised.exception.code, 2)
 
 
 class A3ApiTransportTests(unittest.TestCase):

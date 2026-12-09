@@ -558,19 +558,21 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--baud", type=int, default=UART_BAUD)
     parser.add_argument("--device-id", required=True,
                         help="immutable canonical UUID from the Device Registry")
-    parser.add_argument("--csr-output", required=True,
+    parser.add_argument("--identity-probe-only", action="store_true",
+                        help="send one Registry identity frame and stop before Wi-Fi or enrollment")
+    parser.add_argument("--csr-output",
                         help="new public CSR path outside the Git working tree")
-    parser.add_argument("--root", required=True, type=Path,
+    parser.add_argument("--root", type=Path,
                         help="pinned device CA root certificate (PEM)")
-    parser.add_argument("--broker-ca", required=True, type=Path,
+    parser.add_argument("--broker-ca", type=Path,
                         help="pinned isolated Mosquitto CA certificate (PEM)")
-    parser.add_argument("--broker-host", required=True)
+    parser.add_argument("--broker-host")
     parser.add_argument("--broker-port", type=int, default=8883)
-    parser.add_argument("--broker-server-name", required=True)
-    parser.add_argument("--tenant-id", required=True)
-    parser.add_argument("--peer-device-id", required=True,
+    parser.add_argument("--broker-server-name")
+    parser.add_argument("--tenant-id")
+    parser.add_argument("--peer-device-id",
                         help="different device used for the denied cross-device check")
-    parser.add_argument("--other-tenant-id", required=True,
+    parser.add_argument("--other-tenant-id",
                         help="different tenant used for the denied cross-tenant check")
     parser.add_argument("--api-base-url",
                         help="isolated A2 API base URL; enables token-mediated issuance")
@@ -598,6 +600,60 @@ def main() -> int:
         parser.error("Lab-safe firmware UART baud is fixed at 115200")
     if not DEVICE_UUID_PATTERN.fullmatch(args.device_id):
         parser.error("--device-id must be a canonical lowercase Registry UUID v4")
+
+    if args.identity_probe_only:
+        incompatible_options = (
+            ("--csr-output", args.csr_output),
+            ("--root", args.root),
+            ("--broker-ca", args.broker_ca),
+            ("--broker-host", args.broker_host),
+            ("--broker-server-name", args.broker_server_name),
+            ("--tenant-id", args.tenant_id),
+            ("--peer-device-id", args.peer_device_id),
+            ("--other-tenant-id", args.other_tenant_id),
+            ("--api-base-url", args.api_base_url),
+            ("--api-ca-file", args.api_ca_file),
+            ("--certificate", args.certificate),
+            ("--chain", args.chain),
+            ("--public-material-dir", args.public_material_dir),
+            ("--wait-for-broker", args.wait_for_broker),
+        )
+        conflicts = [option for option, value in incompatible_options if value]
+        if conflicts:
+            parser.error(
+                "--identity-probe-only cannot be combined with enrollment options: "
+                + ", ".join(conflicts)
+            )
+        try:
+            import serial  # type: ignore[import-not-found]
+        except ImportError as error:
+            raise RuntimeError("Install the pinned host dependency: pyserial==3.5") from error
+        with serial.Serial(args.port, args.baud, timeout=0.25, write_timeout=2) as port:
+            print("Identity probe: waiting for SUPA1|READY|LAB_SERIAL_ONLY...")
+            try:
+                wait_for_ready(port, timeout=30)
+                print("Firmware ready; sending one Registry DEVICE identity frame.")
+                send_registry_device_identity(port, args.device_id)
+                wait_for_status(port, "SUPA1|DEVICE_ID_ACCEPTED", timeout=10)
+            except (RuntimeError, TimeoutError) as error:
+                print(f"Identity probe failed: {error}", file=sys.stderr)
+                return 1
+            print("SUPA1|DEVICE_ID_ACCEPTED; identity probe complete.")
+            return 0
+
+    for option, value in (
+        ("--csr-output", args.csr_output),
+        ("--root", args.root),
+        ("--broker-ca", args.broker_ca),
+        ("--broker-host", args.broker_host),
+        ("--broker-server-name", args.broker_server_name),
+        ("--tenant-id", args.tenant_id),
+        ("--peer-device-id", args.peer_device_id),
+        ("--other-tenant-id", args.other_tenant_id),
+    ):
+        if value is None:
+            parser.error(f"{option} is required unless --identity-probe-only is used")
+
     for label, value in (
         ("--tenant-id", args.tenant_id),
         ("--peer-device-id", args.peer_device_id),
