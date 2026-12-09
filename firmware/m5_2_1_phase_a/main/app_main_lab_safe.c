@@ -20,6 +20,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "lab_a3_protocol.h"
+#include "lab_uart_frame.h"
 #include "lwip/netdb.h"
 #include "lwip/sockets.h"
 #include "mbedtls/platform_util.h"
@@ -34,7 +35,6 @@
 #include "mbedtls/x509_crt.h"
 #include "mbedtls/x509_csr.h"
 
-#define UART_LINE_SIZE 4096U
 #define UART_FRAME_TIMEOUT_MS 120000U
 #define CSR_SESSION_TIMEOUT_MS 120000U
 #define A3_SESSION_TIMEOUT_MS 180000U
@@ -44,6 +44,7 @@
 #define A3_TLS_HANDSHAKE_TIMEOUT_MS 20000
 #define A3_MQTT_BUFFER_SIZE 512U
 #define DEVICE_ID_WAIT_TIMEOUT_MS 120000U
+#define UART_LINE_SIZE LAB_UART_LINE_SIZE
 #define WIFI_CONNECTED BIT0
 #define WIFI_DISCONNECTED BIT1
 #define LAB_TIME_MIN_UNIX 1735689600ULL
@@ -92,31 +93,8 @@ static char s_a3_other_tenant_id[37];
 static esp_err_t cleanup_session_resources(void);
 static void a3_clear_certificates(void);
 
-static int hex_value(char c)
-{
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-
-static bool is_registry_device_id(const char *value)
-{
-    if (value == NULL || strlen(value) != 36U || value[14] != '4' ||
-        (value[19] != '8' && value[19] != '9' && value[19] != 'a' &&
-         value[19] != 'b')) {
-        return false;
-    }
-    for (size_t i = 0; i < 36U; i++) {
-        if (i == 8U || i == 13U || i == 18U || i == 23U) {
-            if (value[i] != '-') return false;
-        } else if (!((value[i] >= '0' && value[i] <= '9') ||
-                     (value[i] >= 'a' && value[i] <= 'f'))) {
-            return false;
-        }
-    }
-    return true;
-}
+#define hex_value lab_uart_hex_value
+#define is_registry_device_id lab_uart_is_registry_device_id
 
 static esp_err_t decode_hex_exact(const char *src, size_t chars,
                                   uint8_t *dst, size_t expected_bytes)
@@ -219,19 +197,6 @@ static esp_err_t decode_lab_time_payload(const uint8_t *input,
     return ESP_OK;
 }
 
-static uint32_t crc32_ieee(const uint8_t *data, size_t length)
-{
-    uint32_t crc = 0xffffffffU;
-    for (size_t i = 0; i < length; i++) {
-        crc ^= data[i];
-        for (unsigned bit = 0; bit < 8U; bit++) {
-            const uint32_t mask = (uint32_t)-(int32_t)(crc & 1U);
-            crc = (crc >> 1U) ^ (0xedb88320U & mask);
-        }
-    }
-    return ~crc;
-}
-
 /* Frame: SUPA1|<body>|<CRC32(body), eight hex chars> */
 static esp_err_t read_uart_line(char *line, size_t capacity, uint32_t timeout_ms)
 {
@@ -278,74 +243,36 @@ static esp_err_t read_uart_line(char *line, size_t capacity, uint32_t timeout_ms
             mbedtls_platform_zeroize(line, capacity);
             return ESP_FAIL;
         }
-        if (byte == '\n') {
-            mbedtls_platform_zeroize(&byte, sizeof(byte));
-            if (too_long || invalid_byte) {
-                mbedtls_platform_zeroize(line, capacity);
-                return too_long ? ESP_ERR_INVALID_SIZE : ESP_ERR_INVALID_ARG;
-            }
-            if (length > 0U && line[length - 1U] == '\r') length--;
-            if (length == 0U) {
-                mbedtls_platform_zeroize(line, capacity);
-                return ESP_ERR_INVALID_ARG;
-            }
-            line[length] = '\0';
-            return ESP_OK;
-        }
-        if (byte == '\0') {
-            invalid_byte = true;
-            mbedtls_platform_zeroize(&byte, sizeof(byte));
-            continue;
-        }
-        if (length >= capacity - 1U) {
-            too_long = true;
-            mbedtls_platform_zeroize(&byte, sizeof(byte));
-            continue;
-        }
-        if (!too_long && !invalid_byte) line[length++] = (char)byte;
+        bool line_complete = false;
+        const lab_uart_frame_result_t frame_result = lab_uart_consume_byte(
+            line, capacity, &length, &too_long, &invalid_byte, byte,
+            &line_complete);
         mbedtls_platform_zeroize(&byte, sizeof(byte));
+        if (frame_result != LAB_UART_FRAME_OK &&
+            frame_result != LAB_UART_FRAME_INCOMPLETE) {
+            mbedtls_platform_zeroize(line, capacity);
+            return frame_result == LAB_UART_FRAME_INVALID_SIZE
+                ? ESP_ERR_INVALID_SIZE : ESP_ERR_INVALID_ARG;
+        }
+        if (line_complete) return ESP_OK;
     }
 }
 
 static esp_err_t decode_serial_frame(char *line, char *body, size_t body_capacity)
 {
-    if (line == NULL || body == NULL || strncmp(line, "SUPA1|", 6U) != 0) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    char *crc_separator = strrchr(line + 6U, '|');
-    if (crc_separator == NULL || strlen(crc_separator + 1U) != 8U) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-    const size_t body_length = (size_t)(crc_separator - (line + 6U));
-    if (body_length == 0U || body_length >= body_capacity) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-    uint32_t supplied_crc = 0U;
-    for (size_t i = 0; i < 8U; i++) {
-        const int digit = hex_value(crc_separator[1U + i]);
-        if (digit < 0) return ESP_ERR_INVALID_ARG;
-        supplied_crc = (supplied_crc << 4U) | (uint32_t)digit;
-    }
-    if (crc32_ieee((const uint8_t *)(line + 6U), body_length) != supplied_crc) {
-        return ESP_ERR_INVALID_CRC;
-    }
-    memcpy(body, line + 6U, body_length);
-    body[body_length] = '\0';
-    return ESP_OK;
+    const lab_uart_frame_result_t result = lab_uart_decode_frame(
+        line, UART_LINE_SIZE, body, body_capacity);
+    if (result == LAB_UART_FRAME_OK) return ESP_OK;
+    if (result == LAB_UART_FRAME_INVALID_CRC) return ESP_ERR_INVALID_CRC;
+    if (result == LAB_UART_FRAME_INVALID_SIZE) return ESP_ERR_INVALID_SIZE;
+    return ESP_ERR_INVALID_ARG;
 }
 
 static esp_err_t parse_device_identity_frame(char *body)
 {
-    if (body == NULL || strncmp(body, "DEVICE|", 7U) != 0 ||
-        s_device_id[0] != '\0') {
-        return ESP_ERR_INVALID_ARG;
-    }
-    const char *device_id = body + 7U;
-    if (!is_registry_device_id(device_id)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    memcpy(s_device_id, device_id, sizeof(s_device_id));
-    return ESP_OK;
+    const lab_uart_frame_result_t result = lab_uart_parse_device_identity(
+        body, s_device_id, sizeof(s_device_id));
+    return result == LAB_UART_FRAME_OK ? ESP_OK : ESP_ERR_INVALID_ARG;
 }
 
 static esp_err_t parse_wifi_frame(char *body, wifi_config_t *config)

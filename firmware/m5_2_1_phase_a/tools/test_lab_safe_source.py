@@ -2,14 +2,17 @@ import unittest
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "main" / "app_main_lab_safe.c"
+UART_SOURCE = SOURCE.with_name("lab_uart_frame.c")
 TEXT = SOURCE.read_text(encoding="utf-8")
+UART_TEXT = UART_SOURCE.read_text(encoding="utf-8")
 
 
 class LabSafeFirmwareSourceTests(unittest.TestCase):
     def test_lab_profile_uses_physical_usb_uart_not_ble(self):
         self.assertIn('emit_status("READY|LAB_SERIAL_ONLY")', TEXT)
-        self.assertIn('strncmp(line, "SUPA1|", 6U)', TEXT)
-        self.assertIn("crc32_ieee", TEXT)
+        self.assertIn("lab_uart_decode_frame", TEXT)
+        self.assertIn('strncmp(line, "SUPA1|", 6U)', UART_TEXT)
+        self.assertIn("crc32_ieee", UART_TEXT)
         self.assertIn("parse_wifi_frame", TEXT)
         self.assertIn("parse_time_frame", TEXT)
         self.assertNotIn("network_prov_mgr", TEXT)
@@ -18,13 +21,11 @@ class LabSafeFirmwareSourceTests(unittest.TestCase):
 
     def test_registry_device_identity_is_required_before_wifi_and_csr(self):
         self.assertIn("DEVICE_ID_WAIT_TIMEOUT_MS 120000U", TEXT)
-        self.assertIn('strncmp(body, "DEVICE|", 7U)', TEXT)
-        self.assertIn("is_registry_device_id(device_id)", TEXT)
-        identity_handler = TEXT.split("static esp_err_t parse_device_identity_frame", 1)[1].split(
-            "static esp_err_t parse_wifi_frame", 1
-        )[0]
-        self.assertIn("s_device_id[0] != '\\0'", identity_handler)
-        self.assertIn("memcpy(s_device_id, device_id, sizeof(s_device_id))", identity_handler)
+        self.assertIn("lab_uart_parse_device_identity", TEXT)
+        self.assertIn('strncmp(body, "DEVICE|", 7U)', UART_TEXT)
+        self.assertIn("lab_uart_is_registry_device_id(candidate)", UART_TEXT)
+        self.assertIn("device_id[0] != '\\0'", UART_TEXT)
+        self.assertIn("memcpy(device_id, candidate, LAB_UART_DEVICE_ID_SIZE)", UART_TEXT)
         startup = TEXT.split('emit_status("READY|LAB_SERIAL_ONLY")', 1)[1]
         self.assertLess(startup.index('strncmp(s_body, "DEVICE|", 7U)'),
                         startup.index("parse_wifi_frame(s_body"))
