@@ -252,11 +252,18 @@ start_broker_without_registry_sync() {
   fail "Mosquitto did not become ready"
 }
 
-start_broker() {
-  start_broker_without_registry_sync
-  # A successful live-file reload represents the Registry sync boundary.
+refresh_registry_snapshot() {
+  local refreshed="$WORKDIR/cert_bindings.sync"
+  cp "$BROKER_DIR/cert_bindings" "$refreshed"
+  install_bindings_file "$refreshed"
   docker kill --signal HUP "$CONTAINER" >/dev/null
   sleep 1
+}
+
+start_broker() {
+  start_broker_without_registry_sync
+  # Simulate the Registry renderer publishing a new atomic snapshot.
+  refresh_registry_snapshot
 }
 
 mqtt_pub() {
@@ -554,10 +561,17 @@ expect_rejected "broker restart also denies persisted-but-not-yet-refreshed cred
   --key "$WORKDIR/device-b.key" -t "platform/$TENANT_B/devices/$DEVICE_B/telemetry" \
   -m "must-not-connect"
 pass "broker restart never treats persisted binding state as a fresh Registry authorization"
+# A bare SIGHUP cannot refresh an unchanged, persisted Registry snapshot.
 docker kill --signal HUP "$CONTAINER" >/dev/null
 sleep 1
+expect_rejected "manual SIGHUP without a new Registry snapshot remains deny-all" \
+  mosquitto_pub -h 127.0.0.1 -p "$PORT" -V 5 -q 1 \
+  --cafile "$CA_DIR/ca.crt" --cert "$WORKDIR/device-b.crt" \
+  --key "$WORKDIR/device-b.key" -t "platform/$TENANT_B/devices/$DEVICE_B/telemetry" \
+  -m "must-not-connect"
+refresh_registry_snapshot
 mqtt_pub device-b "platform/$TENANT_B/devices/$DEVICE_B/telemetry" "registry-resync-restored"
-pass "successful live Registry reload restores the still-active credential"
+pass "new atomically-published Registry snapshot restores the still-active credential"
 
 # If authorization propagation stops, the broker must not honor a stale cache
 # forever. With a short TTL, an otherwise authorized connected client is
