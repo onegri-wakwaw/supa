@@ -441,11 +441,12 @@ static int reload_callback(int event, void *event_data, void *userdata)
 	if(stat(g_path, &before) != 0){
 		fprintf(stderr, "registry_cert_binding: cannot stat Registry binding snapshot\n");
 		next = empty_table();
-		if(next != NULL){
-			replace_table(next);
+		if(next == NULL){
+			return MOSQ_ERR_NOMEM;
 		}
+		replace_table(next);
 		mark_authorization_stale();
-		return MOSQ_ERR_INVAL;
+		return MOSQ_ERR_SUCCESS;
 	}
 
 	/*
@@ -463,18 +464,20 @@ static int reload_callback(int event, void *event_data, void *userdata)
 	}
 	if(load_table(g_path, next) != 0 || stat(g_path, &after) != 0
 			|| !same_file_version(&before, &after)){
-		/* Fail closed if the snapshot is malformed or changed during parsing. */
+		/* Keep Mosquitto running, but clear authorization and deny all clients. */
+		fprintf(stderr, "registry_cert_binding: binding snapshot is invalid or changed during reload\n");
 		next->count = 0;
 		replace_table(next);
 		mark_authorization_stale();
-		return MOSQ_ERR_INVAL;
+		return MOSQ_ERR_SUCCESS;
 	}
 	replace_table(next);
 	g_last_sync_stat = after;
 	g_has_sync_stat = 1;
 	if(mark_authorization_fresh() != 0){
+		fprintf(stderr, "registry_cert_binding: monotonic clock unavailable; authorization remains stale\n");
 		mark_authorization_stale();
-		return MOSQ_ERR_UNKNOWN;
+		return MOSQ_ERR_SUCCESS;
 	}
 	return MOSQ_ERR_SUCCESS;
 }
