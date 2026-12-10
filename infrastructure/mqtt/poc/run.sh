@@ -233,7 +233,7 @@ tls_version tlsv1.2
 crlfile /mosquitto/poc/ca.crl
 EOF
 
-start_broker() {
+start_broker_without_registry_sync() {
   docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
   docker run -d --name "$CONTAINER" \
     --env "SUPA_MQTT_AUTHORIZATION_TTL_SECONDS=$AUTHORIZATION_TTL_SECONDS" \
@@ -250,6 +250,13 @@ start_broker() {
     sleep 1
   done
   fail "Mosquitto did not become ready"
+}
+
+start_broker() {
+  start_broker_without_registry_sync
+  # A successful live-file reload represents the Registry sync boundary.
+  docker kill --signal HUP "$CONTAINER" >/dev/null
+  sleep 1
 }
 
 mqtt_pub() {
@@ -500,13 +507,22 @@ expect_rejected "fail-closed reload denies a new connection" \
 # broker closed on a malformed file, while reload fails closed at runtime.
 install_bindings_file "$WORKDIR/cert_bindings.revoked"
 docker stop "$CONTAINER" >/dev/null
-start_broker
-expect_rejected "broker restart preserves revoked credential denial" \
+start_broker_without_registry_sync
+expect_rejected "broker restart denies revoked credential before Registry resynchronization" \
   mosquitto_pub -h 127.0.0.1 -p "$PORT" -V 5 -q 1 \
   --cafile "$CA_DIR/ca.crt" --cert "$WORKDIR/device-a.crt" \
   --key "$WORKDIR/device-a.key" -t "platform/$TENANT_A/devices/$DEVICE_A/telemetry" \
   -m "must-not-connect"
-pass "broker restart preserves deny-by-default revocation state"
+expect_rejected "broker restart also denies persisted-but-not-yet-refreshed credential" \
+  mosquitto_pub -h 127.0.0.1 -p "$PORT" -V 5 -q 1 \
+  --cafile "$CA_DIR/ca.crt" --cert "$WORKDIR/device-b.crt" \
+  --key "$WORKDIR/device-b.key" -t "platform/$TENANT_B/devices/$DEVICE_B/telemetry" \
+  -m "must-not-connect"
+pass "broker restart never treats persisted binding state as a fresh Registry authorization"
+docker kill --signal HUP "$CONTAINER" >/dev/null
+sleep 1
+mqtt_pub device-b "platform/$TENANT_B/devices/$DEVICE_B/telemetry" "registry-resync-restored"
+pass "successful live Registry reload restores the still-active credential"
 
 # If authorization propagation stops, the broker must not honor a stale cache
 # forever. With a short TTL, an otherwise authorized connected client is
