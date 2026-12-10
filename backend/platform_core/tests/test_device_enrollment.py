@@ -36,6 +36,7 @@ from platform_core.devices.enrollment import (
 from platform_core.devices.mqtt_acl import render_mqtt_device_certificate_bindings
 from platform_core.devices.models import (
     DeviceCredential,
+    DeviceAssignmentStatus,
     DeviceCredentialStatus,
     DeviceEnrollmentAuthorization,
     DeviceIssuanceIntent,
