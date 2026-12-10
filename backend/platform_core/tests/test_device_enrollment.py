@@ -36,6 +36,7 @@ from platform_core.devices.enrollment import (
 from platform_core.devices.mqtt_acl import render_mqtt_device_certificate_bindings
 from platform_core.devices.models import (
     DeviceCredential,
+    DeviceAssignmentStatus,
     DeviceCredentialStatus,
     DeviceEnrollmentAuthorization,
     DeviceIssuanceIntent,
@@ -239,7 +240,7 @@ def certificate_material():
     )
     root_pem = root.public_bytes(serialization.Encoding.PEM)
 
-    def build_issued(device_id, csr_pem, *, san_uri=None, max_validity=timedelta(days=90)):
+    def build_issued(device_id, csr_pem, *, san_uri=None, max_validity=timedelta(hours=23)):
         csr = x509.load_pem_x509_csr(csr_pem)
         not_before = now - timedelta(seconds=30)
         leaf = (
@@ -1145,13 +1146,13 @@ def test_chain_verifier_must_explicitly_accept_before_metadata_is_bound(
     assert not DeviceCredential.objects.filter(device=registered_device).exists()
 
 
-def test_certificate_validity_over_90_days_is_quarantined(
+def test_certificate_validity_over_24_hours_is_quarantined(
     enrollment_context, registered_device, tenant, certificate_material
 ):
     _authorization, _token, csr_pem, intent = enrollment_context
     root, build_issued = certificate_material
     issuer = FakeIssuer(
-        lambda: build_issued(registered_device.id, csr_pem, max_validity=timedelta(days=91))
+        lambda: build_issued(registered_device.id, csr_pem, max_validity=timedelta(hours=25))
     )
     result = process_issuance_intent(
         tenant_id=tenant.id,
@@ -1514,6 +1515,92 @@ def test_activation_requires_exact_bound_intent_and_is_idempotent(
         ).count()
         == 1
     )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_activation_and_assignment_release_follow_device_first_lock_order(
+    platform_admin, tenant, registered_device, enrollment_context, certificate_material, monkeypatch
+):
+    """A release racing activation must wait on the device row, never form a lock cycle."""
+    if connections["default"].vendor != "postgresql":
+        pytest.skip("row-lock ordering is verified against PostgreSQL")
+
+    import platform_core.devices.activation as activation_module
+    import platform_core.devices.services as services_module
+    from platform_core.devices.services import release_device_assignment
+
+    result, credential, root = _issue_and_bind(
+        tenant=tenant,
+        registered_device=registered_device,
+        enrollment_context=enrollment_context,
+        certificate_material=certificate_material,
+    )
+    assignment_lookup_entered = threading.Event()
+    allow_assignment_lookup = threading.Event()
+    release_reached_credential_revocation = threading.Event()
+    original_assignment_lookup = activation_module._get_active_assignment
+    original_force_reprovisioning = services_module._force_device_reprovisioning
+
+    def pause_activation_before_assignment_lock(*, device_id, tenant):
+        assignment_lookup_entered.set()
+        if not allow_assignment_lookup.wait(timeout=10):
+            raise TimeoutError("activation lock-order test timed out")
+        return original_assignment_lookup(device_id=device_id, tenant=tenant)
+
+    def observe_release_after_assignment_lock(**kwargs):
+        release_reached_credential_revocation.set()
+        return original_force_reprovisioning(**kwargs)
+
+    monkeypatch.setattr(activation_module, "_get_active_assignment", pause_activation_before_assignment_lock)
+    monkeypatch.setattr(services_module, "_force_device_reprovisioning", observe_release_after_assignment_lock)
+
+    def activate_worker():
+        close_old_connections()
+        try:
+            with connections["default"].cursor() as cursor:
+                cursor.execute("SET lock_timeout = '5s'")
+            return activate_issued_device_credential(
+                credential_id=credential.id,
+                tenant=tenant,
+                intent_id=result.id,
+                verifier=FakeChainVerifier(root),
+                actor=platform_admin,
+            )
+        finally:
+            connections.close_all()
+
+    def release_worker():
+        close_old_connections()
+        try:
+            with connections["default"].cursor() as cursor:
+                cursor.execute("SET lock_timeout = '5s'")
+            return release_device_assignment(
+                actor=platform_admin,
+                tenant=tenant,
+                device_id=registered_device.id,
+            )
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        activation_future = executor.submit(activate_worker)
+        assert assignment_lookup_entered.wait(timeout=10)
+        release_future = executor.submit(release_worker)
+        try:
+            # With device-first locking, release cannot reach credential revocation
+            # while activation holds the device row. The former credential-first
+            # implementation reached this point and could deadlock with activation.
+            release_entered_early = release_reached_credential_revocation.wait(timeout=0.5)
+        finally:
+            allow_assignment_lookup.set()
+        activated = activation_future.result(timeout=15)
+        released = release_future.result(timeout=15)
+
+    assert not release_entered_early
+    assert activated.status == DeviceCredentialStatus.ACTIVE
+    assert released.status == DeviceAssignmentStatus.RELEASED
+    credential.refresh_from_db()
+    assert credential.status == DeviceCredentialStatus.REVOKED
 
 
 def test_activation_rejects_wrong_intent_and_tampered_certificate(

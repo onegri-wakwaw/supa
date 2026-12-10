@@ -9,7 +9,7 @@ PORT="${MQTT_POC_PORT:-18883}"
 SERVER_NAME="${MQTT_POC_SERVER_NAME:-mqtt-poc.home.arpa}"
 STATE_DIR="${MQTT_POC_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/supa/mqtt-a3-physical}"
 BROKER_DIR="$STATE_DIR/broker"
-AUTHORIZATION_TTL_SECONDS="${MQTT_POC_AUTHORIZATION_TTL_SECONDS:-60}"
+AUTHORIZATION_TTL_SECONDS="${MQTT_POC_AUTHORIZATION_TTL_SECONDS:-50}"
 AUTHORIZATION_SYNC_SECONDS="${MQTT_POC_AUTHORIZATION_SYNC_SECONDS:-5}"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
@@ -33,8 +33,8 @@ common_preflight() {
   [[ "$MQTT_POC_TENANT_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]] || fail "tenant ID must be canonical UUID"
   [[ "$SERVER_NAME" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || fail "invalid broker DNS name"
   [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( PORT > 0 && PORT < 65536 )) || fail "invalid broker port"
-  [[ "$AUTHORIZATION_TTL_SECONDS" =~ ^[0-9]+$ ]] && (( AUTHORIZATION_TTL_SECONDS >= 1 && AUTHORIZATION_TTL_SECONDS <= 86400 )) \
-    || fail "invalid authorization TTL"
+  [[ "$AUTHORIZATION_TTL_SECONDS" =~ ^[0-9]+$ ]] && (( AUTHORIZATION_TTL_SECONDS >= 1 && AUTHORIZATION_TTL_SECONDS <= 55 )) \
+    || fail "authorization TTL must be between 1 and 55 seconds (strictly below the 60-second ceiling)"
   [[ "$AUTHORIZATION_SYNC_SECONDS" =~ ^[0-9]+$ ]] && (( AUTHORIZATION_SYNC_SECONDS >= 1 && AUTHORIZATION_SYNC_SECONDS <= 300 )) \
     || fail "invalid authorization sync interval"
   ip -o -4 addr show | awk '{print $4}' | cut -d/ -f1 | grep -Fxq "$MQTT_POC_BIND_ADDRESS" \
@@ -188,7 +188,7 @@ install_and_reload_authorization() {
   docker kill --signal HUP "$CONTAINER" >/dev/null
   sleep 1
   docker inspect -f '{{.State.Running}}' "$CONTAINER" | grep -q true || fail "broker stopped during authorization reload"
-  if docker logs --since 5s "$CONTAINER" 2>&1 | grep -Eiq "registry_cert_binding: (cannot open|malformed|invalid|map exceeds|out of memory)"; then
+  if docker logs --since 5s "$CONTAINER" 2>&1 | grep -Eiq "registry_cert_binding: (cannot open|cannot stat|malformed|invalid|overlong|duplicate|map exceeds|out of memory)"; then
     fail "Mosquitto reported a certificate-binding map reload error; preserve logs and inspect state"
   fi
 }
@@ -316,7 +316,10 @@ live ACTIVE authorization and atomically reloads the broker. With the default
 5-second sync interval and 1-second plugin tick, revocation reaches connected
 sessions in roughly 7 seconds. If the watcher or Registry is unavailable, the
 broker keeps the last atomic state only until MQTT_POC_AUTHORIZATION_TTL_SECONDS
-(default 60) expires, then disconnects every client and denies new connections.
+(default 50, hard maximum 55) expires, then disconnects every client and denies new connections.
+The plugin measures this TTL with CLOCK_MONOTONIC. The 55-second cap leaves nominal
+margin below 60 seconds for the one-second tick; a host that is paused or cannot
+schedule the broker cannot provide a hard real-time disconnect guarantee.
 EOF
 }
 case "${1:-}" in

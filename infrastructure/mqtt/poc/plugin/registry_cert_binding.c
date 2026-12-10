@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 /*
  * Isolated MQTT POC plugin: bind a client certificate fingerprint to a Registry
  * device identity before Mosquitto evaluates the rendered topic ACL.
@@ -12,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/stat.h>
 
 #include <openssl/evp.h>
 #include <openssl/x509.h>
@@ -26,7 +28,7 @@
 #define MAX_PATH_LENGTH 4096
 #define MAX_MD_LENGTH EVP_MAX_MD_SIZE
 #define REVALIDATE_INTERVAL_SECONDS 1
-#define DEFAULT_AUTHORIZATION_TTL_SECONDS 60
+#define DEFAULT_AUTHORIZATION_TTL_SECONDS 50
 
 struct kick_list {
 	size_t count;
@@ -47,9 +49,12 @@ struct binding_table {
 static struct binding_table *g_table;
 static char g_path[MAX_PATH_LENGTH];
 static pthread_rwlock_t g_lock = PTHREAD_RWLOCK_INITIALIZER;
-static time_t g_authorization_updated_s;
+static struct timespec g_authorization_updated;
 static long g_authorization_ttl_s = DEFAULT_AUTHORIZATION_TTL_SECONDS;
+static int g_authorization_fresh;
 static int g_stale_reported;
+static struct stat g_last_sync_stat;
+static int g_has_sync_stat;
 
 static int is_lower_hex(const char *value)
 {
@@ -59,11 +64,43 @@ static int is_lower_hex(const char *value)
 		return 0;
 	}
 	for(index = 0; index < FINGERPRINT_HEX_LENGTH; index++){
-		if(!isxdigit((unsigned char)value[index])){
+		if(!((value[index] >= '0' && value[index] <= '9')
+				|| (value[index] >= 'a' && value[index] <= 'f'))){
 			return 0;
 		}
 	}
 	return 1;
+}
+
+static int is_canonical_uuid(const char *value)
+{
+	size_t index;
+
+	if(value == NULL || strlen(value) != 36){
+		return 0;
+	}
+	for(index = 0; index < 36; index++){
+		if(index == 8 || index == 13 || index == 18 || index == 23){
+			if(value[index] != '-'){
+				return 0;
+			}
+		}else if(!((value[index] >= '0' && value[index] <= '9')
+				|| (value[index] >= 'a' && value[index] <= 'f'))){
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static int same_file_version(const struct stat *left, const struct stat *right)
+{
+	return left->st_dev == right->st_dev
+		&& left->st_ino == right->st_ino
+		&& left->st_size == right->st_size
+		&& left->st_mtim.tv_sec == right->st_mtim.tv_sec
+		&& left->st_mtim.tv_nsec == right->st_mtim.tv_nsec
+		&& left->st_ctim.tv_sec == right->st_ctim.tv_sec
+		&& left->st_ctim.tv_nsec == right->st_ctim.tv_nsec;
 }
 
 static int load_table(const char *path, struct binding_table *table)
@@ -81,22 +118,57 @@ static int load_table(const char *path, struct binding_table *table)
 		char fingerprint[FINGERPRINT_HEX_LENGTH + 1];
 		char device_id[MAX_DEVICE_ID_LENGTH + 1];
 		char *cursor = line;
+		char *token_start;
+		size_t token_length;
 		size_t index;
+		int has_newline = strchr(line, '\n') != NULL;
 
+		if(!has_newline && !feof(handle)){
+			fprintf(stderr, "registry_cert_binding: overlong map line\n");
+			fclose(handle);
+			return -1;
+		}
 		while(isspace((unsigned char)*cursor)){
 			cursor++;
 		}
 		if(*cursor == '\0' || *cursor == '#'){
 			continue;
 		}
-		if(sscanf(cursor, "%64s %64s", fingerprint, device_id) != 2){
-			fprintf(stderr, "registry_cert_binding: malformed map line\n");
+
+		token_start = cursor;
+		while(*cursor != '\0' && !isspace((unsigned char)*cursor)){
+			cursor++;
+		}
+		token_length = (size_t)(cursor - token_start);
+		if(token_length != FINGERPRINT_HEX_LENGTH){
+			fprintf(stderr, "registry_cert_binding: malformed fingerprint token\n");
 			fclose(handle);
 			return -1;
 		}
-		if(!is_lower_hex(fingerprint) || device_id[0] == '\0'
-				|| strlen(device_id) > MAX_DEVICE_ID_LENGTH){
-			fprintf(stderr, "registry_cert_binding: invalid map entry\n");
+		memcpy(fingerprint, token_start, token_length);
+		fingerprint[token_length] = '\0';
+
+		while(isspace((unsigned char)*cursor)){
+			cursor++;
+		}
+		token_start = cursor;
+		while(*cursor != '\0' && !isspace((unsigned char)*cursor)){
+			cursor++;
+		}
+		token_length = (size_t)(cursor - token_start);
+		if(token_length != 36){
+			fprintf(stderr, "registry_cert_binding: malformed device UUID token\n");
+			fclose(handle);
+			return -1;
+		}
+		memcpy(device_id, token_start, token_length);
+		device_id[token_length] = '\0';
+
+		while(*cursor != '\0' && isspace((unsigned char)*cursor)){
+			cursor++;
+		}
+		if(*cursor != '\0' || !is_lower_hex(fingerprint) || !is_canonical_uuid(device_id)){
+			fprintf(stderr, "registry_cert_binding: invalid or trailing map data\n");
 			fclose(handle);
 			return -1;
 		}
@@ -105,14 +177,21 @@ static int load_table(const char *path, struct binding_table *table)
 			fclose(handle);
 			return -1;
 		}
-		for(index = 0; index < FINGERPRINT_HEX_LENGTH; index++){
-			table->items[count].fingerprint[index] =
-				(char)tolower((unsigned char)fingerprint[index]);
+		for(index = 0; index < count; index++){
+			if(strcmp(table->items[index].fingerprint, fingerprint) == 0){
+				fprintf(stderr, "registry_cert_binding: duplicate certificate fingerprint\n");
+				fclose(handle);
+				return -1;
+			}
 		}
-		table->items[count].fingerprint[FINGERPRINT_HEX_LENGTH] = '\0';
-		snprintf(table->items[count].device_id, sizeof(table->items[count].device_id),
-			"%s", device_id);
+		memcpy(table->items[count].fingerprint, fingerprint, FINGERPRINT_HEX_LENGTH + 1);
+		memcpy(table->items[count].device_id, device_id, 37);
 		count++;
+	}
+	if(ferror(handle)){
+		fprintf(stderr, "registry_cert_binding: error reading map file\n");
+		fclose(handle);
+		return -1;
 	}
 	fclose(handle);
 	table->count = count;
@@ -180,18 +259,49 @@ static int certificate_is_current(X509 *certificate)
 		&& X509_cmp_current_time(X509_get0_notAfter(certificate)) > 0;
 }
 
-static void mark_authorization_fresh(void)
+static void mark_authorization_stale(void)
 {
-	g_authorization_updated_s = time(NULL);
-	g_stale_reported = 0;
+	pthread_rwlock_wrlock(&g_lock);
+	g_authorization_fresh = 0;
+	pthread_rwlock_unlock(&g_lock);
 }
 
-static int authorization_is_stale(time_t now)
+static int mark_authorization_fresh(void)
 {
-	if(g_authorization_ttl_s <= 0){
-		return 0;
+	struct timespec now;
+
+	if(clock_gettime(CLOCK_MONOTONIC, &now) != 0){
+		mark_authorization_stale();
+		return -1;
 	}
-	return now > g_authorization_updated_s + g_authorization_ttl_s;
+	pthread_rwlock_wrlock(&g_lock);
+	g_authorization_updated = now;
+	g_authorization_fresh = 1;
+	g_stale_reported = 0;
+	pthread_rwlock_unlock(&g_lock);
+	return 0;
+}
+
+static int authorization_is_stale(void)
+{
+	struct timespec now;
+	struct timespec updated;
+	int fresh;
+	long ttl;
+	int stale;
+
+	pthread_rwlock_rdlock(&g_lock);
+	fresh = g_authorization_fresh;
+	updated = g_authorization_updated;
+	ttl = g_authorization_ttl_s;
+	pthread_rwlock_unlock(&g_lock);
+
+	if(!fresh || clock_gettime(CLOCK_MONOTONIC, &now) != 0){
+		return 1;
+	}
+	stale = (now.tv_sec - updated.tv_sec) > ttl
+		|| ((now.tv_sec - updated.tv_sec) == ttl && now.tv_nsec >= updated.tv_nsec);
+	return stale;
 }
 
 static int collect_disallowed_client(const struct mosquitto *client, void *context)
@@ -250,7 +360,7 @@ static int tick_callback(int event, void *event_data, void *userdata)
 	tick->next_ms = 0;
 
 	memset(&kicks, 0, sizeof(kicks));
-	if(authorization_is_stale(tick->now_s)){
+	if(authorization_is_stale()){
 		if(!g_stale_reported){
 			fprintf(stderr,
 				"registry_cert_binding: authorization cache is stale; disconnecting all clients\n");
@@ -282,7 +392,7 @@ static int basic_auth_callback(int event, void *event_data, void *userdata)
 	(void)event;
 	(void)userdata;
 
-	if(authorization_is_stale(time(NULL))){
+	if(authorization_is_stale()){
 		return MOSQ_ERR_AUTH;
 	}
 
@@ -321,25 +431,54 @@ static int basic_auth_callback(int event, void *event_data, void *userdata)
 static int reload_callback(int event, void *event_data, void *userdata)
 {
 	struct binding_table *next;
+	struct stat before;
+	struct stat after;
 
 	(void)event;
 	(void)event_data;
 	(void)userdata;
+
+	if(stat(g_path, &before) != 0){
+		fprintf(stderr, "registry_cert_binding: cannot stat Registry binding snapshot\n");
+		next = empty_table();
+		if(next == NULL){
+			return MOSQ_ERR_NOMEM;
+		}
+		replace_table(next);
+		mark_authorization_stale();
+		return MOSQ_ERR_SUCCESS;
+	}
+
+	/*
+	 * SIGHUP alone is not a Registry synchronization event. Only a newly
+	 * atomically-published binding snapshot may refresh the authorization TTL.
+	 */
+	if(g_has_sync_stat && same_file_version(&before, &g_last_sync_stat)){
+		return MOSQ_ERR_SUCCESS;
+	}
 
 	next = empty_table();
 	if(next == NULL){
 		fprintf(stderr, "registry_cert_binding: out of memory during reload\n");
 		return MOSQ_ERR_NOMEM;
 	}
-	if(load_table(g_path, next) != 0){
-		/* Fail closed: a malformed or missing map removes every binding. */
+	if(load_table(g_path, next) != 0 || stat(g_path, &after) != 0
+			|| !same_file_version(&before, &after)){
+		/* Keep Mosquitto running, but clear authorization and deny all clients. */
+		fprintf(stderr, "registry_cert_binding: binding snapshot is invalid or changed during reload\n");
 		next->count = 0;
 		replace_table(next);
-		mark_authorization_fresh();
-		return MOSQ_ERR_INVAL;
+		mark_authorization_stale();
+		return MOSQ_ERR_SUCCESS;
 	}
 	replace_table(next);
-	mark_authorization_fresh();
+	g_last_sync_stat = after;
+	g_has_sync_stat = 1;
+	if(mark_authorization_fresh() != 0){
+		fprintf(stderr, "registry_cert_binding: monotonic clock unavailable; authorization remains stale\n");
+		mark_authorization_stale();
+		return MOSQ_ERR_SUCCESS;
+	}
 	return MOSQ_ERR_SUCCESS;
 }
 
@@ -382,16 +521,24 @@ int mosquitto_plugin_init(mosquitto_plugin_id_t *identifier, void **userdata,
 	if(g_table == NULL){
 		return MOSQ_ERR_NOMEM;
 	}
-	if(load_table(g_path, g_table) != 0){
-		free(g_table);
-		g_table = NULL;
-		return MOSQ_ERR_INVAL;
+	{
+		struct stat before;
+		struct stat after;
+
+		if(stat(g_path, &before) != 0 || load_table(g_path, g_table) != 0
+				|| stat(g_path, &after) != 0 || !same_file_version(&before, &after)){
+			free(g_table);
+			g_table = NULL;
+			return MOSQ_ERR_INVAL;
+		}
+		g_last_sync_stat = after;
+		g_has_sync_stat = 1;
 	}
 	ttl_value = getenv("SUPA_MQTT_AUTHORIZATION_TTL_SECONDS");
 	if(ttl_value != NULL && ttl_value[0] != '\0'){
 		char *end = NULL;
 		long parsed = strtol(ttl_value, &end, 10);
-		if(end == ttl_value || *end != '\0' || parsed < 1 || parsed > 86400){
+		if(end == ttl_value || *end != '\0' || parsed < 1 || parsed > 55){
 			fprintf(stderr,
 				"registry_cert_binding: invalid SUPA_MQTT_AUTHORIZATION_TTL_SECONDS\n");
 			free(g_table);
@@ -400,7 +547,12 @@ int mosquitto_plugin_init(mosquitto_plugin_id_t *identifier, void **userdata,
 		}
 		g_authorization_ttl_s = parsed;
 	}
-	mark_authorization_fresh();
+	/*
+	 * Startup-loaded disk state is not proof of a fresh Registry sync.
+	 * Keep the plugin deny-all until the watcher successfully SIGHUP-reloads
+	 * an atomically rendered Registry snapshot.
+	 */
+	mark_authorization_stale();
 
 	register_result = mosquitto_callback_register(
 		identifier, MOSQ_EVT_BASIC_AUTH, basic_auth_callback, NULL, NULL);
