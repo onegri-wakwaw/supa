@@ -232,6 +232,8 @@ require_certificate true
 tls_version tlsv1.2
 crlfile /mosquitto/poc/ca.crl
 EOF
+# Mosquitto reopens its config on SIGHUP after dropping privileges to uid 1883.
+chmod 0644 "$BROKER_DIR/mosquitto.conf"
 
 start_broker_without_registry_sync() {
   docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
