@@ -13,7 +13,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <stdint.h>
 
 #include <openssl/evp.h>
 #include <openssl/x509.h>
@@ -28,7 +27,7 @@
 #define MAX_PATH_LENGTH 4096
 #define MAX_MD_LENGTH EVP_MAX_MD_SIZE
 #define REVALIDATE_INTERVAL_SECONDS 1
-#define DEFAULT_AUTHORIZATION_TTL_SECONDS 60
+#define DEFAULT_AUTHORIZATION_TTL_SECONDS 50
 
 struct kick_list {
 	size_t count;
@@ -50,7 +49,7 @@ static struct binding_table *g_table;
 static char g_path[MAX_PATH_LENGTH];
 static pthread_rwlock_t g_lock = PTHREAD_RWLOCK_INITIALIZER;
 static struct timespec g_authorization_updated;
-static long g_authorization_ttl_s = 50;
+static long g_authorization_ttl_s = DEFAULT_AUTHORIZATION_TTL_SECONDS;
 static int g_authorization_fresh;
 static int g_stale_reported;
 
