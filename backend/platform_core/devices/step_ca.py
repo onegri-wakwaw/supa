@@ -80,8 +80,13 @@ class StepCaConfig:
             raise ValueError("step-ca provisioner name is invalid")
         if not self.cli_command or any(not part or "\x00" in part for part in self.cli_command):
             raise ValueError("step CLI command is invalid")
-        if not re.fullmatch(r"[1-9][0-9]*(?:m|h)", self.certificate_lifetime):
+        lifetime_match = re.fullmatch(r"([1-9][0-9]*)(m|h)", self.certificate_lifetime)
+        if lifetime_match is None:
             raise ValueError("certificate lifetime must be a positive number of minutes or hours")
+        lifetime_amount = int(lifetime_match.group(1))
+        lifetime_minutes = lifetime_amount * (60 if lifetime_match.group(2) == "h" else 1)
+        if lifetime_minutes > 23 * 60:
+            raise ValueError("A3 certificate lifetime must not exceed 23h to remain within the 24h device verifier limit")
         if not 1 <= self.timeout_seconds <= 120:
             raise ValueError("step-ca request timeout must be between 1 and 120 seconds")
 
