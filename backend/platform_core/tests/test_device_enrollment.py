@@ -240,7 +240,7 @@ def certificate_material():
     )
     root_pem = root.public_bytes(serialization.Encoding.PEM)
 
-    def build_issued(device_id, csr_pem, *, san_uri=None, max_validity=timedelta(days=90)):
+    def build_issued(device_id, csr_pem, *, san_uri=None, max_validity=timedelta(hours=23)):
         csr = x509.load_pem_x509_csr(csr_pem)
         not_before = now - timedelta(seconds=30)
         leaf = (
@@ -1152,7 +1152,7 @@ def test_certificate_validity_over_90_days_is_quarantined(
     _authorization, _token, csr_pem, intent = enrollment_context
     root, build_issued = certificate_material
     issuer = FakeIssuer(
-        lambda: build_issued(registered_device.id, csr_pem, max_validity=timedelta(days=91))
+        lambda: build_issued(registered_device.id, csr_pem, max_validity=timedelta(hours=25))
     )
     result = process_issuance_intent(
         tenant_id=tenant.id,
