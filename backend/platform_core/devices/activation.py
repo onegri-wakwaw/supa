@@ -24,7 +24,7 @@ from ..models import DeviceCredential, DeviceCredentialStatus, TenantStatus
 from ..tenants.services import tenant_database_scope
 from .enrollment import ENROLLMENT_ELIGIBLE_LIFECYCLE_STATUSES, validate_issued_certificate_profile
 from .models import DeviceAssignmentStatus, DeviceIssuanceIntent, EnrollmentIntentStatus
-from .services import _get_active_assignment
+from .services import _get_active_assignment, get_assigned_device
 
 
 def _matches_intent(*, credential: DeviceCredential, intent: DeviceIssuanceIntent, device_id) -> None:
@@ -64,31 +64,35 @@ def activate_issued_device_credential(
     if tenant.status != TenantStatus.ACTIVE:
         raise ValidationError("Credentials can only be activated for an active tenant.")
     with tenant_database_scope(tenant.id):
-        filters = {
-            "pk": credential_id,
-            "device__assignments__tenant": tenant,
-            "device__assignments__status": DeviceAssignmentStatus.ACTIVE,
-        }
-        if device_id is not None:
-            filters["device_id"] = device_id
-        credential = (
-            DeviceCredential.objects.select_for_update(of=("self",))
-            .select_related("device")
-            .filter(**filters)
-            .first()
-        )
-        if credential is None:
-            raise DeviceCredential.DoesNotExist(
-                "Device credential is unavailable in this tenant."
+        # Global lock order: Device -> active Assignment -> Credential -> IssuanceIntent.
+        # Assignment release/reassignment follows the same order, preventing a
+        # credential/assignment lock cycle under concurrent activation.
+        if device_id is None:
+            candidate = (
+                DeviceCredential.objects.filter(pk=credential_id)
+                .values_list("device_id", flat=True)
+                .first()
             )
-
-        device = credential.device
+            if candidate is None:
+                raise DeviceCredential.DoesNotExist("Device credential is unavailable.")
+            device_id = candidate
+        device = get_assigned_device(device_id=device_id, tenant=tenant, for_update=True)
         if device.lifecycle_status not in ENROLLMENT_ELIGIBLE_LIFECYCLE_STATUSES:
             raise ValidationError("Credentials cannot be activated for a suspended, revoked, or retired device.")
 
         assignment = _get_active_assignment(device_id=device.id, tenant=tenant)
         if assignment is None or assignment.status != DeviceAssignmentStatus.ACTIVE:
             raise PermissionDenied("The credential's device is not assigned to this tenant.")
+
+        credential = (
+            DeviceCredential.objects.select_for_update(of=("self",))
+            .filter(pk=credential_id, device_id=device.id)
+            .first()
+        )
+        if credential is None:
+            raise DeviceCredential.DoesNotExist(
+                "Device credential is unavailable in this tenant."
+            )
 
         if credential.status == DeviceCredentialStatus.REVOKED or credential.revoked_at is not None:
             raise ValidationError("A revoked certificate cannot be activated.")
