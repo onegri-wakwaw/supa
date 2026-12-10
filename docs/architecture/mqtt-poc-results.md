@@ -57,7 +57,7 @@ M5.2.0 does **not** implement or prove production synchronization between Mosqui
 - production publisher identities must be tenant-scoped or otherwise constrained by the backend's explicit authorization. The broad platform publisher ACL in this POC is a test-only service principal, not a production tenant permission template;
 - ACL/CRL propagation latency and recovery behavior must have a measured operational bound.
 
-An ACL reload prevents an existing session from using revoked topic permissions, but does not itself disconnect the TCP/MQTT session. The POC verifies that an already-established subscription stops receiving messages. If a future security requirement mandates immediate connection termination, add and test a separate session-kick mechanism.
+An ACL reload prevents an existing session from using revoked topic permissions, but does not itself disconnect the TCP/MQTT session. The M5.2.0 POC verified that an already-established subscription stops receiving messages. The A3 POC added and tested a separate session-kick mechanism as described below.
 
 CRL rejection was tested for a new connection after broker restart. Hot-reloading a changed CRL without restart was **not** tested. Do not claim immediate CRL propagation until that behavior or an alternative revocation mechanism is verified.
 
@@ -67,12 +67,21 @@ CRL rejection was tested for a new connection after broker restart. Hot-reloadin
 
 The disposable broker harness now seeds a fresh SQLite Registry with synthetic active tenants, assignments, and credentials; it obtains device ACLs from this renderer and composes them with a separate test-only service ACL. It tests broker delivery/isolation and verifies that Registry credential revocation followed by ACL re-render and SIGHUP removes an existing subscription's access. This is a synthetic end-to-end software POC, not a production Registry-to-Mosquitto publisher, atomic/monitored synchronization path, or hardware enrollment path. Certificate profile validation is run against both disposable device certificates, including P-256 key, exact SUPA URI SAN, clientAuth-only EKU, digitalSignature-only KeyUsage, key/CSR match, and trust-chain checks. Keys/CSRs are synthetic host artifacts, not ESP32 enrollment artifacts.
 
+## M5.2.1-A3 R1/R3 closure slice
+
+The A3 POC closes the two software blockers that prevented a limited physical session:
+
+- **R1 activation:** `activate_issued_device_credential` and its API/management-command entry points require the exact `BOUND` issuance intent, re-verify the stored leaf and chain against the pinned step-ca root, re-validate certificate profile and CSR key binding, and compare fingerprint, serial, issuer, validity, tenant, device, and active assignment. Positive, negative, replay, tenant-isolation, tampered-intent, and failure-recovery tests pass.
+- **R3 revocation:** the broker plugin registers `MOSQ_EVT_TICK`, revalidates each connected client certificate fingerprint every second, and force-disconnects clients whose fingerprint is no longer in the ACTIVE binding map or whose certificate is expired. A broker-side synchronizer renders the live ACTIVE ACL/bindings, atomically replaces the files, and sends `SIGHUP`. The plugin also expires a stale authorization cache and fails closed, so a stopped synchronizer or failed render cannot preserve revoked access.
+
+The disposable harness now runs **22 checks**, including active-session termination timing, reconnect denial, malformed-map fail-closed behavior, broker restart with revoked bindings, and stale-cache fail-closed behavior. In the observed run, an established session was disconnected about 1.2 seconds after the revocation reload; the malformed reload failed closed in tens of milliseconds; and stale-cache expiry disconnected an otherwise valid client without a reload. These measurements are synthetic software evidence, not the physical ESP32 timing result.
+
 ## Not covered
 
-- Django Registry-to-broker synchronization or authorization-cache outage behavior;
-- actual lifecycle-event synchronization for suspension, release, and reassignment;
+- Django Registry-to-broker synchronization or authorization-cache outage behavior in production (A3 covers an isolated periodic synchronizer and bounded fail-closed cache);
+- actual lifecycle-event synchronization for suspension, release, and reassignment in production;
 - CA software, root/intermediate key custody, enrollment bootstrap, or certificate renewal;
-- hot CRL reload, OCSP, or a production revocation-latency objective;
+- hot CRL reload, OCSP, or a production revocation-latency objective (A3 measures the POC binding/tick path);
 - hardware-backed private keys and ESP32 TLS interoperability;
 - production Registry-to-broker publishing, atomic synchronization, monitoring, and recovery;
 - production load, availability, backup/restore, or broker failover;

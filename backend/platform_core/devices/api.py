@@ -1,3 +1,5 @@
+import os
+from pathlib import Path
 from uuid import UUID
 
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied as DjangoPermissionDenied
@@ -24,12 +26,14 @@ from ..models import (
 )
 from ..pagination import DefaultPageNumberPagination
 from ..tenants.services import tenant_database_scope
+from .activation import activate_issued_device_credential
 from .credentials import attach_device_credential, revoke_device_credential
 from .permissions import CanManageTenantDevices
 from .serializers import (
     DeviceAssignmentSerializer,
     DeviceCapabilitySerializer,
     DeviceCapabilityUpdateSerializer,
+    DeviceCredentialActivateSerializer,
     DeviceCredentialAttachSerializer,
     DeviceCredentialSerializer,
     DeviceMetadataUpdateSerializer,
@@ -38,6 +42,7 @@ from .serializers import (
     DeviceSerializer,
     PlatformDeviceRegistrySerializer,
 )
+from .step_ca import StepCaTrustVerifier
 from .services import (
     get_assigned_device,
     list_assigned_devices,
@@ -80,6 +85,12 @@ class IdempotencyConflict(APIException):
     status_code = 409
     default_detail = "An operation with this idempotency key is still processing."
     default_code = "idempotency_conflict"
+
+
+class ActivationTrustRootUnavailable(APIException):
+    status_code = 503
+    default_detail = "The pinned certificate trust root is not configured."
+    default_code = "activation_trust_root_unavailable"
 
 
 def _correlation_id(request):
@@ -380,6 +391,47 @@ class DeviceCredentialRevokeView(APIView):
                     device_id=device_id,
                     credential_id=credential_id,
                     correlation_id=_correlation_id(request),
+                )
+            ).data,
+            response_status=status.HTTP_200_OK,
+        )
+
+
+class DeviceCredentialActivateView(APIView):
+    permission_classes = [IsAuthenticated, CanManageTenantDevices]
+
+    @extend_schema(
+        operation_id="device_credentials_activate",
+        request=DeviceCredentialActivateSerializer,
+        responses=DeviceCredentialSerializer,
+        parameters=[_IDEMPOTENCY_HEADER],
+    )
+    def post(self, request, device_id, credential_id):
+        serializer = DeviceCredentialActivateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        root_path = Path(os.environ.get("SUPA_STEP_CA_ROOT_CERTIFICATE", ""))
+        if not root_path.is_file():
+            raise ActivationTrustRootUnavailable()
+        verifier = StepCaTrustVerifier(root_path)
+        tenant = request.tenant
+        return _idempotent_response(
+            request=request,
+            tenant=tenant,
+            payload=_write_payload(
+                request,
+                device_id=str(device_id),
+                credential_id=str(credential_id),
+                intent_id=str(serializer.validated_data["intent_id"]),
+            ),
+            callback=lambda: DeviceCredentialSerializer(
+                activate_issued_device_credential(
+                    credential_id=credential_id,
+                    tenant=tenant,
+                    intent_id=serializer.validated_data["intent_id"],
+                    verifier=verifier,
+                    actor=request.user,
+                    correlation_id=_correlation_id(request),
+                    device_id=device_id,
                 )
             ).data,
             response_status=status.HTTP_200_OK,

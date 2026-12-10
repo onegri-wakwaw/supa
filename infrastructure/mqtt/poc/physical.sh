@@ -9,6 +9,8 @@ PORT="${MQTT_POC_PORT:-18883}"
 SERVER_NAME="${MQTT_POC_SERVER_NAME:-mqtt-poc.home.arpa}"
 STATE_DIR="${MQTT_POC_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/supa/mqtt-a3-physical}"
 BROKER_DIR="$STATE_DIR/broker"
+AUTHORIZATION_TTL_SECONDS="${MQTT_POC_AUTHORIZATION_TTL_SECONDS:-60}"
+AUTHORIZATION_SYNC_SECONDS="${MQTT_POC_AUTHORIZATION_SYNC_SECONDS:-5}"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || fail "missing command: $1"; }
@@ -31,6 +33,10 @@ common_preflight() {
   [[ "$MQTT_POC_TENANT_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]] || fail "tenant ID must be canonical UUID"
   [[ "$SERVER_NAME" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || fail "invalid broker DNS name"
   [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( PORT > 0 && PORT < 65536 )) || fail "invalid broker port"
+  [[ "$AUTHORIZATION_TTL_SECONDS" =~ ^[0-9]+$ ]] && (( AUTHORIZATION_TTL_SECONDS >= 1 && AUTHORIZATION_TTL_SECONDS <= 86400 )) \
+    || fail "invalid authorization TTL"
+  [[ "$AUTHORIZATION_SYNC_SECONDS" =~ ^[0-9]+$ ]] && (( AUTHORIZATION_SYNC_SECONDS >= 1 && AUTHORIZATION_SYNC_SECONDS <= 300 )) \
+    || fail "invalid authorization sync interval"
   ip -o -4 addr show | awk '{print $4}' | cut -d/ -f1 | grep -Fxq "$MQTT_POC_BIND_ADDRESS" \
     || fail "MQTT_POC_BIND_ADDRESS is not assigned to a local IPv4 interface"
   getent ahostsv4 "$SERVER_NAME" | awk '{print $1}' | sort -u | grep -Fxq "$MQTT_POC_BIND_ADDRESS" \
@@ -136,6 +142,7 @@ EOF
   docker run --rm --user 0:0 -v "$BROKER_DIR:/mosquitto/poc" --entrypoint /bin/sh "$IMAGE" \
     -c 'chown 1883:1883 /mosquitto/poc/server.key /mosquitto/poc/aclfile /mosquitto/poc/cert_bindings && chmod 0600 /mosquitto/poc/server.key /mosquitto/poc/aclfile /mosquitto/poc/cert_bindings'
   docker run -d --name "$CONTAINER" --restart unless-stopped \
+    --env "SUPA_MQTT_AUTHORIZATION_TTL_SECONDS=$AUTHORIZATION_TTL_SECONDS" \
     --publish "$MQTT_POC_BIND_ADDRESS:$PORT:18883/tcp" \
     --volume "$BROKER_DIR:/mosquitto/poc:ro" \
     "$IMAGE" /usr/sbin/mosquitto -c /mosquitto/poc/mosquitto.conf >/dev/null
@@ -160,9 +167,32 @@ EOF
   cat "$STATE_DIR/endpoint.txt"
   echo "Broker server CA for helper --broker-ca: $BROKER_DIR/server-ca.crt"
   echo "Pinned step-ca client trust root: $BROKER_DIR/step-ca-root.crt"
-  echo "Next: run A3 helper with --public-material-dir and --wait-for-broker, then physical.sh bind."
+  echo "Next: run A3 helper with --public-material-dir and --wait-for-broker, activate the issued credential, then physical.sh bind."
   echo "No firewall/DNS changes were made. Restrict TCP/$PORT to the isolated lab network and resolve $SERVER_NAME to $MQTT_POC_BIND_ADDRESS."
 }
+install_and_reload_authorization() {
+  local next_acl="$BROKER_DIR/aclfile.next" next_bindings="$BROKER_DIR/cert_bindings.next"
+  [[ ! -e "$next_acl" && ! -e "$next_bindings" ]] || fail "stale .next files exist; inspect broker state manually"
+  if ! python3 "$ROOT/infrastructure/mqtt/poc/render_live_registry_acl.py" "$@" \
+      --acl-output "$next_acl" --bindings-output "$next_bindings"; then
+    rm -f "$next_acl" "$next_bindings"
+    fail "live Registry authorization render failed; broker state was not changed"
+  fi
+  if ! docker run --rm --user 0:0 -v "$BROKER_DIR:/mosquitto/poc" --entrypoint /bin/sh "$IMAGE" \
+      -c 'chown 1883:1883 /mosquitto/poc/aclfile.next /mosquitto/poc/cert_bindings.next && chmod 0600 /mosquitto/poc/aclfile.next /mosquitto/poc/cert_bindings.next'; then
+    rm -f "$next_acl" "$next_bindings"
+    fail "could not prepare rendered authorization files; broker state was not changed"
+  fi
+  mv "$next_acl" "$BROKER_DIR/aclfile"
+  mv "$next_bindings" "$BROKER_DIR/cert_bindings"
+  docker kill --signal HUP "$CONTAINER" >/dev/null
+  sleep 1
+  docker inspect -f '{{.State.Running}}' "$CONTAINER" | grep -q true || fail "broker stopped during authorization reload"
+  if docker logs --since 5s "$CONTAINER" 2>&1 | grep -Eiq "registry_cert_binding: (cannot open|malformed|invalid|map exceeds|out of memory)"; then
+    fail "Mosquitto reported a certificate-binding map reload error; preserve logs and inspect state"
+  fi
+}
+
 bind_device() {
   common_preflight
   [[ -n "${MQTT_POC_DEVICE_ID:-}" ]] || fail "MQTT_POC_DEVICE_ID is required"
@@ -179,33 +209,54 @@ bind_device() {
   [[ "$supplied_root" == "$stored_root" ]] || fail "bind step-ca root differs from broker's prepared client trust anchor"
   openssl verify -CAfile "$BROKER_DIR/step-ca-root.crt" -untrusted "$MQTT_POC_DEVICE_CHAIN" \
     "$MQTT_POC_DEVICE_CERT" >/dev/null || fail "device certificate chain does not validate to prepared step-ca root"
-  local next_acl="$BROKER_DIR/aclfile.next" next_bindings="$BROKER_DIR/cert_bindings.next"
-  [[ ! -e "$next_acl" && ! -e "$next_bindings" ]] || fail "stale .next files exist; inspect broker state manually"
-  python3 "$ROOT/infrastructure/mqtt/poc/render_live_registry_acl.py" \
+  install_and_reload_authorization \
     --tenant-id "$MQTT_POC_TENANT_ID" --device-id "$MQTT_POC_DEVICE_ID" \
-    --device-certificate "$MQTT_POC_DEVICE_CERT" \
-    --acl-output "$next_acl" --bindings-output "$next_bindings"
-  docker run --rm --user 0:0 -v "$BROKER_DIR:/mosquitto/poc" --entrypoint /bin/sh "$IMAGE" \
-    -c 'chown 1883:1883 /mosquitto/poc/aclfile.next /mosquitto/poc/cert_bindings.next && chmod 0600 /mosquitto/poc/aclfile.next /mosquitto/poc/cert_bindings.next'
-  mv "$next_acl" "$BROKER_DIR/aclfile"
-  mv "$next_bindings" "$BROKER_DIR/cert_bindings"
-  docker kill --signal HUP "$CONTAINER" >/dev/null
-  sleep 1
-  docker inspect -f '{{.State.Running}}' "$CONTAINER" | grep -q true || fail "broker stopped during authorization reload"
-  if docker logs --since 5s "$CONTAINER" 2>&1 | grep -Eiq "registry_cert_binding: (cannot open|malformed|invalid|map exceeds|out of memory)"; then
-    fail "Mosquitto reported a certificate-binding map reload error; preserve logs and inspect state"
-  fi
+    --device-certificate "$MQTT_POC_DEVICE_CERT"
+  [[ -s "$BROKER_DIR/cert_bindings" ]] || fail "no ACTIVE credential was bound; activate the issued credential first"
   cat > "$STATE_DIR/endpoint.txt" <<EOF
 broker_host=$MQTT_POC_BIND_ADDRESS
 broker_port=$PORT
 broker_server_name=$SERVER_NAME
 tenant_id=$MQTT_POC_TENANT_ID
 device_id=$MQTT_POC_DEVICE_ID
-status=bound-pending-credential
+status=bound-active-credential
 EOF
   chmod 0600 "$STATE_DIR/endpoint.txt"
-  echo "Live Registry PENDING credential fingerprint bound and broker ACL reloaded."
+  echo "Live Registry ACTIVE credential fingerprint bound and broker ACL reloaded."
   echo "The broker grants only the target device's own tenant/device topics."
+}
+
+sync_device_authorization() {
+  common_preflight
+  docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null | grep -q true || fail "physical broker is not running; run physical.sh prepare first"
+  [[ -s "$BROKER_DIR/step-ca-root.crt" ]] || fail "prepared broker trust root is missing"
+  install_and_reload_authorization --tenant-id "$MQTT_POC_TENANT_ID"
+  if [[ -s "$BROKER_DIR/cert_bindings" ]]; then
+    status_value="authorization-synchronized"
+  else
+    status_value="authorization-empty"
+  fi
+  cat > "$STATE_DIR/endpoint.txt" <<EOF
+broker_host=$MQTT_POC_BIND_ADDRESS
+broker_port=$PORT
+broker_server_name=$SERVER_NAME
+tenant_id=$MQTT_POC_TENANT_ID
+status=$status_value
+EOF
+  chmod 0600 "$STATE_DIR/endpoint.txt"
+  echo "Broker authorization reloaded from live Registry; revoked or expired sessions are disconnected within one second."
+}
+watch_authorization() {
+  common_preflight
+  echo "Watching live Registry authorization every ${AUTHORIZATION_SYNC_SECONDS}s (broker cache TTL ${AUTHORIZATION_TTL_SECONDS}s)."
+  echo "Revocations are applied automatically; stop with Ctrl-C."
+  trap 'echo "Authorization watch stopped."; exit 0' INT TERM
+  while true; do
+    if ! ( sync_device_authorization >/dev/null ); then
+      echo "WARNING: authorization sync failed; broker keeps the last atomic state and will fail closed when its cache expires." >&2
+    fi
+    sleep "$AUTHORIZATION_SYNC_SECONDS"
+  done
 }
 status() {
   need docker
@@ -232,7 +283,9 @@ usage() {
   cat <<'EOF'
 Usage:
   physical.sh prepare   # create server PKI/plugin and start deny-all persistent broker
-  physical.sh bind      # bind issued ESP32 certificate fingerprint and Registry ACL; SIGHUP reload
+  physical.sh bind      # bind an ACTIVE ESP32 credential and Registry ACL; SIGHUP reload
+  physical.sh sync      # re-render live ACTIVE authorization; disconnect revoked/expired sessions
+  physical.sh watch     # repeat sync every MQTT_POC_AUTHORIZATION_SYNC_SECONDS
   physical.sh status
   physical.sh stop
 
@@ -248,14 +301,29 @@ Additional bind environment:
   MQTT_POC_DEVICE_CHAIN  issued intermediate/root chain PEM from helper output
 
 Set DJANGO_DB_ENGINE=django.db.backends.postgresql and POSTGRES_APP_USER to the
-restricted, non-superuser, NOBYPASSRLS runtime role for bind. The script does not
-open firewall ports, alter DNS, modify Registry rows, or touch the ESP32.
+restricted, non-superuser, NOBYPASSRLS runtime role for bind/sync/watch. The script
+does not open firewall ports, alter DNS, modify Registry rows, or touch the ESP32.
 stop removes only the named broker container and retains private lab state.
+
+bind requires the issued credential to be ACTIVE. Activate it first with
+`python manage.py activate_device_credential --tenant-id ... --intent-id ...`.
+sync renders the whole tenant's current ACTIVE authorization;
+after a revocation it removes the fingerprint (denying reconnect) and the broker
+plugin disconnects any existing session on that fingerprint within 1 second.
+
+Run `physical.sh watch` while devices are connected. Each cycle re-renders the
+live ACTIVE authorization and atomically reloads the broker. With the default
+5-second sync interval and 1-second plugin tick, revocation reaches connected
+sessions in roughly 7 seconds. If the watcher or Registry is unavailable, the
+broker keeps the last atomic state only until MQTT_POC_AUTHORIZATION_TTL_SECONDS
+(default 60) expires, then disconnects every client and denies new connections.
 EOF
 }
 case "${1:-}" in
   prepare) prepare ;;
   bind) bind_device ;;
+  sync) sync_device_authorization ;;
+  watch) watch_authorization ;;
   status) status ;;
   stop) stop ;;
   *) usage; exit 2 ;;

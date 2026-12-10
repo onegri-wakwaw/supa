@@ -73,6 +73,10 @@ class DeviceCredentialAttachSerializer(RejectUnknownFieldsSerializer):
         return attrs
 
 
+class DeviceCredentialActivateSerializer(RejectUnknownFieldsSerializer):
+    intent_id = serializers.UUIDField()
+
+
 class DeviceCapabilityUpdateSerializer(RejectUnknownFieldsSerializer):
     capability_version = serializers.CharField(max_length=40, trim_whitespace=True)
     configuration = serializers.JSONField(required=False, default=dict)
@@ -158,6 +162,8 @@ class DeviceAssignmentSerializer(serializers.ModelSerializer):
 
 
 class DeviceCredentialSerializer(serializers.ModelSerializer):
+    device_id = serializers.UUIDField(read_only=True)
+
     class Meta:
         model = DeviceCredential
         fields = (

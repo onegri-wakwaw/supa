@@ -1,6 +1,6 @@
 # M5.2.0 M5.2.1-A3 Mosquitto mTLS and ACL proof of concept
 
-This disposable proof of concept validates the broker behavior needed before production integration. It does not provision real devices, connect to the SUPA Device Registry, or use production CA material.
+This disposable proof of concept validates the broker behavior needed before production integration. Its synthetic harness does not use production CA material or real devices; the separate persistent physical A3 mode below reads ACTIVE authorization from the live Registry.
 
 ## Requirements
 
@@ -28,6 +28,9 @@ The harness pins the test broker image to `eclipse-mosquitto:2.1.4-alpine`. Over
 7. Cross-device/cross-tenant publish and subscription attempts do not deliver messages; the backend publisher can send command/configuration messages but cannot publish telemetry.
 8. A CA-revoked certificate is rejected on a new TLS connection after the broker loads the updated CRL.
 9. Revoking a device credential in the disposable Registry, re-rendering both the ACL and certificate-binding map through the production renderer, and sending SIGHUP removes the binding and revokes an already-established subscription without restarting the broker.
+10. The broker plugin revalidates connected certificate fingerprints on a one-second tick and force-disconnects a revoked or expired client. The harness measures termination from the revocation reload and asserts it is under 60 seconds.
+11. A malformed binding map reload fails closed, disconnects already-authenticated clients, and denies new connections.
+12. A broker restart with the revoked-state map preserves deny-by-default, and an expired authorization cache disconnects otherwise valid clients and denies new connections without any reload.
 
 All certificates, keys, CRLs, ACLs, bindings, and broker state are generated in a temporary directory and removed on exit. The private keys are disposable test fixtures only. Both device certificate fixtures are P-256, carry the exact `urn:supa:device:{device_uuid}` URI SAN, match their CSRs, and are validated against the temporary test CA for clientAuth-only EKU, digitalSignature-only KeyUsage, and a maximum 90-day validity window before broker startup. They remain host-generated test credentials; this does not prove firmware CSR use or ESP32 TLS interoperability.
 
@@ -36,7 +39,7 @@ All certificates, keys, CRLs, ACLs, bindings, and broker state are generated in 
 - The plugin in `plugin/` is isolated proof-of-concept code, not a production authentication plugin. It demonstrates that Mosquitto 2.1 exposes the client certificate to an auth plugin and that the Registry fingerprint map can be enforced before ACL evaluation.
 - The POC uses Mosquitto's ACL-file plugin (`/usr/lib/mosquitto_acl_file.so`) and verifies SIGHUP reload plus existing-subscription revalidation on the pinned image. The plugin is the preferred 2.1+ replacement for the legacy `acl_file` directive.
 - The test's platform publisher is a privileged service principal with message-type-limited ACLs. Its fixture certificate fingerprint is added to the same binding map in the harness; production service identity and authorization still belong to SUPA's backend.
-- CRL rejection is tested for a new TLS handshake; active-session authorization is tested by revoking the fixture credential in the disposable Registry and reloading the Registry-rendered ACL and bindings. Production CA/CRL management, a reviewed broker auth plugin, an atomic/monitored Registry-to-Mosquitto publisher, and broker authorization synchronization are not implemented.
+- CRL rejection is tested for a new TLS handshake. Active-session authorization is tested by revoking the fixture credential in the disposable Registry, reloading the Registry-rendered ACL and bindings, and letting the plugin tick disconnect the stale session. Production CA/CRL management, a reviewed production broker auth plugin, and a production Registry-to-Mosquitto publisher remain unimplemented. The physical harness provides a periodic Registry synchronizer and a bounded fail-closed authorization cache for the isolated A3 POC.
 - The binding map proves certificate serial/fingerprint authorization at the broker for this POC. It still consumes Registry state through the deterministic renderer used by backend tests; it is not a production Registry-to-Mosquitto publisher or end-to-end production synchronization path.
 - This does not prove high availability, production load capacity, ESP32 TLS interoperability, or certificate private-key protection on a specific hardware variant.
 
@@ -51,14 +54,22 @@ The existing `run.sh` remains the disposable synthetic host-only regression harn
 It starts on loopback, runs its checks, and removes temporary state. It is not the
 physical ESP32 broker.
 
+The physical A3 broker listens on **port 18883 over TLS/mTLS**
+(`require_certificate true`); `physical.sh` publishes it as
+`$MQTT_POC_BIND_ADDRESS:${MQTT_POC_PORT:-18883}:18883`. This is distinct from the
+repository's Compose **development** broker, which listens on **port 1883 as
+plaintext** with `allow_anonymous true` and must never be used for the A3 device
+session. The disposable `run.sh` harness also uses 18883, but only on loopback
+(`127.0.0.1`), so it is not reachable from the ESP32.
+
 Use `physical.sh` as a separate persistent lab mode. It accepts the actual public
 leaf and intermediate chain returned by step-ca, validates the chain against the
 pinned step-ca root, validates the leaf identity/profile, and compares the exact SHA-256 fingerprint
-with the matching PENDING credential in the configured Device Registry. The A3
-proof deliberately uses a narrow pre-activation ACL because the enrollment
-workflow binds a new credential as PENDING until a trusted verification step
-activates it. This ACL grants only the tested device's own topic permissions; it
-does not activate the credential, create fixture rows, or mutate Registry data.
+with a matching ACTIVE credential in the configured Device Registry. The A3
+workflow activates a new credential only after the issuance intent is `BOUND` and
+the stored certificate is re-validated. The resulting ACL grants only the tested
+device's own topic permissions; it does not create fixture rows or mutate Registry
+data.
 
 The broker uses two independent trust directions:
 - Mosquitto trusts the step-ca root for ESP32 client certificates.
@@ -69,8 +80,9 @@ The broker uses two independent trust directions:
 - Linux host with Docker, OpenSSL, Python 3, `ip`, and Django/backend dependencies.
 - A private LAN IPv4 address assigned to the laptop.
 - A DNS name resolvable by the ESP32 to that LAN IP. mDNS is not assumed.
-- An active tenant/device assignment and matching, currently valid PENDING
-  credential in the Registry for the issued device leaf certificate.
+- An active tenant/device assignment and a `BOUND` issuance intent whose verified
+  public certificate has been activated as a currently valid ACTIVE credential in
+  the Registry for the issued device leaf certificate.
 - The public device leaf PEM, intermediate chain PEM, and pinned step-ca root PEM.
   Never supply or copy a device private key.
 - Django database environment variables pointing to the intended SUPA database.
@@ -151,7 +163,26 @@ enrollment token remain hidden TTY prompts, never CLI arguments or environment
 variables.
 
 While the helper is paused, use a second terminal with the same broker/Registry
-environment and set the two public material paths printed by the helper:
+environment and set the two public material paths printed by the helper. First
+process the exact intent printed by the helper, then activate the issued
+credential, then bind it:
+
+~~~bash
+# process-intent.sh prints the durable intent UUID; use that same value here.
+bash infrastructure/a3-lab/process-intent.sh <tenant-uuid> <intent-uuid>
+export SUPA_STEP_CA_ROOT_CERTIFICATE="$MQTT_POC_STEP_CA_ROOT"
+python backend/manage.py activate_device_credential \
+  --tenant-id <tenant-uuid> \
+  --intent-id <intent-uuid> \
+  --device-id "$MQTT_POC_DEVICE_ID"
+~~~
+
+Activation re-verifies the stored leaf/chain against the pinned step-ca root,
+re-validates the certificate profile and CSR key binding, and requires the
+intent, credential, device, tenant, active assignment, fingerprint, serial,
+issuer, and validity to match. It is idempotent and audited. The command derives
+the bound credential from the intent when `--credential-id` is omitted; never
+activate a credential whose intent is not `BOUND`.
 
 ~~~bash
 export MQTT_POC_DEVICE_CERT=/secure/lab/a3-public-material/device-leaf.pem
@@ -167,11 +198,24 @@ export MQTT_POC_DEVICE_ID=11111111-1111-4111-8111-111111111111
 bash infrastructure/mqtt/poc/physical.sh bind
 ~~~
 
-bind validates the chain to the same pinned step-ca root, checks the exact
-PENDING credential and assignment in the live PostgreSQL Registry using the
-configured POSTGRES_APP_USER role (NOSUPERUSER, NOBYPASSRLS), writes the
-device-only ACL/fingerprint map, and sends SIGHUP so Mosquitto reloads both.
-It does not activate the credential or change Registry rows.
+bind validates the chain to the same pinned step-ca root, checks the exact ACTIVE
+credential and assignment in the live PostgreSQL Registry using the configured
+POSTGRES_APP_USER role (NOSUPERUSER, NOBYPASSRLS), writes the device-only
+ACL/fingerprint map, and sends SIGHUP so Mosquitto reloads both.
+
+Start the bounded authorization synchronizer in a third terminal before the
+device connects:
+
+~~~bash
+bash infrastructure/mqtt/poc/physical.sh watch
+~~~
+
+With the default five-second sync interval and one-second plugin tick, a
+revocation reaches an established session in roughly seven seconds. If the
+synchronizer or Registry fails, the broker keeps the last atomic state only until
+`MQTT_POC_AUTHORIZATION_TTL_SECONDS` (default 60) expires, then disconnects all
+clients and denies new connections.
+
 
 Return to the helper terminal and press Enter only after bind reports success.
 The firmware session deadline is 180 seconds from CSR_READY, so keep the bind

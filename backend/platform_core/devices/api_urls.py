@@ -5,6 +5,7 @@ from .api import (
     DeviceAssignmentReleaseView,
     DeviceCapabilityListView,
     DeviceCapabilityUpdateView,
+    DeviceCredentialActivateView,
     DeviceCredentialListCreateView,
     DeviceCredentialRevokeView,
     DeviceDetailView,
@@ -65,6 +66,11 @@ urlpatterns = [
         "devices/<uuid:device_id>/credentials/",
         DeviceCredentialListCreateView.as_view(),
         name="device-credential-list-create",
+    ),
+    path(
+        "devices/<uuid:device_id>/credentials/<uuid:credential_id>/activate/",
+        DeviceCredentialActivateView.as_view(),
+        name="device-credential-activate",
     ),
     path(
         "devices/<uuid:device_id>/credentials/<uuid:credential_id>/revoke/",

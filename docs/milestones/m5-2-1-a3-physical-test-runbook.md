@@ -147,7 +147,7 @@ The old disposable run.sh trusts its synthetic fixture CA. physical.sh instead u
 
 ### 4.5 Registry fingerprint binding is synthetic
 
-The old disposable run.sh uses synthetic Device A/Device B fixtures. physical.sh validates the live step-ca leaf and reads the exact PENDING credential from the configured Registry, then creates a fingerprint-to-device binding and a narrowly scoped pre-activation ACL. The new ACL grants only that device's own tenant/device topics; it does not mark the credential ACTIVE or mutate Registry data.
+The old disposable run.sh uses synthetic Device A/Device B fixtures. physical.sh validates the live step-ca leaf, requires the issuance intent to be BOUND, and reads the exact ACTIVE credential (activated through `activate_device_credential`) from the configured Registry, then creates a fingerprint-to-device binding and a narrowly scoped ACTIVE ACL. The ACL grants only that device's own tenant/device topics; binding itself does not mutate Registry data.
 
 ### 4.6 Isolated backend HTTPS endpoint
 
@@ -199,21 +199,28 @@ across issuance and broker binding:
    issued public leaf/chain, writes those public files outside Git with mode 0600,
    and pauses. The device remains in the same live session with its private key
    in RAM.
-3. physical.sh bind validates the issued chain against the pinned step-ca root,
+3. The operator processes the exact intent and runs
+   `activate_device_credential`; activation requires the `BOUND` intent and
+   re-validates the pinned chain, certificate profile, and CSR key binding before
+   the credential becomes ACTIVE.
+4. physical.sh bind validates the issued chain against the pinned step-ca root,
    queries the configured PostgreSQL Registry using the explicit
-   POSTGRES_APP_USER role, and requires a matching currently valid PENDING
+   POSTGRES_APP_USER role, and requires a matching currently valid ACTIVE
    credential plus exact active tenant/device assignment. It writes the exact
-   fingerprint-to-device map and a narrow pre-activation ACL, then sends SIGHUP
-   so Mosquitto reloads both.
-4. Only after bind succeeds does the operator resume the helper. The ESP32 then
+   fingerprint-to-device map and a narrow ACTIVE ACL, then sends SIGHUP so
+   Mosquitto reloads both.
+5. `physical.sh watch` re-renders the live ACTIVE authorization every five
+   seconds. The broker plugin revalidates connected fingerprints every second
+   and force-disconnects revoked/expired sessions; a 60-second stale cache fails
+   closed if synchronization stops.
+6. Only after bind succeeds does the operator resume the helper. The ESP32 then
    receives the public chain, validates it against its retained key, and performs
    mTLS plus own-topic and cross-device/cross-tenant positive/negative tests.
 
-The pre-activation ACL grants only the target device's own telemetry/heartbeat/
-status publish and command/configuration subscribe permissions. It does not
-activate the Registry credential, modify Registry rows, create synthetic tenant
-or device records, open firewall ports, configure DNS, or operate the ESP32.
-The normal production ACL renderer remains ACTIVE-only.
+The ACTIVE ACL grants only the target device's own telemetry/heartbeat/status
+publish and command/configuration subscribe permissions. Activation and binding
+do not create synthetic tenant or device records, open firewall ports, configure
+DNS, or operate the ESP32.
 
 The Registry renderer requires PostgreSQL, an explicit POSTGRES_APP_USER, and
 a connected role that is not owner of the protected device tables, is neither superuser nor BYPASSRLS, and has row_security enabled; tenant and device row
@@ -309,7 +316,7 @@ Before physical A3:
 3. Confirm the broker trusts the pinned step-ca root and the helper's --broker-ca points to the generated broker server CA.
 4. Run the helper with --public-material-dir and --wait-for-broker. Do not close it or restart the board while the prompt is waiting.
 5. In a second terminal, run physical.sh bind with the emitted leaf/chain files and the restricted PostgreSQL runtime role.
-6. Confirm bind reports the PENDING credential fingerprint and successful SIGHUP reload before resuming the helper.
+6. Confirm the issuance intent is BOUND, `activate_device_credential` reported the ACTIVE credential, and bind reports that ACTIVE fingerprint plus a successful SIGHUP reload before resuming the helper.
 7. Keep broker logs and state restricted; sanitize evidence before export.
 
 The host-only 15-check test must retain its existing security meaning and continue passing after physical mode is added.

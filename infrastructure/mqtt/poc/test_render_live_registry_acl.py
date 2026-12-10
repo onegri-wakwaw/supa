@@ -1,11 +1,18 @@
-import os, tempfile, unittest, uuid
+import os
+import tempfile
+import unittest
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
-from render_live_registry_acl import physical_a3_acl_text, validate_live_device_certificate, write_private_file
+from render_live_registry_acl import (
+    require_active_binding,
+    validate_live_device_certificate,
+    write_private_file,
+)
 
 DEVICE = uuid.UUID("11111111-1111-4111-8111-111111111111")
 FINGERPRINT = "a" * 64
@@ -56,14 +63,18 @@ class LiveRegistryMaterialTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, "URI SAN"):
                 validate_live_device_certificate(self.write_cert(make_certificate(extra_san=True), directory), DEVICE)
-    def test_physical_acl_grants_only_the_device_own_topics(self):
-        tenant = uuid.UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
-        acl = physical_a3_acl_text(tenant, DEVICE)
-        self.assertIn(f"user {DEVICE}", acl)
-        self.assertIn(f"topic write platform/{tenant}/devices/{DEVICE}/telemetry", acl)
-        self.assertIn(f"topic read platform/{tenant}/devices/{DEVICE}/command", acl)
-        self.assertNotIn("other-tenant", acl)
-        self.assertNotIn("other-device", acl)
+    def test_active_binding_accepts_exact_fingerprint(self):
+        bindings = f"{FINGERPRINT} {DEVICE}\n"
+        require_active_binding(bindings, FINGERPRINT, DEVICE)
+
+    def test_active_binding_rejects_missing_or_pending_fingerprint(self):
+        with self.assertRaisesRegex(ValueError, "ACTIVE Registry credential"):
+            require_active_binding("", FINGERPRINT, DEVICE)
+
+    def test_active_binding_rejects_fingerprint_for_another_device(self):
+        bindings = f"{FINGERPRINT} {DEVICE}\n"
+        with self.assertRaisesRegex(ValueError, "ACTIVE Registry credential"):
+            require_active_binding(bindings, FINGERPRINT, uuid.uuid4())
     def test_private_output_mode(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "aclfile"

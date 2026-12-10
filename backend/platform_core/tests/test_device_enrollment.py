@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import timedelta
 import hashlib
+from io import StringIO
 import threading
 import uuid
 
@@ -11,10 +12,13 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.management import call_command
 from django.db import close_old_connections, connections
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from platform_core.devices.activation import activate_issued_device_credential
+from platform_core.devices.credentials import revoke_device_credential
 from platform_core.devices.enrollment import (
     DefinitiveIssuerRejection,
     IssuedCertificate,
@@ -29,6 +33,7 @@ from platform_core.devices.enrollment import (
     submit_enrollment_csr,
     validate_device_csr,
 )
+from platform_core.devices.mqtt_acl import render_mqtt_device_certificate_bindings
 from platform_core.devices.models import (
     DeviceCredential,
     DeviceCredentialStatus,
@@ -37,7 +42,8 @@ from platform_core.devices.models import (
     DeviceLifecycleStatus,
     EnrollmentIntentStatus,
 )
-from platform_core.devices.services import register_device
+from platform_core.devices.services import register_device, transition_device_lifecycle
+from platform_core.devices.step_ca import StepCaTrustVerifier
 from platform_core.models import (
     AuditEvent,
     Membership,
@@ -1419,3 +1425,338 @@ def test_issuer_exception_does_not_leak_exception_text_to_state(
     assert result.status == EnrollmentIntentStatus.UNKNOWN
     assert result.last_error_code == "issuer_transport_or_internal_error"
     assert "synthetic" not in result.last_error_code
+
+
+# ---------------------------------------------------------------------------
+# Credential activation (R1): activation is bound to a verified issuance intent
+# ---------------------------------------------------------------------------
+
+
+def _write_root(root, tmp_path):
+    path = tmp_path / f"activation-root-{uuid.uuid4().hex}.pem"
+    path.write_bytes(root.public_bytes(serialization.Encoding.PEM))
+    return path
+
+
+def _issue_and_bind(*, tenant, registered_device, enrollment_context, certificate_material, csr_pem=None):
+    _authorization, _token, submitted_csr, intent = enrollment_context
+    root, build_issued = certificate_material
+    effective_csr = csr_pem or submitted_csr
+    issuer = FakeIssuer(lambda: build_issued(registered_device.id, effective_csr))
+    result = process_issuance_intent(
+        tenant_id=tenant.id,
+        intent_id=intent.id,
+        issuer=issuer,
+        verifier=FakeChainVerifier(root),
+    )
+    assert result.status == EnrollmentIntentStatus.BOUND
+    credential = DeviceCredential.objects.get(pk=result.bound_credential_id)
+    assert credential.status == DeviceCredentialStatus.PENDING
+    return result, credential, root
+
+
+def test_activation_requires_exact_bound_intent_and_is_idempotent(
+    platform_admin, tenant, registered_device, enrollment_context, certificate_material, tmp_path
+):
+    result, credential, root = _issue_and_bind(
+        tenant=tenant,
+        registered_device=registered_device,
+        enrollment_context=enrollment_context,
+        certificate_material=certificate_material,
+    )
+    verifier = StepCaTrustVerifier(_write_root(root, tmp_path))
+
+    activated = activate_issued_device_credential(
+        credential_id=credential.id,
+        tenant=tenant,
+        intent_id=result.id,
+        verifier=verifier,
+        actor=platform_admin,
+    )
+    assert activated.status == DeviceCredentialStatus.ACTIVE
+    audit = AuditEvent.objects.filter(
+        tenant=tenant,
+        action="device.credential.activated",
+        resource_id=str(credential.id),
+    )
+    assert audit.count() == 1
+    assert audit.get().metadata["intent_id"] == str(result.id)
+
+    transition_device_lifecycle(
+        actor=platform_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        target_status=DeviceLifecycleStatus.PROVISIONING,
+    )
+    transition_device_lifecycle(
+        actor=platform_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        target_status=DeviceLifecycleStatus.ACTIVE,
+    )
+    bindings = render_mqtt_device_certificate_bindings(tenant=tenant)
+    assert f"{credential.certificate_fingerprint} {registered_device.id}" in bindings
+
+    # Replaying the same activation is idempotent and does not duplicate audit.
+    replay = activate_issued_device_credential(
+        credential_id=credential.id,
+        tenant=tenant,
+        intent_id=result.id,
+        verifier=verifier,
+        actor=platform_admin,
+    )
+    assert replay.status == DeviceCredentialStatus.ACTIVE
+    assert (
+        AuditEvent.objects.filter(
+            tenant=tenant,
+            action="device.credential.activated",
+            resource_id=str(credential.id),
+        ).count()
+        == 1
+    )
+
+
+def test_activation_rejects_wrong_intent_and_tampered_certificate(
+    platform_admin, tenant, registered_device, enrollment_context, certificate_material, tmp_path
+):
+    from platform_core.devices.enrollment import create_enrollment_authorization, submit_enrollment_csr
+
+    result, credential, root = _issue_and_bind(
+        tenant=tenant,
+        registered_device=registered_device,
+        enrollment_context=enrollment_context,
+        certificate_material=certificate_material,
+    )
+    verifier = StepCaTrustVerifier(_write_root(root, tmp_path))
+
+    # A second, independent intent for the same device cannot activate the first
+    # credential even though both are validly bound.
+    _second_authorization, second_token = create_enrollment_authorization(
+        actor=platform_admin,
+        tenant_id=tenant.id,
+        device_id=registered_device.id,
+        idempotency_key=f"activation-second-{uuid.uuid4()}",
+    )
+    _key, second_csr = make_csr(registered_device.id)
+    second_intent, _created = submit_enrollment_csr(
+        token=second_token,
+        idempotency_key=f"activation-second-submit-{uuid.uuid4()}",
+        csr_pem=second_csr,
+    )
+    _root2, build_issued = certificate_material
+    second_result = process_issuance_intent(
+        tenant_id=tenant.id,
+        intent_id=second_intent.id,
+        issuer=FakeIssuer(lambda: build_issued(registered_device.id, second_csr)),
+        verifier=FakeChainVerifier(root),
+    )
+    assert second_result.status == EnrollmentIntentStatus.BOUND
+    with pytest.raises(ValidationError, match="not the artifact bound"):
+        activate_issued_device_credential(
+            credential_id=credential.id,
+            tenant=tenant,
+            intent_id=second_intent.id,
+            verifier=verifier,
+        )
+
+    # Tampering with the stored leaf must fail key/fingerprint re-validation.
+    _root2, build_issued = certificate_material
+    _other_key, other_csr = make_csr(registered_device.id)
+    tampered = build_issued(registered_device.id, other_csr)
+    intent = DeviceIssuanceIntent.objects.get(pk=result.id)
+    intent.issued_certificate_pem = tampered.certificate_pem.decode("ascii")
+    intent.save(update_fields=("issued_certificate_pem",))
+    with pytest.raises(ValidationError):
+        activate_issued_device_credential(
+            credential_id=credential.id,
+            tenant=tenant,
+            intent_id=result.id,
+            verifier=verifier,
+        )
+    credential.refresh_from_db()
+    assert credential.status == DeviceCredentialStatus.PENDING
+
+
+def test_activation_rejects_revoked_expired_quarantined_and_foreign_tenant(
+    platform_admin, tenant, registered_device, enrollment_context, certificate_material, tmp_path
+):
+    result, credential, root = _issue_and_bind(
+        tenant=tenant,
+        registered_device=registered_device,
+        enrollment_context=enrollment_context,
+        certificate_material=certificate_material,
+    )
+    verifier = StepCaTrustVerifier(_write_root(root, tmp_path))
+
+    # Foreign tenant cannot resolve the credential at all.
+    foreign = Tenant.objects.create(
+        name="Activation Foreign Tenant",
+        slug=f"activation-foreign-{uuid.uuid4().hex[:8]}",
+        status=TenantStatus.ACTIVE,
+    )
+    with pytest.raises(DeviceCredential.DoesNotExist):
+        activate_issued_device_credential(
+            credential_id=credential.id,
+            tenant=foreign,
+            intent_id=result.id,
+            verifier=verifier,
+        )
+
+    # Expired Registry metadata is rejected before any certificate mutation.
+    now = timezone.now()
+    original_valid_from = credential.valid_from
+    original_expires_at = credential.expires_at
+    credential.valid_from = now - timedelta(days=2)
+    credential.expires_at = now - timedelta(days=1)
+    credential.save(update_fields=("valid_from", "expires_at"))
+    with pytest.raises(ValidationError, match="currently valid"):
+        activate_issued_device_credential(
+            credential_id=credential.id,
+            tenant=tenant,
+            intent_id=result.id,
+            verifier=verifier,
+        )
+
+    credential.refresh_from_db()
+    credential.valid_from = original_valid_from
+    credential.expires_at = original_expires_at
+    credential.save(update_fields=("valid_from", "expires_at"))
+
+    intent = DeviceIssuanceIntent.objects.get(pk=result.id)
+    intent.status = EnrollmentIntentStatus.QUARANTINED
+    intent.save(update_fields=("status",))
+    with pytest.raises(ValidationError, match="fully bound"):
+        activate_issued_device_credential(
+            credential_id=credential.id,
+            tenant=tenant,
+            intent_id=result.id,
+            verifier=verifier,
+        )
+    intent.status = EnrollmentIntentStatus.BOUND
+    intent.save(update_fields=("status",))
+
+    revoked = revoke_device_credential(
+        actor=platform_admin,
+        tenant=tenant,
+        device_id=registered_device.id,
+        credential_id=credential.id,
+    )
+    assert revoked.status == DeviceCredentialStatus.REVOKED
+    with pytest.raises(ValidationError, match="revoked"):
+        activate_issued_device_credential(
+            credential_id=credential.id,
+            tenant=tenant,
+            intent_id=result.id,
+            verifier=verifier,
+        )
+
+
+def test_activation_api_requires_trust_root_permission_and_tenant_scope(
+    platform_admin, tenant_admin, tenant, registered_device, enrollment_context,
+    certificate_material, tmp_path, monkeypatch
+):
+    result, credential, root = _issue_and_bind(
+        tenant=tenant,
+        registered_device=registered_device,
+        enrollment_context=enrollment_context,
+        certificate_material=certificate_material,
+    )
+    root_path = _write_root(root, tmp_path)
+    client = APIClient()
+    client.force_login(tenant_admin)
+    url = (
+        f"/api/v1/devices/{registered_device.id}/credentials/{credential.id}/activate/"
+    )
+    headers = {"HTTP_X_TENANT_SLUG": tenant.slug, "HTTP_IDEMPOTENCY_KEY": "activation-api-1"}
+    payload = {"intent_id": str(result.id)}
+
+    monkeypatch.delenv("SUPA_STEP_CA_ROOT_CERTIFICATE", raising=False)
+    unavailable = client.post(url, payload, format="json", **headers)
+    assert unavailable.status_code == 503
+
+    monkeypatch.setenv("SUPA_STEP_CA_ROOT_CERTIFICATE", str(root_path))
+    first = client.post(url, payload, format="json", **headers)
+    assert first.status_code == 200
+    assert first.data["status"] == DeviceCredentialStatus.ACTIVE
+    replay = client.post(url, payload, format="json", **headers)
+    assert replay.status_code == 200
+    assert replay.data["id"] == first.data["id"]
+
+    other_tenant = Tenant.objects.create(
+        name="Activation API Other Tenant",
+        slug=f"activation-api-other-{uuid.uuid4().hex[:8]}",
+        status=TenantStatus.ACTIVE,
+    )
+    cross = APIClient()
+    cross.force_login(platform_admin)
+    cross_response = cross.post(
+        url,
+        payload,
+        format="json",
+        HTTP_X_TENANT_SLUG=other_tenant.slug,
+        HTTP_IDEMPOTENCY_KEY="activation-api-cross-1",
+    )
+    assert cross_response.status_code in {403, 404}
+
+
+def test_activation_command_derives_the_bound_credential(
+    tenant, registered_device, enrollment_context, certificate_material, tmp_path, monkeypatch
+):
+    result, credential, root = _issue_and_bind(
+        tenant=tenant,
+        registered_device=registered_device,
+        enrollment_context=enrollment_context,
+        certificate_material=certificate_material,
+    )
+    monkeypatch.setenv("SUPA_STEP_CA_ROOT_CERTIFICATE", str(_write_root(root, tmp_path)))
+    output = StringIO()
+    call_command(
+        "activate_device_credential",
+        "--tenant-id",
+        str(tenant.id),
+        "--intent-id",
+        str(result.id),
+        "--device-id",
+        str(registered_device.id),
+        stdout=output,
+    )
+    credential.refresh_from_db()
+    assert credential.status == DeviceCredentialStatus.ACTIVE
+    assert f"credential_id={credential.id}" in output.getvalue()
+
+
+def test_activation_command_rejects_unbound_intent(
+    platform_admin, tenant, registered_device, enrollment_context, certificate_material, tmp_path, monkeypatch
+):
+    from django.core.management.base import CommandError
+
+    from platform_core.devices.enrollment import create_enrollment_authorization, submit_enrollment_csr
+
+    _result, _credential, root = _issue_and_bind(
+        tenant=tenant,
+        registered_device=registered_device,
+        enrollment_context=enrollment_context,
+        certificate_material=certificate_material,
+    )
+    _authorization, token = create_enrollment_authorization(
+        actor=platform_admin,
+        tenant_id=tenant.id,
+        device_id=registered_device.id,
+        idempotency_key=f"activation-command-unbound-{uuid.uuid4()}",
+    )
+    _key, csr_pem = make_csr(registered_device.id)
+    unbound_intent, _created = submit_enrollment_csr(
+        token=token,
+        idempotency_key=f"activation-command-unbound-submit-{uuid.uuid4()}",
+        csr_pem=csr_pem,
+    )
+    monkeypatch.setenv("SUPA_STEP_CA_ROOT_CERTIFICATE", str(_write_root(root, tmp_path)))
+    with pytest.raises(CommandError, match="no bound credential"):
+        call_command(
+            "activate_device_credential",
+            "--tenant-id",
+            str(tenant.id),
+            "--intent-id",
+            str(unbound_intent.id),
+            stdout=StringIO(),
+        )

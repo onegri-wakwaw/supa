@@ -1,0 +1,19 @@
+[Unit]
+Description=SUPA A3 physical MQTT broker DOCKER-USER firewall restrictions
+Documentation=file:/mnt/data/Dataku/Coding/Python/supa/infrastructure/mqtt/poc/broker-firewall.sh
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=A3_BROKER_BIND_IP=192.168.1.8
+Environment=A3_BROKER_BIND_IF=wlan0
+Environment=A3_BROKER_LAN_CIDR=192.168.1.0/24
+Environment=A3_BROKER_PORT=18883
+ExecStart=/usr/local/sbin/supa-a3-broker-firewall.sh apply
+ExecStop=/usr/local/sbin/supa-a3-broker-firewall.sh remove
+
+[Install]
+WantedBy=multi-user.target

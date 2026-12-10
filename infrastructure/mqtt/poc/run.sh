@@ -5,6 +5,7 @@ IMAGE="${MQTT_POC_IMAGE:-eclipse-mosquitto:2.1.4-alpine}"
 PLUGIN_IMAGE="${MQTT_POC_PLUGIN_IMAGE:-supa-mqtt-poc-plugin:2.1.4}"
 PORT="${MQTT_POC_PORT:-18883}"
 CONTAINER="supa-mqtt-poc-$RANDOM-$$"
+AUTHORIZATION_TTL_SECONDS="${MQTT_POC_AUTHORIZATION_TTL_SECONDS:-3600}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 WORKDIR="$(mktemp -d)"
 CA_DIR="$WORKDIR/ca"
@@ -235,6 +236,7 @@ EOF
 start_broker() {
   docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
   docker run -d --name "$CONTAINER" \
+    --env "SUPA_MQTT_AUTHORIZATION_TTL_SECONDS=$AUTHORIZATION_TTL_SECONDS" \
     -p "127.0.0.1:$PORT:18883" \
     -v "$BROKER_DIR:/mosquitto/poc:ro" \
     "$IMAGE" /usr/sbin/mosquitto -c /mosquitto/poc/mosquitto.conf >/dev/null
@@ -409,10 +411,14 @@ expect_rejected "revoked certificate is rejected on a new connection" \
 
 # Revoke device A's Registry credential while its subscription is already active.
 # Re-rendering through the production ACL function and SIGHUP must remove it.
+# The broker plugin revalidates every connected client's certificate fingerprint
+# against the current binding table once per second and kicks stale sessions.
 OUT="$WORKDIR/sub-revoked.out"
-mqtt_sub device-a "platform/$TENANT_A/devices/$DEVICE_A/command" -C 1 -W 4 >"$OUT" 2>&1 &
+mqtt_sub device-a "platform/$TENANT_A/devices/$DEVICE_A/command" -C 99 -W 60 >"$OUT" 2>&1 &
 SUB_PID=$!
 sleep 1
+kill -0 "$SUB_PID" 2>/dev/null || fail "device A subscriber did not stay connected before revocation"
+
 python "$REPO_ROOT/infrastructure/mqtt/poc/render_registry_acl.py" \
   --database "$REGISTRY_DB" \
   --tenant-a "$TENANT_A" --tenant-b "$TENANT_B" \
@@ -424,12 +430,27 @@ write_full_acl "$WORKDIR/aclfile.revoked.devices" "$WORKDIR/aclfile.revoked"
 add_publisher_binding "$WORKDIR/cert_bindings.revoked"
 install_acl_file "$WORKDIR/aclfile.revoked"
 install_bindings_file "$WORKDIR/cert_bindings.revoked"
+REVOKE_STARTED_MS=$(date +%s%3N)
 docker kill --signal HUP "$CONTAINER" >/dev/null
-sleep 1
-mqtt_pub platform-publisher "platform/$TENANT_A/devices/$DEVICE_A/command" "must-not-reach-revoked-device"
-if wait "$SUB_PID"; then
-  fail "active subscription retained access after ACL revocation"
-fi
+
+DISCONNECTED=0
+for _ in $(seq 1 120); do
+  if ! kill -0 "$SUB_PID" 2>/dev/null; then
+    DISCONNECTED=1
+    break
+  fi
+  sleep 0.1
+done
+DISCONNECT_MS=$(( $(date +%s%3N) - REVOKE_STARTED_MS ))
+[[ "$DISCONNECTED" == "1" ]] || fail "active device A session survived revocation for more than 12 seconds"
+set +e
+wait "$SUB_PID"
+SUB_STATUS=$?
+set -e
+[[ "$SUB_STATUS" -ne 0 ]] || fail "revoked device A subscriber exited successfully instead of being disconnected"
+[[ "$DISCONNECT_MS" -lt 60000 ]] || fail "active session termination exceeded 60 seconds: ${DISCONNECT_MS}ms"
+pass "active session is forcibly disconnected ${DISCONNECT_MS}ms after revocation reload (<60000ms)"
+
 pass "ACL reload revokes an already-established subscription without broker restart"
 
 expect_rejected "Registry-revoked certificate fingerprint cannot open a new connection" \
@@ -438,5 +459,89 @@ expect_rejected "Registry-revoked certificate fingerprint cannot open a new conn
   --key "$WORKDIR/device-a.key" -t "platform/$TENANT_A/devices/$DEVICE_A/telemetry" \
   -m "must-not-connect"
 pass "Registry revocation removes the certificate binding on SIGHUP"
+
+# A malformed binding map must fail closed: reload drops every binding and the
+# plugin disconnects the already-authenticated device B session.
+OUT="$WORKDIR/sub-failclosed.out"
+mqtt_sub device-b "platform/$TENANT_B/devices/$DEVICE_B/command" -C 99 -W 60 >"$OUT" 2>&1 &
+SUB_PID=$!
+sleep 1
+kill -0 "$SUB_PID" 2>/dev/null || fail "device B subscriber did not stay connected before fail-closed test"
+printf 'this-is-not-a-fingerprint %s\n' "$DEVICE_B" >"$WORKDIR/cert_bindings.malformed"
+install_bindings_file "$WORKDIR/cert_bindings.malformed"
+FAILCLOSED_STARTED_MS=$(date +%s%3N)
+docker kill --signal HUP "$CONTAINER" >/dev/null
+DISCONNECTED=0
+for _ in $(seq 1 120); do
+  if ! kill -0 "$SUB_PID" 2>/dev/null; then
+    DISCONNECTED=1
+    break
+  fi
+  sleep 0.1
+done
+FAILCLOSED_MS=$(( $(date +%s%3N) - FAILCLOSED_STARTED_MS ))
+[[ "$DISCONNECTED" == "1" ]] || fail "malformed binding reload did not fail closed within 12 seconds"
+set +e
+wait "$SUB_PID"
+SUB_STATUS=$?
+set -e
+[[ "$SUB_STATUS" -ne 0 ]] || fail "fail-closed reload left a successful session"
+[[ "$FAILCLOSED_MS" -lt 60000 ]] || fail "fail-closed termination exceeded 60 seconds: ${FAILCLOSED_MS}ms"
+pass "malformed binding reload fails closed and disconnects sessions in ${FAILCLOSED_MS}ms"
+
+expect_rejected "fail-closed reload denies a new connection" \
+  mosquitto_pub -h 127.0.0.1 -p "$PORT" -V 5 -q 1 \
+  --cafile "$CA_DIR/ca.crt" --cert "$WORKDIR/device-b.crt" \
+  --key "$WORKDIR/device-b.key" -t "platform/$TENANT_B/devices/$DEVICE_B/telemetry" \
+  -m "must-not-connect"
+
+# A broker restart must load the same deny state and keep the revoked device out.
+# Restore the last valid revoked-state map first: initial plugin load fails the
+# broker closed on a malformed file, while reload fails closed at runtime.
+install_bindings_file "$WORKDIR/cert_bindings.revoked"
+docker stop "$CONTAINER" >/dev/null
+start_broker
+expect_rejected "broker restart preserves revoked credential denial" \
+  mosquitto_pub -h 127.0.0.1 -p "$PORT" -V 5 -q 1 \
+  --cafile "$CA_DIR/ca.crt" --cert "$WORKDIR/device-a.crt" \
+  --key "$WORKDIR/device-a.key" -t "platform/$TENANT_A/devices/$DEVICE_A/telemetry" \
+  -m "must-not-connect"
+pass "broker restart preserves deny-by-default revocation state"
+
+# If authorization propagation stops, the broker must not honor a stale cache
+# forever. With a short TTL, an otherwise authorized connected client is
+# disconnected without any reload, and new connections are denied.
+AUTHORIZATION_TTL_SECONDS=4
+docker stop "$CONTAINER" >/dev/null
+start_broker
+OUT="$WORKDIR/sub-stale.out"
+mqtt_sub device-b "platform/$TENANT_B/devices/$DEVICE_B/command" -C 99 -W 60 >"$OUT" 2>&1 &
+SUB_PID=$!
+sleep 1
+kill -0 "$SUB_PID" 2>/dev/null || fail "device B subscriber did not stay connected before stale-cache test"
+STALE_STARTED_MS=$(date +%s%3N)
+DISCONNECTED=0
+for _ in $(seq 1 100); do
+  if ! kill -0 "$SUB_PID" 2>/dev/null; then
+    DISCONNECTED=1
+    break
+  fi
+  sleep 0.1
+done
+STALE_MS=$(( $(date +%s%3N) - STALE_STARTED_MS ))
+[[ "$DISCONNECTED" == "1" ]] || fail "stale authorization cache did not fail closed"
+set +e
+wait "$SUB_PID"
+SUB_STATUS=$?
+set -e
+[[ "$SUB_STATUS" -ne 0 ]] || fail "stale-cache disconnect left a successful session"
+[[ "$STALE_MS" -lt 15000 ]] || fail "stale-cache termination exceeded 15 seconds: ${STALE_MS}ms"
+pass "stale authorization cache fails closed and disconnects an otherwise valid client in ${STALE_MS}ms"
+
+expect_rejected "stale authorization cache denies a new connection" \
+  mosquitto_pub -h 127.0.0.1 -p "$PORT" -V 5 -q 1 \
+  --cafile "$CA_DIR/ca.crt" --cert "$WORKDIR/device-b.crt" \
+  --key "$WORKDIR/device-b.key" -t "platform/$TENANT_B/devices/$DEVICE_B/telemetry" \
+  -m "must-not-connect"
 
 echo "M5.2.0 MQTT POC passed: $PASS checks (image: $IMAGE)"

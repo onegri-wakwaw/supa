@@ -420,6 +420,51 @@ class A3MaterialFrameTests(unittest.TestCase):
             encode_a3_frame("CERT|\u00e9")
 
 
+class A3BrokerPortDefaultTests(unittest.TestCase):
+    """The physical A3 broker is authoritative on port 18883 over TLS/mTLS."""
+
+    @staticmethod
+    def _minimal_argv(extra):
+        return [
+            "--device-id", DEVICE_ID,
+            "--csr-output", "/tmp/supa-a3-device.csr.pem",
+            "--root", "/tmp/supa-a3-root.pem",
+            "--broker-ca", "/tmp/supa-a3-broker-ca.pem",
+            "--broker-host", "mqtt-poc.home.arpa",
+            "--broker-server-name", "mqtt-poc.home.arpa",
+            "--tenant-id", TENANT,
+            "--peer-device-id", PEER,
+            "--other-tenant-id", OTHER_TENANT,
+            *extra,
+        ]
+
+    def test_default_broker_port_is_authoritative_18883(self):
+        args = build_argument_parser().parse_args(self._minimal_argv([]))
+        self.assertEqual(args.broker_port, 18883)
+
+    def test_explicit_broker_port_override_flows_into_the_broker_frame(self):
+        # A non-default port must be stated explicitly and must reach the frame.
+        args = build_argument_parser().parse_args(
+            self._minimal_argv(["--broker-port", "18885"])
+        )
+        self.assertEqual(args.broker_port, 18885)
+        _csr, cert, intermediate, root, _fingerprint = chain_payload()
+        frames, _digest = build_a3_material_frames(
+            certificate_pem=cert,
+            chain_pem=[intermediate, root],
+            broker_ca_pem=root,
+            broker_host=args.broker_host,
+            broker_port=args.broker_port,
+            broker_server_name=args.broker_server_name,
+            tenant_id=args.tenant_id,
+            peer_device_id=args.peer_device_id,
+            other_tenant_id=args.other_tenant_id,
+        )
+        self.assertIn(
+            f"BROKER|{args.broker_host}|18885|{args.broker_server_name}", frames
+        )
+
+
 class A3ApiTests(unittest.TestCase):
     def setUp(self):
         # The HTTP fakes never open a socket; TLS configuration is covered by the
@@ -519,7 +564,7 @@ class A3ApiTests(unittest.TestCase):
                         token="supa1.token",
                         intent_id=intent_id,
                         expected_device_id=DEVICE_ID,
-                        urlopen=lambda *_args, **_kwargs: FakeResponse(candidate),
+                        urlopen=lambda *_args, candidate=candidate, **_kwargs: FakeResponse(candidate),
                     )
                 if match:
                     self.assertIn(match, str(raised.exception))

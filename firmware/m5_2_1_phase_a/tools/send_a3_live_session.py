@@ -567,7 +567,8 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--broker-ca", type=Path,
                         help="pinned isolated Mosquitto CA certificate (PEM)")
     parser.add_argument("--broker-host")
-    parser.add_argument("--broker-port", type=int, default=8883)
+    parser.add_argument("--broker-port", type=int, default=18883,
+                        help="MQTT broker port (physical A3 broker is 18883 over TLS/mTLS)")
     parser.add_argument("--broker-server-name")
     parser.add_argument("--tenant-id")
     parser.add_argument("--peer-device-id",
