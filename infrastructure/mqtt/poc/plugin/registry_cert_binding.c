@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 /*
  * Isolated MQTT POC plugin: bind a client certificate fingerprint to a Registry
  * device identity before Mosquitto evaluates the rendered topic ACL.
