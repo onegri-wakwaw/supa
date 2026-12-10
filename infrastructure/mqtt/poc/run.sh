@@ -502,6 +502,41 @@ expect_rejected "fail-closed reload denies a new connection" \
   --key "$WORKDIR/device-b.key" -t "platform/$TENANT_B/devices/$DEVICE_B/telemetry" \
   -m "must-not-connect"
 
+# Strict parser regressions: each ambiguous or malformed map must be rejected,
+# logged explicitly, and leave the authorization cache deny-all.
+DEVICE_B_FINGERPRINT="$(awk -v device="$DEVICE_B" '$2 == device { print $1; exit }' "$WORKDIR/cert_bindings.revoked")"
+[[ "$DEVICE_B_FINGERPRINT" =~ ^[0-9a-f]{64}$ ]] || fail "could not find device B fingerprint in valid Registry map"
+for parser_case in trailing-token duplicate-fingerprint invalid-device-uuid overlong-line; do
+  case "$parser_case" in
+    trailing-token)
+      printf '%s %s unexpected-token\\n' "$DEVICE_B_FINGERPRINT" "$DEVICE_B" >"$WORKDIR/cert_bindings.parser"
+      expected_log="invalid or trailing map data"
+      ;;
+    duplicate-fingerprint)
+      printf '%s %s\\n%s %s\\n' "$DEVICE_B_FINGERPRINT" "$DEVICE_B" "$DEVICE_B_FINGERPRINT" "$DEVICE_B" >"$WORKDIR/cert_bindings.parser"
+      expected_log="duplicate certificate fingerprint"
+      ;;
+    invalid-device-uuid)
+      printf '%s not-a-canonical-uuid\\n' "$DEVICE_B_FINGERPRINT" >"$WORKDIR/cert_bindings.parser"
+      expected_log="malformed device UUID token"
+      ;;
+    overlong-line)
+      python3 -c 'print("x" * 300)' >"$WORKDIR/cert_bindings.parser"
+      expected_log="overlong map line"
+      ;;
+  esac
+  install_bindings_file "$WORKDIR/cert_bindings.parser"
+  docker kill --signal HUP "$CONTAINER" >/dev/null
+  sleep 1
+  docker logs "$CONTAINER" 2>&1 | grep -Fq "$expected_log" \
+    || fail "strict parser did not report expected rejection for $parser_case"
+  expect_rejected "strict parser rejects $parser_case" \
+    mosquitto_pub -h 127.0.0.1 -p "$PORT" -V 5 -q 1 \
+    --cafile "$CA_DIR/ca.crt" --cert "$WORKDIR/device-b.crt" \
+    --key "$WORKDIR/device-b.key" -t "platform/$TENANT_B/devices/$DEVICE_B/telemetry" \
+    -m "must-not-connect"
+done
+
 # A broker restart must load the same deny state and keep the revoked device out.
 # Restore the last valid revoked-state map first: initial plugin load fails the
 # broker closed on a malformed file, while reload fails closed at runtime.
