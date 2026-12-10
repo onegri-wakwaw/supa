@@ -188,7 +188,7 @@ install_and_reload_authorization() {
   docker kill --signal HUP "$CONTAINER" >/dev/null
   sleep 1
   docker inspect -f '{{.State.Running}}' "$CONTAINER" | grep -q true || fail "broker stopped during authorization reload"
-  if docker logs --since 5s "$CONTAINER" 2>&1 | grep -Eiq "registry_cert_binding: (cannot open|malformed|invalid|map exceeds|out of memory)"; then
+  if docker logs --since 5s "$CONTAINER" 2>&1 | grep -Eiq "registry_cert_binding: (cannot open|cannot stat|malformed|invalid|overlong|duplicate|map exceeds|out of memory)"; then
     fail "Mosquitto reported a certificate-binding map reload error; preserve logs and inspect state"
   fi
 }
