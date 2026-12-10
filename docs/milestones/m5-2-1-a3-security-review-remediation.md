@@ -29,14 +29,18 @@ activation does not itself change device lifecycle. The required order is:
 
 1. Confirm the same tenant assignment remains ACTIVE and the device is
    `pending_registration` or `provisioning`.
-2. If still `pending_registration`, transition it to `provisioning` using the
-   existing device lifecycle service/API.
+2. If still `pending_registration`, transition it to `provisioning` with the
+   tenant-scoped `POST /api/v1/devices/{device_id}/lifecycle/provisioning/`
+   endpoint and a unique `Idempotency-Key`.
 3. Complete the separately approved issuance workflow and bind the returned
    certificate to its durable issuance intent.
 4. Activate that exact intent-bound credential using
-   `activate_device_credential`.
-5. Transition `provisioning` to `active`. The lifecycle service requires a
-   currently valid ACTIVE credential and ACTIVE tenant assignment.
+   `POST /api/v1/devices/{device_id}/credentials/{credential_id}/activate/`
+   with the exact `intent_id` and a unique `Idempotency-Key`.
+5. Transition `provisioning` to `active` using the lifecycle action endpoint
+   `POST /api/v1/devices/{device_id}/lifecycle/reactivate/` (the API maps
+   `reactivate` to `active`) with a unique `Idempotency-Key`. The lifecycle
+   service requires a currently valid ACTIVE credential and ACTIVE assignment.
 6. Run `physical.sh bind`. The renderer only emits a broker binding for an
    ACTIVE device with an ACTIVE assignment and ACTIVE credential.
 7. Keep `physical.sh watch` running while connected clients rely on Registry
