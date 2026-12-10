@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/stat.h>
 
 #include <openssl/evp.h>
 #include <openssl/x509.h>
@@ -52,6 +53,8 @@ static struct timespec g_authorization_updated;
 static long g_authorization_ttl_s = DEFAULT_AUTHORIZATION_TTL_SECONDS;
 static int g_authorization_fresh;
 static int g_stale_reported;
+static struct stat g_last_sync_stat;
+static int g_has_sync_stat;
 
 static int is_lower_hex(const char *value)
 {
@@ -87,6 +90,17 @@ static int is_canonical_uuid(const char *value)
 		}
 	}
 	return 1;
+}
+
+static int same_file_version(const struct stat *left, const struct stat *right)
+{
+	return left->st_dev == right->st_dev
+		&& left->st_ino == right->st_ino
+		&& left->st_size == right->st_size
+		&& left->st_mtim.tv_sec == right->st_mtim.tv_sec
+		&& left->st_mtim.tv_nsec == right->st_mtim.tv_nsec
+		&& left->st_ctim.tv_sec == right->st_ctim.tv_sec
+		&& left->st_ctim.tv_nsec == right->st_ctim.tv_nsec;
 }
 
 static int load_table(const char *path, struct binding_table *table)
@@ -417,24 +431,47 @@ static int basic_auth_callback(int event, void *event_data, void *userdata)
 static int reload_callback(int event, void *event_data, void *userdata)
 {
 	struct binding_table *next;
+	struct stat before;
+	struct stat after;
 
 	(void)event;
 	(void)event_data;
 	(void)userdata;
 
+	if(stat(g_path, &before) != 0){
+		fprintf(stderr, "registry_cert_binding: cannot stat Registry binding snapshot\\n");
+		next = empty_table();
+		if(next != NULL){
+			replace_table(next);
+		}
+		mark_authorization_stale();
+		return MOSQ_ERR_INVAL;
+	}
+
+	/*
+	 * SIGHUP alone is not a Registry synchronization event. Only a newly
+	 * atomically-published binding snapshot may refresh the authorization TTL.
+	 */
+	if(g_has_sync_stat && same_file_version(&before, &g_last_sync_stat)){
+		return MOSQ_ERR_SUCCESS;
+	}
+
 	next = empty_table();
 	if(next == NULL){
-		fprintf(stderr, "registry_cert_binding: out of memory during reload\n");
+		fprintf(stderr, "registry_cert_binding: out of memory during reload\\n");
 		return MOSQ_ERR_NOMEM;
 	}
-	if(load_table(g_path, next) != 0){
-		/* Fail closed: malformed or missing state is never considered fresh. */
+	if(load_table(g_path, next) != 0 || stat(g_path, &after) != 0
+			|| !same_file_version(&before, &after)){
+		/* Fail closed if the snapshot is malformed or changed during parsing. */
 		next->count = 0;
 		replace_table(next);
 		mark_authorization_stale();
 		return MOSQ_ERR_INVAL;
 	}
 	replace_table(next);
+	g_last_sync_stat = after;
+	g_has_sync_stat = 1;
 	if(mark_authorization_fresh() != 0){
 		mark_authorization_stale();
 		return MOSQ_ERR_UNKNOWN;
@@ -481,10 +518,18 @@ int mosquitto_plugin_init(mosquitto_plugin_id_t *identifier, void **userdata,
 	if(g_table == NULL){
 		return MOSQ_ERR_NOMEM;
 	}
-	if(load_table(g_path, g_table) != 0){
-		free(g_table);
-		g_table = NULL;
-		return MOSQ_ERR_INVAL;
+	{
+		struct stat before;
+		struct stat after;
+
+		if(stat(g_path, &before) != 0 || load_table(g_path, g_table) != 0
+				|| stat(g_path, &after) != 0 || !same_file_version(&before, &after)){
+			free(g_table);
+			g_table = NULL;
+			return MOSQ_ERR_INVAL;
+		}
+		g_last_sync_stat = after;
+		g_has_sync_stat = 1;
 	}
 	ttl_value = getenv("SUPA_MQTT_AUTHORIZATION_TTL_SECONDS");
 	if(ttl_value != NULL && ttl_value[0] != '\0'){
