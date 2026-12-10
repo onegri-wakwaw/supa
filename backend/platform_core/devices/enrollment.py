@@ -43,7 +43,7 @@ AUTHORIZATION_LIFETIME = timedelta(minutes=15)
 ISSUER_CLAIM_LEASE = timedelta(minutes=5)
 MAX_CSR_BYTES = 16 * 1024
 PROFILE_VERSION = "supa-device-v1"
-PROFILE_VALIDITY = timedelta(days=90)
+PROFILE_VALIDITY = timedelta(hours=24)
 # The A3 ESP32 firmware accepts at most one root plus two intermediates (three CA
 # certificates). The leaf is carried separately and is not counted here. The
 # backend must never persist or return a device chain wider than this, or the
@@ -398,7 +398,7 @@ def validate_issued_certificate_profile(
     expires_at = certificate.not_valid_after_utc
     lifetime = expires_at - valid_from
     if not (timedelta(0) < lifetime <= PROFILE_VALIDITY):
-        raise ValidationError("Issued certificate validity must be positive and no longer than 90 days.")
+        raise ValidationError("Issued certificate validity must be positive and no longer than 24 hours.")
     if valid_from > now or expires_at <= now:
         raise ValidationError("Issued certificate is not currently valid.")
     fingerprint = certificate.fingerprint(hashes.SHA256()).hex()
