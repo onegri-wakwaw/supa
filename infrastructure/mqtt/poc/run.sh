@@ -417,7 +417,7 @@ pass "cross-device subscription is denied"
 
 # Revoke device B at the CA and verify that a fresh TLS handshake is rejected.
 openssl ca -batch -config "$WORKDIR/openssl-ca.cnf" \
-  -revoke "$WORKDIR/device-b.crt" -crl_reason keyCompromise >/dev/null 2>&1
+  -revoke "$WORKDIR/platform-publisher.crt" -crl_reason keyCompromise >/dev/null 2>&1
 openssl ca -batch -config "$WORKDIR/openssl-ca.cnf" -gencrl \
   -out "$WORKDIR/ca.crl" >/dev/null 2>&1
 cp "$WORKDIR/ca.crl" "$BROKER_DIR/ca.crl"
@@ -425,8 +425,8 @@ docker stop "$CONTAINER" >/dev/null
 start_broker
 expect_rejected "revoked certificate is rejected on a new connection" \
   mosquitto_pub -h 127.0.0.1 -p "$PORT" -V 5 -q 1 \
-  --cafile "$CA_DIR/ca.crt" --cert "$WORKDIR/device-b.crt" \
-  --key "$WORKDIR/device-b.key" -t "platform/$TENANT_B/devices/$DEVICE_B/telemetry" \
+  --cafile "$CA_DIR/ca.crt" --cert "$WORKDIR/platform-publisher.crt" \
+  --key "$WORKDIR/platform-publisher.key" -t "platform/$TENANT_B/devices/$DEVICE_B/telemetry" \
   -m "must-not-connect"
 
 # Revoke device A's Registry credential while its subscription is already active.
