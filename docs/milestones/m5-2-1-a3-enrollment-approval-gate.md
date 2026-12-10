@@ -100,13 +100,13 @@ Backend memvalidasi ulang **public key leaf == public key CSR**, sehingga sertif
 | Lifetime yang diminta ke step-ca | **`23h`** (`notAfter: "23h"`) |
 | Alasan | step-ca mem-backdate `notBefore` ±1 menit; 23 jam menjaga lifetime total ≤24 jam |
 | Batas validasi firmware | `max_validity = 24 hours` (`firmware/m5_2_1_phase_a/tools/validate_lab_certificate.py`) |
-| Batas validasi backend | `PROFILE_VALIDITY = 90 days` (`enrollment.py`) |
+| Batas validasi backend | `PROFILE_VALIDITY = 24 hours` (`enrollment.py`) |
 | Renewal otomatis | **tidak ada** |
 | Renewal window / overlap | **belum didefinisikan** |
 | Worker/timer renewal | **tidak ada** |
 | Mekanisme yang tersedia | enrollment manual baru + CSR baru + authorization baru |
 
-**Inkonsistensi yang tercatat (R4):** backend menerima sertifikat hingga 90 hari, sedangkan firmware A3 menolak >24 jam. Untuk sesi ini tidak berdampak karena `SUPA_STEP_CA_CERTIFICATE_LIFETIME=23h`, tetapi nilai environment itu **harus dikunci ke `23h`** pada eksekusi. Jangan menaikkannya.
+**R4 ditutup pada branch security remediation:** backend kini menolak leaf certificate dengan lifetime >24 jam, dan `StepCaConfig` menolak konfigurasi issuer >23 jam. Default `SUPA_STEP_CA_CERTIFICATE_LIFETIME=23h` tetap dipakai untuk memberi margin atas backdating `notBefore` step-ca. Jangan menaikkannya.
 
 **Kebijakan arsitektur** (`docs/architecture/device-provisioning.md`) mewajibkan renew sebelum expiry melalui flow terautentikasi, verifikasi sertifikat baru sebelum switch, revoke kredensial lama setelah rotasi, dan larangan memperpanjang kredensial expired secara diam-diam. Semua itu **belum diimplementasikan**; ini gap produksi, bukan blocker sesi A3 satu kali.
 
