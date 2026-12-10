@@ -254,7 +254,11 @@ start_broker_without_registry_sync() {
 
 refresh_registry_snapshot() {
   local refreshed="$WORKDIR/cert_bindings.sync"
-  cp "$BROKER_DIR/cert_bindings" "$refreshed"
+  docker run --rm --user 0:0 \
+    -v "$BROKER_DIR:/mosquitto/poc:ro" \
+    -v "$WORKDIR:/tmp" \
+    --entrypoint /bin/sh "$IMAGE" \
+    -c 'cp /mosquitto/poc/cert_bindings /tmp/cert_bindings.sync && chmod 0644 /tmp/cert_bindings.sync'
   install_bindings_file "$refreshed"
   docker kill --signal HUP "$CONTAINER" >/dev/null
   sleep 1
