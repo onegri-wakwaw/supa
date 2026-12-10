@@ -9,7 +9,7 @@ PORT="${MQTT_POC_PORT:-18883}"
 SERVER_NAME="${MQTT_POC_SERVER_NAME:-mqtt-poc.home.arpa}"
 STATE_DIR="${MQTT_POC_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/supa/mqtt-a3-physical}"
 BROKER_DIR="$STATE_DIR/broker"
-AUTHORIZATION_TTL_SECONDS="${MQTT_POC_AUTHORIZATION_TTL_SECONDS:-60}"
+AUTHORIZATION_TTL_SECONDS="${MQTT_POC_AUTHORIZATION_TTL_SECONDS:-50}"
 AUTHORIZATION_SYNC_SECONDS="${MQTT_POC_AUTHORIZATION_SYNC_SECONDS:-5}"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
@@ -33,8 +33,8 @@ common_preflight() {
   [[ "$MQTT_POC_TENANT_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]] || fail "tenant ID must be canonical UUID"
   [[ "$SERVER_NAME" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || fail "invalid broker DNS name"
   [[ "$PORT" =~ ^[0-9]{1,5}$ ]] && (( PORT > 0 && PORT < 65536 )) || fail "invalid broker port"
-  [[ "$AUTHORIZATION_TTL_SECONDS" =~ ^[0-9]+$ ]] && (( AUTHORIZATION_TTL_SECONDS >= 1 && AUTHORIZATION_TTL_SECONDS <= 86400 )) \
-    || fail "invalid authorization TTL"
+  [[ "$AUTHORIZATION_TTL_SECONDS" =~ ^[0-9]+$ ]] && (( AUTHORIZATION_TTL_SECONDS >= 1 && AUTHORIZATION_TTL_SECONDS <= 55 )) \
+    || fail "authorization TTL must be between 1 and 55 seconds (strictly below the 60-second ceiling)"
   [[ "$AUTHORIZATION_SYNC_SECONDS" =~ ^[0-9]+$ ]] && (( AUTHORIZATION_SYNC_SECONDS >= 1 && AUTHORIZATION_SYNC_SECONDS <= 300 )) \
     || fail "invalid authorization sync interval"
   ip -o -4 addr show | awk '{print $4}' | cut -d/ -f1 | grep -Fxq "$MQTT_POC_BIND_ADDRESS" \
