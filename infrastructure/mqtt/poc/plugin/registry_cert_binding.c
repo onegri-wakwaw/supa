@@ -439,7 +439,7 @@ static int reload_callback(int event, void *event_data, void *userdata)
 	(void)userdata;
 
 	if(stat(g_path, &before) != 0){
-		fprintf(stderr, "registry_cert_binding: cannot stat Registry binding snapshot\\n");
+		fprintf(stderr, "registry_cert_binding: cannot stat Registry binding snapshot\n");
 		next = empty_table();
 		if(next != NULL){
 			replace_table(next);
@@ -458,7 +458,7 @@ static int reload_callback(int event, void *event_data, void *userdata)
 
 	next = empty_table();
 	if(next == NULL){
-		fprintf(stderr, "registry_cert_binding: out of memory during reload\\n");
+		fprintf(stderr, "registry_cert_binding: out of memory during reload\n");
 		return MOSQ_ERR_NOMEM;
 	}
 	if(load_table(g_path, next) != 0 || stat(g_path, &after) != 0
