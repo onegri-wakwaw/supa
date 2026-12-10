@@ -1146,7 +1146,7 @@ def test_chain_verifier_must_explicitly_accept_before_metadata_is_bound(
     assert not DeviceCredential.objects.filter(device=registered_device).exists()
 
 
-def test_certificate_validity_over_90_days_is_quarantined(
+def test_certificate_validity_over_24_hours_is_quarantined(
     enrollment_context, registered_device, tenant, certificate_material
 ):
     _authorization, _token, csr_pem, intent = enrollment_context
