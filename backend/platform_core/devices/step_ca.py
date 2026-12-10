@@ -86,7 +86,9 @@ class StepCaConfig:
         lifetime_amount = int(lifetime_match.group(1))
         lifetime_minutes = lifetime_amount * (60 if lifetime_match.group(2) == "h" else 1)
         if lifetime_minutes > 23 * 60:
-            raise ValueError("A3 certificate lifetime must not exceed 23h to remain within the 24h device verifier limit")
+            raise ValueError(
+                "A3 certificate lifetime must not exceed 23h to remain within the 24h verifier limit"
+            )
         if not 1 <= self.timeout_seconds <= 120:
             raise ValueError("step-ca request timeout must be between 1 and 120 seconds")
 
