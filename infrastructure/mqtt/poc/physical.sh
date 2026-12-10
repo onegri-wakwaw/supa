@@ -316,7 +316,10 @@ live ACTIVE authorization and atomically reloads the broker. With the default
 5-second sync interval and 1-second plugin tick, revocation reaches connected
 sessions in roughly 7 seconds. If the watcher or Registry is unavailable, the
 broker keeps the last atomic state only until MQTT_POC_AUTHORIZATION_TTL_SECONDS
-(default 60) expires, then disconnects every client and denies new connections.
+(default 50, hard maximum 55) expires, then disconnects every client and denies new connections.
+The plugin measures this TTL with CLOCK_MONOTONIC. The 55-second cap leaves nominal
+margin below 60 seconds for the one-second tick; a host that is paused or cannot
+schedule the broker cannot provide a hard real-time disconnect guarantee.
 EOF
 }
 case "${1:-}" in
