@@ -509,15 +509,15 @@ DEVICE_B_FINGERPRINT="$(awk -v device="$DEVICE_B" '$2 == device { print $1; exit
 for parser_case in trailing-token duplicate-fingerprint invalid-device-uuid overlong-line; do
   case "$parser_case" in
     trailing-token)
-      printf '%s %s unexpected-token\\n' "$DEVICE_B_FINGERPRINT" "$DEVICE_B" >"$WORKDIR/cert_bindings.parser"
+      printf '%s %s unexpected-token\n' "$DEVICE_B_FINGERPRINT" "$DEVICE_B" >"$WORKDIR/cert_bindings.parser"
       expected_log="invalid or trailing map data"
       ;;
     duplicate-fingerprint)
-      printf '%s %s\\n%s %s\\n' "$DEVICE_B_FINGERPRINT" "$DEVICE_B" "$DEVICE_B_FINGERPRINT" "$DEVICE_B" >"$WORKDIR/cert_bindings.parser"
+      printf '%s %s\n%s %s\n' "$DEVICE_B_FINGERPRINT" "$DEVICE_B" "$DEVICE_B_FINGERPRINT" "$DEVICE_B" >"$WORKDIR/cert_bindings.parser"
       expected_log="duplicate certificate fingerprint"
       ;;
     invalid-device-uuid)
-      printf '%s not-a-canonical-uuid\\n' "$DEVICE_B_FINGERPRINT" >"$WORKDIR/cert_bindings.parser"
+      printf '%s not-a-canonical-uuid\n' "$DEVICE_B_FINGERPRINT" >"$WORKDIR/cert_bindings.parser"
       expected_log="malformed device UUID token"
       ;;
     overlong-line)
