@@ -23,7 +23,7 @@ from ..audit.persistence import record_audit_event
 from ..models import DeviceCredential, DeviceCredentialStatus, TenantStatus
 from ..tenants.services import tenant_database_scope
 from .enrollment import ENROLLMENT_ELIGIBLE_LIFECYCLE_STATUSES, validate_issued_certificate_profile
-from .models import DeviceAssignmentStatus, DeviceIssuanceIntent, EnrollmentIntentStatus
+from .models import Device, DeviceAssignmentStatus, DeviceIssuanceIntent, EnrollmentIntentStatus
 from .services import _get_active_assignment, get_assigned_device
 
 
@@ -76,7 +76,12 @@ def activate_issued_device_credential(
             if candidate is None:
                 raise DeviceCredential.DoesNotExist("Device credential is unavailable.")
             device_id = candidate
-        device = get_assigned_device(device_id=device_id, tenant=tenant, for_update=True)
+        try:
+            device = get_assigned_device(device_id=device_id, tenant=tenant, for_update=True)
+        except Device.DoesNotExist as exc:
+            raise DeviceCredential.DoesNotExist(
+                "Device credential is unavailable in this tenant."
+            ) from exc
         if device.lifecycle_status not in ENROLLMENT_ELIGIBLE_LIFECYCLE_STATUSES:
             raise ValidationError("Credentials cannot be activated for a suspended, revoked, or retired device.")
 
