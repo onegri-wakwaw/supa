@@ -8,7 +8,7 @@ It is not an enrollment approval and does not authorize issuance or MQTT mTLS.
 
 - The Mosquitto plugin loads the persisted map only as an input snapshot. Startup
   leaves authorization **stale/deny-all** until a successful SIGHUP reload parses
-  the current atomically-rendered Registry files.
+  a newly atomically-published Registry binding snapshot.
 - A malformed, missing, unreadable, overlong, duplicate-fingerprint, noncanonical
   UUID, or trailing-token map fails closed: the live table is emptied and all
   connected clients are disconnected by the next plugin tick.
@@ -17,8 +17,10 @@ It is not an enrollment approval and does not authorize issuance or MQTT mTLS.
   The one-second revalidation tick leaves a nominal scheduling margin below the
   60-second maximum. A process pause or host scheduling stall can still delay
   callback execution; this is not a hard real-time guarantee.
-- A successful Registry sync/reload is the only operation that refreshes the
-  cache. Restarting Mosquitto does not refresh old persisted data.
+- The plugin compares the binding file's device, inode, size, mtime, and ctime
+  before and after parsing. Only a new, stable atomic snapshot advances the
+  authorization freshness clock. A bare/manual SIGHUP with an unchanged file
+  cannot refresh the cache. Restarting Mosquitto also does not refresh old data.
 
 ## Registry lifecycle before broker binding
 
