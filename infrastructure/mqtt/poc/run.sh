@@ -415,7 +415,7 @@ if wait "$SUB_PID"; then
 fi
 pass "cross-device subscription is denied"
 
-# Revoke device B at the CA and verify that a fresh TLS handshake is rejected.
+# Revoke the platform publisher at the CA and verify a fresh TLS handshake is rejected.
 openssl ca -batch -config "$WORKDIR/openssl-ca.cnf" \
   -revoke "$WORKDIR/platform-publisher.crt" -crl_reason keyCompromise >/dev/null 2>&1
 openssl ca -batch -config "$WORKDIR/openssl-ca.cnf" -gencrl \
