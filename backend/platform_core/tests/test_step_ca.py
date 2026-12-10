@@ -1,5 +1,6 @@
 import json
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -142,6 +143,12 @@ def make_config(test_ca, *, journal_path=None):
         provisioner_password_file=test_ca["password_path"],
         journal_path=journal_path or test_ca["tmp_path"] / "step-ca-journal.sqlite3",
     )
+
+
+@pytest.mark.parametrize("lifetime", ["24h", "1381m"])
+def test_step_ca_rejects_certificate_lifetime_above_a3_ceiling(test_ca, lifetime):
+    with pytest.raises(ValueError, match="must not exceed 23h"):
+        replace(make_config(test_ca), certificate_lifetime=lifetime)
 
 
 def make_issuer(test_ca, urlopen, command_runner=None, journal=None):
