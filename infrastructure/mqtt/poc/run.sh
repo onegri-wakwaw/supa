@@ -541,6 +541,8 @@ for parser_case in trailing-token duplicate-fingerprint invalid-device-uuid over
   install_bindings_file "$WORKDIR/cert_bindings.parser"
   docker kill --signal HUP "$CONTAINER" >/dev/null
   sleep 1
+  docker inspect -f '{{.State.Running}}' "$CONTAINER" | grep -q true \
+    || fail "broker terminated instead of remaining available in deny-all mode for $parser_case"
   docker logs "$CONTAINER" 2>&1 | grep -Fq "$expected_log" \
     || fail "strict parser did not report expected rejection for $parser_case"
   expect_rejected "strict parser rejects $parser_case" \
