@@ -107,7 +107,7 @@ def activate_issued_device_credential(
 
         try:
             intent = (
-                DeviceIssuanceIntent.objects.select_for_update()
+                DeviceIssuanceIntent.objects.select_for_update(of=("self",))
                 .select_related("authorization", "tenant")
                 .get(pk=intent_id, tenant=tenant, device=device)
             )
