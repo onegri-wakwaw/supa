@@ -7,8 +7,10 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
+#include "esp_rom_uart.h"
 #include "esp_system.h"
 #include "esp_wifi.h"
+#include "freertos/task.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "mbedtls/platform_util.h"
@@ -21,10 +23,18 @@
 #define NVS_BOOTSTRAP_NAMESPACE "bootstrap"
 #define NVS_SEC2_SALT "sec2_salt"
 #define NVS_SEC2_VERIFIER "sec2_verifier"
-#define SEC2_USERNAME "supa-m521"
+#define SEC2_USERNAME CONFIG_SUPA_SEC2_USERNAME
 #define SEC2_SALT_SIZE 16
 #define SEC2_VERIFIER_SIZE 384
 #define SEC2_LINE_MAX_SIZE (48 + (SEC2_VERIFIER_SIZE * 2) + 1)
+
+#if CONFIG_NVS_ENCRYPTION
+#define SEC2_NVS_LABEL "encrypted NVS"
+#define NVS_INIT_LABEL "Encrypted NVS"
+#else
+#define SEC2_NVS_LABEL "plaintext lab NVS"
+#define NVS_INIT_LABEL "Lab NVS"
+#endif
 
 static const char *TAG = "supa_m521_poc";
 static EventGroupHandle_t app_events;
@@ -64,6 +74,33 @@ static esp_err_t decode_hex(const char *source, size_t source_len, uint8_t *outp
     return ESP_OK;
 }
 
+static esp_err_t read_console_line(char *line, size_t capacity)
+{
+    size_t length = 0;
+    TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(120000);
+
+    while (length + 1 < capacity) {
+        uint8_t byte = 0;
+        if (esp_rom_output_rx_one_char(&byte) != 0) {
+            if (xTaskGetTickCount() > deadline) {
+                return ESP_ERR_TIMEOUT;
+            }
+            vTaskDelay(pdMS_TO_TICKS(5));
+            continue;
+        }
+        if (byte == '\n') {
+            line[length] = '\0';
+            return ESP_OK;
+        }
+        if (byte == '\r') {
+            continue;
+        }
+        line[length++] = (char)byte;
+    }
+    line[length] = '\0';
+    return ESP_ERR_INVALID_SIZE;
+}
+
 static esp_err_t bootstrap_sec2_credentials(nvs_handle_t handle,
                                               size_t *salt_len_out,
                                               size_t *verifier_len_out)
@@ -75,11 +112,12 @@ static esp_err_t bootstrap_sec2_credentials(nvs_handle_t handle,
 
     printf("\nSecurity 2 bootstrap is empty (test-only UART path).\n");
     printf("Generate unique credentials with tools/generate_sec2_lab.py, then paste its line.\n");
-    printf("Input is stored only in encrypted NVS; do not use this UART path in production.\n");
+    printf("Input is stored only in %s; do not use this UART path in production.\n",
+           SEC2_NVS_LABEL);
     printf("salt=<32 hex chars> verifier=<hex>\n> ");
     fflush(stdout);
 
-    if (fgets(line, sizeof(line), stdin) == NULL) {
+    if (read_console_line(line, sizeof(line)) != ESP_OK) {
         goto cleanup;
     }
     size_t line_len = strcspn(line, "\r\n");
@@ -117,7 +155,7 @@ static esp_err_t bootstrap_sec2_credentials(nvs_handle_t handle,
     if (err == ESP_OK) {
         *salt_len_out = salt_len;
         *verifier_len_out = verifier_len;
-        ESP_LOGI(TAG, "Per-device Security 2 verifier stored in encrypted NVS");
+        ESP_LOGI(TAG, "Per-device Security 2 verifier stored in %s", SEC2_NVS_LABEL);
     }
 
 cleanup:
@@ -228,7 +266,7 @@ void app_main(void)
 
     esp_err_t err = nvs_flash_init();
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Encrypted NVS initialization failed: %s", esp_err_to_name(err));
+        ESP_LOGE(TAG, "%s initialization failed: %s", NVS_INIT_LABEL, esp_err_to_name(err));
         return;
     }
     ESP_ERROR_CHECK(esp_netif_init());

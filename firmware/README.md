@@ -22,6 +22,8 @@ are the newest upstream releases.
 ESP-IDF 6.x includes breaking changes to legacy peripheral drivers and crypto
 APIs. Even a 5.5.x patch refresh requires regenerating `dependencies.lock`
 with the ESP-IDF Component Manager (never edit that file manually), rebuilding
-both production-security and lab-safe profiles, rerunning host-side security
+both production-security and lab-safe profiles, and the isolated
+`ble-provisioning-lab` profile used for physical BLE Security 2 validation,
+rerunning host-side security
 tests, and reviewing hardware compatibility before changing the baseline.
 Keep that migration separate from the host/backend/Android dependency refresh.

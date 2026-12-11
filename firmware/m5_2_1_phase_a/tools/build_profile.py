@@ -18,6 +18,11 @@ PROFILES = {
         "partitions": PROJECT / "partitions.csv",
         "marker": "# CONFIG_SUPA_PROFILE_LAB_SAFE is not set",
     },
+    "ble-provisioning-lab": {
+        "defaults": PROJECT / "profiles/ble-provisioning-lab/sdkconfig.defaults",
+        "partitions": PROJECT / "profiles/ble-provisioning-lab/partitions.csv",
+        "marker": "# CONFIG_SUPA_PROFILE_LAB_SAFE is not set",
+    },
 }
 FORBIDDEN = {"flash", "erase-flash", "app-flash", "bootloader-flash",
              "partition-table-flash", "efuse-burn", "efuse-burn-key"}

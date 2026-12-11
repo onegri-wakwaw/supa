@@ -162,7 +162,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [production-security, lab-safe]
+        profile: [production-security, lab-safe, ble-provisioning-lab]
     container:
       image: espressif/idf:v5.5.2
     env:
@@ -174,11 +174,11 @@ jobs:
         run: |
           . "$IDF_PATH/export.sh"
           python tools/build_profile.py --profile "${{ matrix.profile }}" build
-          if [ "${{ matrix.profile }}" = "lab-safe" ]; then
-            PARTITIONS="profiles/lab-safe/partitions.csv"
-          else
-            PARTITIONS="partitions.csv"
-          fi
+          case "${{ matrix.profile }}" in
+            lab-safe) PARTITIONS="profiles/lab-safe/partitions.csv" ;;
+            ble-provisioning-lab) PARTITIONS="profiles/ble-provisioning-lab/partitions.csv" ;;
+            *) PARTITIONS="partitions.csv" ;;
+          esac
           python tools/check_bootloader_margin.py \
             --build-dir "build/${{ matrix.profile }}" \
             --sdkconfig "build/${{ matrix.profile }}/sdkconfig" \

@@ -48,6 +48,11 @@ def main() -> int:
         type=Path,
         help="new local text file (created mode 0600) for the UART salt/verifier input",
     )
+    parser.add_argument(
+        "--username",
+        default="supa-m521",
+        help="Security 2 SRP username bound into the verifier; must match the client",
+    )
     args = parser.parse_args()
 
     tool_dir = Path(__file__).resolve().parents[1] / "managed_components" / "espressif__network_provisioning" / "tool" / "esp_prov"
@@ -64,7 +69,7 @@ def main() -> int:
     spec.loader.exec_module(srp6a)
     generate_salt_and_verifier = srp6a.generate_salt_and_verifier
 
-    username = "supa-m521"
+    username = args.username
     password = secrets.token_urlsafe(32)
     # Espressif's long_to_bytes strips leading zeroes from the salt. Re-roll rare
     # shorter encodings so the exact 16-byte salt matches the firmware contract.

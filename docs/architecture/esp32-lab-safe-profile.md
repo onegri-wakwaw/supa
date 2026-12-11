@@ -8,6 +8,7 @@
 |---|---|---|
 | `lab-safe` | Disposable, isolated lab experiments over physical USB-UART; Wi-Fi credentials are hex-encoded inside bounded `SUPA1` frames. | CRC32 detects accidental corruption only. It is neither encryption nor authentication. UART payloads are observable/modifiable by anyone with access to the cable/pins. Use only an isolated lab network and disposable credentials. |
 | `production-security` | Separate POC path using ESP-IDF Unified Provisioning over BLE with Security 2 and a unique per-device proof-of-possession/SRP password. | Remains distinct from Lab-safe. Its current encrypted-NVS and Flash Encryption configuration is not compatible with the recorded board eFuse state; this does not authorize changing those safeguards. |
+| `ble-provisioning-lab` | Isolated BLE Security 2 validation path: same `network_provisioning` Security 2 code as production-security, with Flash Encryption, Secure Boot, and NVS encryption disabled so it can boot on a board whose eFuses are unburned. Uses SRP username `wifiprov` to match the reference client. | Lab-only. NVS holds the SRP salt/verifier and Wi-Fi credentials in plaintext; never use production PoP, production credentials, or enrolled device material with this profile. It validates the BLE/PoP implementation, not the production-security image. |
 
 Neither software profile, by itself, is production enrollment, hardware security validation, or Product Owner approval to flash. ADR-019 remains Proposed and CA/operator production decisions remain open.
 
@@ -56,6 +57,12 @@ python tools/check_bootloader_margin.py \
   --build-dir build/lab-safe \
   --sdkconfig build/lab-safe/sdkconfig \
   --partition-csv profiles/lab-safe/partitions.csv
+
+python tools/build_profile.py --profile ble-provisioning-lab build
+python tools/check_bootloader_margin.py \
+  --build-dir build/ble-provisioning-lab \
+  --sdkconfig build/ble-provisioning-lab/sdkconfig \
+  --partition-csv profiles/ble-provisioning-lab/partitions.csv
 ```
 
 The build wrapper rejects flash, erase, and eFuse write subcommands, validates each profile independently, and uses separate build directories. Preserve bootloader minimum headroom `0x100`; never lower the guard to make a profile pass. Previously recorded CI #573 measurements were production-security bootloader `0x6ef0` (limit `0x7000`, headroom `0x110`) and app `0x103600` (factory `0x200000`); Lab-safe bootloader `0x66c0` (headroom `0x940`) and app `0xfd9b0` (factory `0x200000`). These are historical build artifacts, not measurements from the current local revalidation; see the linked audit for freshly observed results and test boundaries.

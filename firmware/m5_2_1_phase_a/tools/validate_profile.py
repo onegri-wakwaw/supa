@@ -69,6 +69,28 @@ def validate(profile: str, sdkconfig: Path, partitions: Path) -> None:
         require(cfg, "CONFIG_NVS_SEC_KEY_PROTECT_USING_FLASH_ENC", "y")
         if not any(len(row) > 2 and row[0] == "nvs_keys" for row in rows):
             raise ValueError("production-security partition table must retain nvs_keys")
+    elif profile == "ble-provisioning-lab":
+        require(cfg, "CONFIG_SUPA_PROFILE_LAB_SAFE", "n")
+        for key in (
+            "CONFIG_BT_ENABLED",
+            "CONFIG_BT_NIMBLE_ENABLED",
+            "CONFIG_ESP_PROTOCOMM_SUPPORT_SECURITY_VERSION_2",
+            "CONFIG_NETWORK_PROV_BLE_FORCE_ENCRYPTION",
+        ):
+            require(cfg, key, "y")
+        for key in (
+            "CONFIG_SECURE_FLASH_ENC_ENABLED",
+            "CONFIG_SECURE_FLASH_REQUIRE_ALREADY_ENABLED",
+            "CONFIG_SECURE_BOOT_V2_ENABLED",
+            "CONFIG_NVS_ENCRYPTION",
+            "CONFIG_NVS_SEC_KEY_PROTECT_USING_FLASH_ENC",
+        ):
+            require(cfg, key, "n")
+        require(cfg, "CONFIG_SUPA_SEC2_USERNAME", "wifiprov")
+        if any(len(row) > 2 and row[0] == "nvs_keys" for row in rows):
+            raise ValueError("ble-provisioning-lab partition table must not contain nvs_keys")
+        if any(len(row) > 5 and "encrypted" in row[5].lower() for row in rows):
+            raise ValueError("ble-provisioning-lab partition table must not mark partitions encrypted")
     else:
         raise ValueError(f"unsupported profile: {profile}")
     print(f"profile={profile}")
@@ -80,7 +102,7 @@ def validate(profile: str, sdkconfig: Path, partitions: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", required=True, choices=("lab-safe", "production-security"))
+    parser.add_argument("--profile", required=True, choices=("lab-safe", "production-security", "ble-provisioning-lab"))
     parser.add_argument("--sdkconfig", type=Path, required=True)
     parser.add_argument("--partition-csv", type=Path, required=True)
     args = parser.parse_args()
