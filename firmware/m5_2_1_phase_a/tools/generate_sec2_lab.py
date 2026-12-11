@@ -71,14 +71,15 @@ def main() -> int:
 
     username = args.username
     password = secrets.token_urlsafe(32)
-    # Espressif's long_to_bytes strips leading zeroes from the salt. Re-roll rare
-    # shorter encodings so the exact 16-byte salt matches the firmware contract.
+    # Espressif's long_to_bytes strips leading zeroes, so either the salt or the
+    # verifier can come back one byte short. Re-roll until both match the exact
+    # lengths the firmware expects.
     for _ in range(32):
         salt, verifier = generate_salt_and_verifier(username, password, len_s=16)
-        if len(salt) == 16:
+        if len(salt) == SALT_LENGTH and len(verifier) == VERIFIER_LENGTH:
             break
     else:
-        parser.error("could not generate a 16-byte salt")
+        parser.error("could not generate Security 2 material with expected lengths")
 
     try:
         validate_srp_material(salt, verifier)
