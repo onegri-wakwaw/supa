@@ -52,6 +52,7 @@
 - [M5.2.1-A1 Lab-safe bounded session termination](milestones/m5-2-1-lab-safe-session-termination-a1.md)
 - [M5.2.1-A2 Secure Enrollment Vertical Slice](milestones/m5-2-1-a2-secure-enrollment.md)
 - [M5.2.1 Phase A A3/A4 software-only status and physical exit gates](milestones/m5-2-1-phase-a-poc.md#a3a4-software-slice-evidence-and-exit-gates)
+- [M5.2.1-A4/A5 readiness and execution status (2026-12-11)](milestones/m5-2-1-a4-a5-readiness-2026-12-11.md)
 - [A2.1 Device Enrollment and Revocation Recovery Runbook](security/device-enrollment-recovery-runbook.md)
 - [M5.2.1 pre-flash safety review](milestones/m5-2-1-preflash-safety-review.md)
 - [M5.2.1 physical hardware validation status](milestones/m5-2-1-hardware-validation.md)
