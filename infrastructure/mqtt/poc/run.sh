@@ -421,6 +421,7 @@ openssl ca -batch -config "$WORKDIR/openssl-ca.cnf" \
 openssl ca -batch -config "$WORKDIR/openssl-ca.cnf" -gencrl \
   -out "$WORKDIR/ca.crl" >/dev/null 2>&1
 cp "$WORKDIR/ca.crl" "$BROKER_DIR/ca.crl"
+chmod 644 "$BROKER_DIR/ca.crl"
 docker stop "$CONTAINER" >/dev/null
 start_broker
 expect_rejected "revoked certificate is rejected on a new connection" \
