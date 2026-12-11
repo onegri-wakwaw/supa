@@ -24,6 +24,7 @@ Status: implemented on branch `feat/m5.2.1-phase-a-esp32-poc`.
 | `/` | `home` | Public landing page (200 anonymous); redirects signed-in users. |
 | `/app/login/` | `webapp:login` | Login (`PortalLoginView` + `SUPALoginForm`). |
 | `/app/logout/` | `webapp:logout` | POST-only logout. |
+| `/app/` | `webapp:dashboard` | Tenant workspace dashboard for the selected tenant. |
 | `/app/platform/` | `webapp:platform-console` | Portal overview. |
 | `/app/platform/tenants/…` | `platform-tenants`, `platform-tenant-*` | Tenant management. |
 | `/app/platform/devices/…` | `platform-devices`, `platform-device-*` | Device registry. |
@@ -84,7 +85,36 @@ UI hiding is **not** a security boundary: every action re-checks permission and 
 | Credential | list/filter metadata (status, validity, fingerprint) | revoke |
 | Audit Log | filter by tenant/action/actor, paginate | read-only |
 
-## 5. Running and testing
+## 5. Tenant workspace dashboard
+
+The first increment of the Miselium-to-SUPA web port replaces the placeholder workspace page with a
+SUPA-native operational dashboard. It reuses the presentation language of the Miselium dashboard but
+reads **only** SUPA-owned, tenant-scoped records; no Miselium domain model, Tailwind build, Alpine, or
+HTMX is introduced.
+
+- **Context builder:** `backend/webapp/tenant_dashboard.py` builds the dashboard context from
+  `Tenant`, `Membership`, `DeviceAssignment`, the request's `enabled_modules`, and `AuditEvent`.
+  It makes no authorization decisions — middleware already resolved the tenant, membership, module
+  entitlements, and platform role.
+- **Route:** `GET /app/` (`webapp:dashboard`) redirects to the workspace selector when no tenant is
+  active. The selected tenant comes from the session and is validated by middleware.
+- **Metrics:** enabled module count, active member count, active device assignment count, and tenant
+  status.
+- **Workspace checklist:** four readiness steps (active workspace, administrator, team, operational
+  modules). Rendered only for tenant administrators and platform administrators; completion is derived
+  from real state and changes nothing.
+- **Recent activity:** paginated `AuditEvent` rows (8 per page) with a `q` filter over action, actor
+  email, and resource type. Queries stay inside the tenant scope established by middleware, and RLS
+  remains enabled.
+- **Templates/styles:** `web/templates/webapp/dashboard.html` and the dashboard section of
+  `web/static/webapp/app.css`. Layout is responsive down to 390 px and respects
+  `prefers-reduced-motion`.
+
+Tests live in `backend/webapp/test_tenant_dashboard.py` and cover metric derivation, cross-tenant
+exclusion of modules/devices/audit rows, activity filtering, checklist visibility for tenant vs plain
+members vs platform administrators.
+
+## 6. Running and testing
 
 `DEBUG` defaults to `false`, so the loopback Django server does not serve static files on its own and
 rejects the reverse-proxy hostname unless it is explicitly allowed. Run it with the same environment
@@ -127,10 +157,10 @@ Verified end-to-end through `https://supa-api.home.arpa:8443` with this setup:
 
 # Tests (disposable test DB; never the live application data)
 POSTGRES_APP_USER="$POSTGRES_USER" POSTGRES_APP_PASSWORD="$POSTGRES_PASSWORD" \
-  .venv/bin/pytest -c backend/pytest.ini backend/webapp/test_platform_portal.py backend/webapp/test_webapp.py -q
+  .venv/bin/pytest -c backend/pytest.ini backend/webapp/test_platform_portal.py backend/webapp/test_webapp.py backend/webapp/test_tenant_dashboard.py -q
 ```
 
-## 6. Visual evidence
+## 7. Visual evidence
 
 Rendered HTML snapshots (anonymous, no auth required) are stored in `docs/ui/evidence/`:
 - `landing.html` — public landing page (`GET /` → 200).
@@ -138,15 +168,24 @@ Rendered HTML snapshots (anonymous, no auth required) are stored in `docs/ui/evi
 
 The Platform Admin portal requires an authenticated session, so it is verified by automated tests
 (`backend/webapp/test_platform_portal.py` asserts 200 and real content for the overview, tenants,
-devices, enrollment, credentials, and audit pages). A PNG screenshot of the portal must be captured
-from a signed-in browser session; no headless browser binary was available in this environment and
-no Node build pipeline was added to the application. Suggested capture:
+devices, enrollment, credentials, and audit pages).
+
+The tenant workspace dashboard was rendered from a disposable SQLite demo database (synthetic tenant,
+module, device, and audit data) in a headless Chromium session. The browser automation lived outside
+the repository; no Node build pipeline was added to the application.
+
+- `tenant-dashboard-desktop.png` — populated dashboard at 1440 px.
+- `tenant-dashboard-mobile.png` — same dashboard at 390 px.
+- `tenant-dashboard-checklist.png` — new workspace with 3 of 4 checklist steps complete and the
+  empty-module state.
+
+Suggested capture:
 
 ```bash
-# after signing in as a Platform Admin in a browser, capture /app/platform/
+# after signing in as a tenant administrator in a browser, capture /app/
 ```
 
-## 7. Known limitations
+## 8. Known limitations
 
 - Dark theme not implemented (light theme only) to avoid extra complexity; the layout uses
   `prefers-reduced-motion` and high-contrast focus styles.
@@ -154,6 +193,7 @@ no Node build pipeline was added to the application. Suggested capture:
   does not re-append the audit filters to page links.
 - Reassignment is exposed but the service requires the previous assignment to be released first;
   the UI surfaces the service error otherwise.
-- No screenshots (PNG) of the portal were captured in this environment (no browser binary); see §6.
+- No screenshots (PNG) of the platform admin portal were captured in this environment; see §7. The
+  tenant workspace dashboard screenshots in §7 come from a disposable demo database.
 - The dev server must be started with the environment shown in §5; without `DJANGO_ALLOWED_HOSTS`
   it answers `400` for requests arriving through the Caddy hostname.

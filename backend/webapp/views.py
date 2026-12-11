@@ -19,6 +19,7 @@ from platform_core.models import (
 )
 
 from .forms import SUPALoginForm
+from .tenant_dashboard import build_tenant_dashboard_context
 
 
 class PortalLoginView(LoginView):
@@ -68,7 +69,11 @@ def home(request):
 def dashboard(request):
     if request.tenant is None:
         return redirect("webapp:switch-tenant")
-    return render(request, "webapp/dashboard.html")
+    return render(
+        request,
+        "webapp/dashboard.html",
+        build_tenant_dashboard_context(request),
+    )
 
 
 @login_required
