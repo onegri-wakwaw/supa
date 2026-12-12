@@ -1,5 +1,6 @@
 import pytest
 from django.core import mail, signing
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.test import override_settings
 from django.urls import reverse
@@ -12,6 +13,11 @@ from platform_core.registration.services import (
     approve_registration, reject_registration, verify_registration_email,
 )
 from platform_core.tenants.services import approve_tenant, transition_tenant_status
+
+
+@pytest.fixture(autouse=True)
+def clear_registration_throttle():
+    cache.clear()
 
 
 PASSWORD = "Strong-password-123"
@@ -90,6 +96,41 @@ def test_duplicate_email_is_rejected(client, application):
     })
     assert response.status_code == 200
     assert TenantRegistrationApplication.objects.count() == 1
+    assert len(mail.outbox) == 1
+
+
+@pytest.mark.django_db
+def test_honeypot_submission_is_silently_ignored(client):
+    response = client.post(reverse("webapp:register"), {
+        "owner_name": "Bot",
+        "email": "bot@example.test",
+        "business_name": "Bot business",
+        "business_type": "Spam",
+        "password": PASSWORD,
+        "password_confirm": PASSWORD,
+        "website": "https://spam.example",
+    })
+    assert response.status_code == 200
+    assert b"Periksa email" in response.content
+    assert not User.objects.filter(email="bot@example.test").exists()
+
+
+@pytest.mark.django_db
+def test_registration_is_rate_limited_per_ip(client):
+    for _ in range(10):
+        response = client.post(reverse("webapp:register"), {"email": ""})
+        assert response.status_code == 200
+    limited = client.post(reverse("webapp:register"), {"email": ""})
+    assert limited.status_code == 429
+
+
+@pytest.mark.django_db
+def test_registration_is_rate_limited_per_email(client):
+    for _ in range(5):
+        response = client.post(reverse("webapp:register"), {"email": "repeat@example.test"})
+        assert response.status_code == 200
+    limited = client.post(reverse("webapp:register"), {"email": "repeat@example.test"})
+    assert limited.status_code == 429
 
 
 @pytest.mark.django_db
