@@ -5,8 +5,8 @@ from django.contrib.auth.password_validation import validate_password
 from django.core import signing
 from django.core.exceptions import ValidationError
 from django.core.mail import EmailMultiAlternatives
-from django.utils.html import format_html
 from django.db import transaction
+from django.utils.html import format_html
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
@@ -94,16 +94,24 @@ def submit_registration(
         else request.build_absolute_uri(verify_path)
     )
     try:
-        send_mail(
-            subject="Verifikasi email pendaftaran SUPA",
-            message=(
-                "Untuk memverifikasi email Anda, buka tautan berikut:\n\n"
-                f"{url}\n\nTautan berlaku 24 jam."
-            ),
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[email],
-            fail_silently=False,
+        message = (
+            "Untuk memverifikasi email Anda, buka tautan berikut:\n\n"
+            f"{url}\n\nTautan berlaku 24 jam."
         )
+        html_message = format_html(
+            '<p>Untuk memverifikasi email Anda, tekan tombol berikut:</p>'
+            '<p><a href="{}">Verifikasi alamat email</a></p>'
+            '<p>Tautan berlaku 24 jam.</p>',
+            url,
+        )
+        email_message = EmailMultiAlternatives(
+            subject="Verifikasi email pendaftaran SUPA",
+            body=message,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            to=[email],
+        )
+        email_message.attach_alternative(html_message, "text/html")
+        email_message.send(fail_silently=False)
     except Exception as exc:
         logger.exception("Failed to send tenant registration verification email")
         raise RegistrationEmailDeliveryError(
@@ -141,7 +149,7 @@ def verify_registration_email(*, token, application_id=None):
             .select_related("applicant")
             .get(pk=application_id)
         )
-    except (ValueError, TypeError) as exc:
+    except (ValueError, TypeError, ValidationError) as exc:
         raise ValidationError("Tautan verifikasi tidak valid.") from exc
 
     if application.status == RegistrationStatus.PENDING_REVIEW:
