@@ -1,6 +1,6 @@
 from django.core.exceptions import ValidationError
 from django.shortcuts import redirect, render
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_GET, require_http_methods
 
 from platform_core.models import TenantRegistrationApplication
 from platform_core.registration.services import submit_registration, verify_registration_email
