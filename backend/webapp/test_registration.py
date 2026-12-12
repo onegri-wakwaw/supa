@@ -63,6 +63,25 @@ def test_public_registration_creates_inactive_account_and_sends_verification(cli
 
 
 @pytest.mark.django_db
+def test_verification_email_uses_configured_canonical_origin(client):
+    with override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        SUPA_PUBLIC_BASE_URL="https://supa.example.test",
+    ):
+        response = client.post(reverse("webapp:register"), {
+            "owner_name": "Pemilik",
+            "email": "canonical@example.test",
+            "business_name": "Usaha",
+            "business_type": "Produksi",
+            "password": PASSWORD,
+            "password_confirm": PASSWORD,
+        })
+    assert response.status_code == 200
+    assert len(mail.outbox) == 1
+    assert "https://supa.example.test/app/register/verify/" in mail.outbox[0].body
+
+
+@pytest.mark.django_db
 def test_email_verification_moves_application_to_review_without_workspace(application):
     verified = verify(application)
     assert verified.status == RegistrationStatus.PENDING_REVIEW
@@ -95,6 +114,7 @@ def test_duplicate_email_is_rejected(client, application):
         "password_confirm": PASSWORD,
     })
     assert response.status_code == 200
+    assert b"Periksa email Anda" in response.content
     assert TenantRegistrationApplication.objects.count() == 1
     assert len(mail.outbox) == 1
 
