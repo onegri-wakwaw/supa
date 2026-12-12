@@ -84,7 +84,7 @@ def register(request):
 
 
 @require_http_methods(["GET", "POST"])
-def verify_registration(request, application_id, token):
+def verify_registration(request, token, application_id=None):
     if request.method == "GET":
         return render(request, "webapp/registration_confirm.html")
 
