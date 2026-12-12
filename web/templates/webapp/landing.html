@@ -25,6 +25,7 @@
   </nav>
   <div class="lp-nav-actions">
     <button class="theme-toggle" type="button" data-theme-toggle aria-label="Aktifkan tema gelap" aria-pressed="false">◐</button>
+    <a class="button button-secondary lp-nav-cta" href="{% url 'webapp:register' %}">Daftar Tenant</a>
     <a class="button button-primary lp-nav-cta" href="{% url 'webapp:login' %}">Masuk Platform</a>
   </div>
 </header>
@@ -36,7 +37,8 @@
       <h1>Satu platform untuk operasional yang <span>terhubung, aman, dan terukur.</span></h1>
       <p class="lp-lead">SUPA menyatukan pengelolaan tenant dan modul operasional independen dalam satu fondasi yang aman, terukur, dan siap tumbuh bersama jaringan usaha Anda.</p>
       <div class="lp-actions">
-        <a class="button button-primary" href="{% url 'webapp:login' %}">Masuk ke Platform <span>→</span></a>
+        <a class="button button-primary" href="{% url 'webapp:register' %}">Daftar tenant <span>→</span></a>
+        <a class="button button-secondary" href="{% url 'webapp:login' %}">Masuk ke Platform</a>
         <a class="button button-secondary" href="#kapabilitas">Jelajahi kapabilitas</a>
       </div>
       <ul class="lp-points" aria-label="Nilai utama">
@@ -84,7 +86,7 @@
       <article class="lp-card">
         <span class="lp-badge available">Tersedia</span>
         <h3>Manajemen tenant</h3>
-        <p>Siklus hidup tenant dari pending, aktivasi, suspend, hingga penutupan, dengan pencatatan audit. Tenant baru didaftarkan melalui Platform Admin.</p>
+        <p>Siklus hidup tenant dari pending, aktivasi, suspend, hingga penutupan, dengan pencatatan audit. Pemilik usaha dapat mengajukan pendaftaran mandiri dan menunggu persetujuan Platform Admin.</p>
       </article>
       <article class="lp-card">
         <span class="lp-badge available">Tersedia</span>
@@ -144,8 +146,8 @@
   </section>
 
   <section class="lp-cta">
-    <div><h2>Siap memulai?</h2><p>Masuk ke platform untuk mengelola tenant dan modul operasional. Pendaftaran dan aktivasi tenant mengikuti proses yang terotorisasi.</p></div>
-    <a class="button button-primary" href="{% url 'webapp:login' %}">Masuk ke Platform <span>→</span></a>
+    <div><h2>Siap memulai?</h2><p>Ajukan pendaftaran tenant. Setelah email diverifikasi, Platform Admin akan meninjau permohonan sebelum workspace diaktifkan.</p></div>
+    <div class="lp-actions"><a class="button button-primary" href="{% url 'webapp:register' %}">Daftar tenant <span>→</span></a><a class="button button-secondary" href="{% url 'webapp:login' %}">Masuk ke Platform</a></div>
   </section>
 </main>
 

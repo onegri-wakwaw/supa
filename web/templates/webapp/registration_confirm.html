@@ -1,0 +1,15 @@
+{% extends "webapp/base.html" %}
+{% block title %}Konfirmasi verifikasi email · SUPA{% endblock %}
+{% block auth_content %}
+<main class="auth-form-side">
+  <section class="auth-card">
+    <p class="eyebrow">VERIFIKASI EMAIL</p>
+    <h2>Konfirmasi alamat email</h2>
+    <p class="muted">Tekan tombol di bawah untuk menyelesaikan verifikasi. Membuka tautan saja tidak akan mengubah status akun.</p>
+    <form method="post">
+      {% csrf_token %}
+      <button class="button button-primary button-wide" type="submit">Verifikasi email</button>
+    </form>
+  </section>
+</main>
+{% endblock %}

@@ -9,7 +9,9 @@ from django.urls import NoReverseMatch, reverse
 from django.views.decorators.http import require_POST
 
 from platform_core.authorization import is_platform_admin
-from platform_core.models import Membership, MembershipStatus, Tenant, TenantStatus
+from platform_core.models import (
+    Membership, MembershipStatus, RegistrationStatus, Tenant, TenantStatus,
+)
 
 from .forms import SUPALoginForm
 from .tenant_dashboard import build_tenant_dashboard_context
@@ -27,6 +29,13 @@ class PortalLoginView(LoginView):
             return redirect_to
         if is_platform_admin(self.request.user):
             return reverse("webapp:platform-console")
+        application = getattr(self.request.user, "tenant_application", None)
+        if application and application.status in (
+            RegistrationStatus.PENDING_REVIEW,
+            RegistrationStatus.APPROVED,
+        ):
+            if application.tenant is None or application.tenant.status != TenantStatus.ACTIVE:
+                return reverse("webapp:registration-status")
         return super().get_success_url()
 
 

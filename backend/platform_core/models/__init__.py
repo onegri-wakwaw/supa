@@ -19,6 +19,7 @@ from .modules import (
     TenantModuleEntitlement,
     TenantOwnedModel,
 )
+from .registration import RegistrationStatus, TenantRegistrationApplication, TenantRegistrationEvent
 from .audit import AuditEvent
 from .events import IdempotencyRecord, IdempotencyState, InboxMessage, OutboxEvent
 from .integrations import PushDevice, PushPlatform
@@ -54,6 +55,9 @@ __all__ = [
     "TenantModuleEntitlement",
     "TenantOwnedModel",
     "AuditEvent",
+    "RegistrationStatus",
+    "TenantRegistrationApplication",
+    "TenantRegistrationEvent",
     "IdempotencyState",
     "IdempotencyRecord",
     "OutboxEvent",

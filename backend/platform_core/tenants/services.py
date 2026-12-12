@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import connections, transaction
 
 from ..audit.persistence import record_audit_event
-from ..models import Tenant, TenantStatus
+from ..models import Membership, MembershipStatus, Tenant, TenantStatus
 
 _SLUG_PATTERN = re.compile(r"\A[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?\Z")
 _TENANT_TRANSITIONS = {
@@ -38,6 +38,15 @@ def _require_platform_admin(actor):
         raise PermissionError("Only a platform administrator may perform this operation.")
 
 
+def _activate_registration_memberships(tenant):
+    """Activate only the applicant membership created by registration approval."""
+    Membership.objects.filter(
+        tenant=tenant,
+        user__tenant_application__tenant=tenant,
+        status=MembershipStatus.INVITED,
+    ).update(status=MembershipStatus.ACTIVE)
+
+
 @transaction.atomic
 def approve_tenant(*, tenant_id, actor):
     _require_platform_admin(actor)
@@ -48,6 +57,7 @@ def approve_tenant(*, tenant_id, actor):
     tenant.status = TenantStatus.ACTIVE
     tenant.save(update_fields=("status", "updated_at"))
     with tenant_database_scope(tenant.id):
+        _activate_registration_memberships(tenant)
         record_audit_event(
             action="tenant.activated",
             actor=actor,
@@ -99,6 +109,8 @@ def transition_tenant_status(*, actor, tenant_id, target_status):
     tenant.status = target
     tenant.save(update_fields=("status", "updated_at"))
     with tenant_database_scope(tenant.id):
+        if target == TenantStatus.ACTIVE:
+            _activate_registration_memberships(tenant)
         record_audit_event(
             action=f"tenant.{target}",
             actor=actor,
