@@ -193,3 +193,54 @@ def test_web_presentation_assets_are_loaded_from_root_web_tree():
     stylesheet = finders.find("webapp/app.css")
     assert stylesheet is not None
     assert "/web/static/webapp/app.css" in stylesheet.replace("\\", "/")
+
+
+@pytest.mark.django_db
+def test_malformed_navigation_manifest_is_ignored(client, user, tenant, active_member):
+    module = ModuleManifest.objects.create(
+        key="inventory", name="Inventory", version="1.0", status=ModuleStatus.INSTALLED,
+        manifest={"navigation": [None, "bad", {}, {"label": "Missing URL"}, {
+            "label": "Broken role", "url_name": "webapp:tenant-settings", "roles": "tenant_admin"
+        }, {
+            "label": "Missing route", "url_name": "does-not-exist", "roles": ["tenant_admin"]
+        }, {
+            "label": "Valid", "url_name": "webapp:tenant-settings", "roles": ["tenant_admin"]
+        }]},
+    )
+    TenantModuleEntitlement.objects.create(
+        tenant=tenant, module=module, status=EntitlementStatus.ENABLED
+    )
+    client.force_login(user)
+    session = client.session
+    session["supa_tenant_slug"] = tenant.slug
+    session.save()
+
+    response = client.get(reverse("webapp:dashboard"))
+    assert response.status_code == 200
+    body = response.content.decode()
+    assert "Valid" in body
+    assert "Broken role" not in body
+    assert "Missing route" not in body
+
+
+@pytest.mark.django_db
+def test_malformed_settings_manifest_is_ignored(client, user, tenant, active_member):
+    module = ModuleManifest.objects.create(
+        key="inventory", name="Inventory", version="1.0", status=ModuleStatus.INSTALLED,
+        manifest={"settings": [None, "bad", {}, {"label": "No URL", "roles": ["tenant_admin"]},
+            {"label": "Invalid roles", "roles": "tenant_admin"},
+            {"label": "Valid", "url_name": "webapp:tenant-settings", "roles": ["tenant_admin"]}]},
+    )
+    TenantModuleEntitlement.objects.create(
+        tenant=tenant, module=module, status=EntitlementStatus.ENABLED
+    )
+    client.force_login(user)
+    session = client.session
+    session["supa_tenant_slug"] = tenant.slug
+    session.save()
+
+    response = client.get(reverse("webapp:tenant-settings"))
+    assert response.status_code == 200
+    body = response.content.decode()
+    assert "Valid" in body
+    assert "Invalid roles" not in body
