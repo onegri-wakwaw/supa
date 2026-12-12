@@ -2,7 +2,7 @@
 from django.core.paginator import Paginator
 from django.db.models import Q
 
-from platform_core.models import AuditEvent, Membership, MembershipStatus, TenantRole
+from platform_core.models import AuditEvent, Membership, MembershipStatus, TenantRole, TenantStatus
 
 ACTIVITY_PAGE_SIZE = 8
 
