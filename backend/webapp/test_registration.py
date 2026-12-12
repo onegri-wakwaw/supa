@@ -196,3 +196,28 @@ def test_platform_admin_can_review_queue_but_regular_user_cannot(client, platfor
     ordinary = User.objects.create_user(email="ordinary-portal@example.test", password=PASSWORD)
     client.force_login(ordinary)
     assert client.get(reverse("webapp:platform-registrations")).status_code == 403
+
+
+@pytest.mark.django_db
+def test_verified_applicant_login_shows_review_status(client, application):
+    verify(application)
+    response = client.post(reverse("webapp:login"), {
+        "username": application.applicant.email,
+        "password": PASSWORD,
+    })
+    assert response.status_code == 302
+    assert response.url == reverse("webapp:registration-status")
+    status_page = client.get(reverse("webapp:registration-status"))
+    assert status_page.status_code == 200
+    assert "menunggu pemeriksaan" in status_page.content.decode().lower()
+
+
+@pytest.mark.django_db
+def test_approved_applicant_waits_for_tenant_activation(client, application, platform_admin):
+    verify(application)
+    approved = approve_registration(application_id=application.pk, actor=platform_admin)
+    assert client.login(email=application.applicant.email, password=PASSWORD)
+    response = client.get(reverse("webapp:registration-status"))
+    assert response.status_code == 200
+    assert "menunggu aktivasi" in response.content.decode().lower()
+    assert approved.tenant.status == TenantStatus.PENDING
