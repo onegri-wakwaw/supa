@@ -52,11 +52,11 @@ def application(client, db):
 def test_registration_email_delivery_failure_returns_503_and_rolls_back(
     client, db, monkeypatch
 ):
-    def fail_to_send_email(**kwargs):
+    def fail_to_send_email(self, **kwargs):
         raise OSError("SMTP server is unavailable")
 
     monkeypatch.setattr(
-        "platform_core.registration.services.send_mail", fail_to_send_email
+        "platform_core.registration.services.EmailMultiAlternatives.send", fail_to_send_email
     )
     response = client.post(reverse("webapp:register"), {
         "owner_name": "Pemilik",
@@ -105,6 +105,38 @@ def test_verification_email_uses_configured_canonical_origin(client):
     assert response.status_code == 200
     assert len(mail.outbox) == 1
     assert "https://supa.example.test/app/register/verify/" in mail.outbox[0].body
+
+
+@pytest.mark.django_db
+def test_verification_email_contains_clickable_html_link_and_short_path(client, application):
+    message = mail.outbox[-1]
+    assert len(message.alternatives) == 1
+    html_body, content_type = message.alternatives[0]
+    assert content_type == "text/html"
+    assert 'href="' in html_body
+    assert "/app/register/verify/" in html_body
+    # The new URL carries the signed application id only once.
+    assert str(application.pk) in html_body
+    assert html_body.count(str(application.pk)) == 1
+
+
+@pytest.mark.django_db
+def test_compact_verification_route_requires_post_and_activates_account(client, application):
+    token = signing.TimestampSigner(salt=TOKEN_SALT).sign(str(application.pk))
+    url = reverse("webapp:registration-verify-short", kwargs={"token": token})
+
+    get_response = client.get(url)
+    application.refresh_from_db()
+    assert get_response.status_code == 200
+    assert application.status == RegistrationStatus.PENDING_VERIFICATION
+    assert application.applicant.is_active is False
+
+    post_response = client.post(url)
+    application.refresh_from_db()
+    assert post_response.status_code == 200
+    assert b"Email berhasil diverifikasi" in post_response.content
+    assert application.status == RegistrationStatus.PENDING_REVIEW
+    assert application.applicant.is_active is True
 
 
 @pytest.mark.django_db
