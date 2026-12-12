@@ -1,0 +1,11 @@
+<script>
+  (function () {
+    try {
+      var savedTheme = window.localStorage.getItem("supa-theme");
+      var systemPrefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.dataset.theme = savedTheme || (systemPrefersDark ? "dark" : "light");
+    } catch (error) {
+      document.documentElement.dataset.theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+  })();
+</script>

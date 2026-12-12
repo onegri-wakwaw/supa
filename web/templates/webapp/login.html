@@ -1,27 +1,54 @@
 {% extends "webapp/base.html" %}
+{% load static %}
 {% block title %}Masuk · SUPA{% endblock %}
 {% block auth_content %}
-<main class="auth-layout">
+<main class="auth-layout" id="main-content" tabindex="-1">
   <section class="auth-brand">
-    <a class="brand brand-light" href="{% url 'webapp:login' %}"><span class="brand-mark">S</span><span>SUPA<small>Workspace</small></span></a>
-    <div><p class="eyebrow">SATU PLATFORM, BANYAK KEMUNGKINAN</p><h1>Kelola operasional<br>lebih terarah.</h1><p class="auth-description">Ruang kerja terpadu untuk operasional budidaya jamur tiram.</p></div>
+    <a class="brand brand-light" href="{% url 'home' %}"><span class="brand-mark">S</span><span>SUPA<small>Platform</small></span></a>
+    <div class="auth-brand-copy">
+      <p class="eyebrow">SATU PLATFORM, BANYAK KEMUNGKINAN</p>
+      <h1>Kelola operasional<br>lebih terarah.</h1>
+      <p class="auth-description">Ruang kerja terpadu untuk pengelolaan tenant dan modul operasional — aman dan dapat ditelusuri.</p>
+      <ul class="auth-points"><li>Isolasi tenant berlapis</li><li>Modul operasional independen</li><li>Audit tindakan sensitif</li></ul>
+    </div>
     <span class="auth-footnote">SUPA · Multi-tenant operations platform</span>
   </section>
   <section class="auth-form-side">
-    <form class="auth-card" method="post">
-      {% csrf_token %}
-      <p class="eyebrow">SELAMAT DATANG KEMBALI</p><h2>Masuk ke SUPA</h2><p class="muted">Gunakan akun yang terdaftar untuk melanjutkan.</p>
-      {% if form.non_field_errors %}<div class="message error">{{ form.non_field_errors }}</div>{% endif %}
-      <label for="{{ form.username.id_for_label }}">Email</label>
-      {{ form.username }}
-      {% if form.username.errors %}<div class="field-error">{{ form.username.errors }}</div>{% endif %}
-      <label for="{{ form.password.id_for_label }}">Kata sandi</label>
-      {{ form.password }}
-      {% if form.password.errors %}<div class="field-error">{{ form.password.errors }}</div>{% endif %}
-      <input type="hidden" name="next" value="{{ next }}">
-      <button class="button button-primary button-wide" type="submit">Masuk <span>→</span></button>
-      <p class="form-note">Akses workspace ditentukan oleh keanggotaan akun Anda.</p>
-    </form>
+    <button class="theme-toggle auth-theme-toggle" type="button" data-theme-toggle aria-label="Aktifkan tema gelap" aria-pressed="false">◐</button>
+    <div class="auth-form-wrap">
+      <div class="auth-mobile-brand"><a class="brand" href="{% url 'home' %}"><span class="brand-mark">S</span><span>SUPA</span></a></div>
+      <form class="auth-card" method="post" novalidate data-login-form>
+        {% csrf_token %}
+        <p class="eyebrow">SELAMAT DATANG KEMBALI</p>
+        <h2>Masuk ke SUPA</h2>
+        <p class="muted">Gunakan akun yang terdaftar untuk melanjutkan.</p>
+
+        {% if form.non_field_errors %}
+          <div class="message error" role="alert">{{ form.non_field_errors }}</div>
+        {% elif form.errors %}
+          <div class="message error" role="alert">Periksa kembali data yang Anda masukkan.</div>
+        {% endif %}
+
+        <label for="{{ form.username.id_for_label }}">{{ form.username.label }}</label>
+        {{ form.username }}
+        {% if form.username.errors %}<div class="field-error" role="alert">{{ form.username.errors }}</div>{% endif %}
+
+        <label for="{{ form.password.id_for_label }}">{{ form.password.label }}</label>
+        <div class="password-field">
+          {{ form.password }}
+          <button type="button" class="password-toggle" data-password-toggle aria-label="Tampilkan kata sandi" aria-pressed="false">Lihat</button>
+        </div>
+        {% if form.password.errors %}<div class="field-error" role="alert">{{ form.password.errors }}</div>{% endif %}
+
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+        <button class="button button-primary button-wide" type="submit" data-submit-button>
+          <span data-submit-label>Masuk</span><span aria-hidden="true">→</span>
+        </button>
+        <p class="form-note">Akses workspace dan portal ditentukan oleh peran akun Anda.</p>
+      </form>
+      <p class="auth-back"><a href="{% url 'home' %}">← Kembali ke halaman utama</a></p>
+    </div>
   </section>
 </main>
+<script src="{% static 'webapp/platform.js' %}" defer></script>
 {% endblock %}
