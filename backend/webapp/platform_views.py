@@ -15,7 +15,7 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
 from platform_core.authorization import is_platform_admin
-from platform_core.models import AuditEvent, Tenant, TenantModuleEntitlement, TenantStatus
+from platform_core.models import (\n    AuditEvent, RegistrationStatus, Tenant, TenantModuleEntitlement,\n    TenantRegistrationApplication, TenantStatus,\n)
 from platform_core.tenants.services import (
     approve_tenant, create_tenant, tenant_database_scope, transition_tenant_status,
 )
@@ -130,3 +130,49 @@ def tenant_transition(request, tenant_id):
     except (Tenant.DoesNotExist, ValidationError) as error:
         messages.error(request, str(error))
     return redirect("webapp:platform-tenant-detail", tenant_id=tenant_id)
+
+
+@platform_admin_required
+def registrations_list(request):
+    applications = (
+        TenantRegistrationApplication.objects
+        .select_related("applicant", "tenant", "reviewed_by")
+        .prefetch_related("events")
+        .order_by("-created_at")
+    )
+    return render(request, "webapp/platform/registrations.html", {
+        "page_obj": _paged(request, applications, per_page=20),
+    })
+
+
+@require_POST
+@platform_admin_required
+def registration_approve(request, application_id):
+    try:
+        application = approve_registration(
+            application_id=application_id, actor=request.user, request=request
+        )
+        messages.success(
+            request,
+            f"Permohonan {application.business_name} disetujui. "
+            "Tenant dibuat dalam status pending dan belum dapat diakses.",
+        )
+    except (TenantRegistrationApplication.DoesNotExist, ValidationError, PermissionError) as error:
+        messages.error(request, str(error))
+    return redirect("webapp:platform-registrations")
+
+
+@require_POST
+@platform_admin_required
+def registration_reject(request, application_id):
+    try:
+        reject_registration(
+            application_id=application_id,
+            actor=request.user,
+            reason=request.POST.get("reason", ""),
+            request=request,
+        )
+        messages.success(request, "Permohonan ditolak dan keputusan dicatat.")
+    except (TenantRegistrationApplication.DoesNotExist, ValidationError, PermissionError) as error:
+        messages.error(request, str(error))
+    return redirect("webapp:platform-registrations")
