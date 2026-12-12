@@ -4,13 +4,14 @@
 {% block content %}
 <div class="page-heading">
   <div><p class="eyebrow">PLATFORM ADMINISTRATION</p><h1>Ringkasan platform</h1><p class="muted">Gambaran status tenant dan aktivitas platform.</p></div>
-  <a class="button button-primary" href="{% url 'webapp:platform-tenants' %}">Kelola tenant <span aria-hidden="true">→</span></a>
+  <div class="heading-actions"><a class="button button-secondary" href="{% url 'webapp:platform-registrations' %}">Permohonan tenant{% if pending_registrations %} ({{ pending_registrations }}){% endif %}</a><a class="button button-primary" href="{% url 'webapp:platform-tenants' %}">Kelola tenant <span aria-hidden="true">→</span></a></div>
 </div>
 <section class="stats-grid stats-grid-4" aria-label="Ringkasan tenant">
   {% for key,value in tenant_totals.items %}
   <article class="stat-card"><span class="text-capitalize">{{ key }}</span><strong>{{ value }}</strong><small>Tenant {{ key }}</small></article>
   {% endfor %}
 </section>
+{% if pending_registrations %}<section class="panel"><div class="panel-head"><div><h2>{{ pending_registrations }} permohonan menunggu pemeriksaan</h2><small>Verifikasi email selesai dan keputusan Platform Admin diperlukan.</small></div><a class="text-link" href="{% url 'webapp:platform-registrations' %}">Tinjau permohonan →</a></div></section>{% endif %}
 <div class="two-column">
   <section class="panel">
     <div class="panel-head"><div><h2>Tenant terbaru</h2><small>Tenant yang terakhir terdaftar.</small></div><a class="text-link" href="{% url 'webapp:platform-tenants' %}">Lihat semua →</a></div>
