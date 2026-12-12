@@ -8,6 +8,7 @@ app_name = "webapp"
 urlpatterns = [
     path("login/", views.PortalLoginView.as_view(), name="login"),
     path("register/", registration_views.register, name="register"),
+    path("register/verify/<str:token>/", registration_views.verify_registration, name="registration-verify-short"),
     path("register/verify/<uuid:application_id>/<str:token>/", registration_views.verify_registration, name="registration-verify"),
     path("registration/status/", registration_views.registration_status, name="registration-status"),
     path("logout/", LogoutView.as_view(), name="logout"),
