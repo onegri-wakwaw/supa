@@ -1,0 +1,11 @@
+{% extends "webapp/base.html" %}
+{% block title %}SUPA · Platform Operasional{% endblock %}
+{% block auth_content %}
+<main class="container py-5">
+  <nav class="d-flex justify-content-between align-items-center mb-5"><a class="navbar-brand fw-bold" href="{% url 'home' %}">SUPA</a><a class="btn btn-success" href="{% url 'webapp:login' %}">Masuk Platform</a></nav>
+  <section class="row align-items-center py-5">
+    <div class="col-lg-7"><p class="text-uppercase text-success fw-semibold small">Platform operasional multi-tenant</p><h1 class="display-4 fw-bold">Satu platform untuk operasional yang terhubung, aman, dan terukur.</h1><p class="lead text-secondary my-4">SUPA menyatukan pengelolaan tenant dan modul operasional dalam satu fondasi yang modular.</p><a class="btn btn-success btn-lg" href="{% url 'webapp:login' %}">Masuk ke Platform</a></div>
+    <div class="col-lg-5 mt-4"><div class="card shadow-sm border-0"><div class="card-body p-4"><h2 class="h4">Platform multi-tenant</h2><p class="text-secondary">Isolasi data, otorisasi berbasis peran, dan jejak audit untuk setiap tenant.</p><hr><h2 class="h4">Modul independen</h2><p class="text-secondary mb-0">Aktivasi modul dikendalikan Platform Admin sesuai kebutuhan tenant.</p></div></div></div>
+  </section>
+</main>
+{% endblock %}
