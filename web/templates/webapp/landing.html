@@ -18,7 +18,7 @@
     <a href="#arsitektur">Arsitektur</a>
     <a href="#fitur">Fitur</a>
   </nav>
-  <a class="button button-primary lp-nav-cta" href="{% url 'webapp:login' %}">Masuk Platform</a>
+  <div class="lp-actions"><a class="button button-secondary" href="{% url 'webapp:register' %}">Daftar Tenant</a><a class="button button-primary lp-nav-cta" href="{% url 'webapp:login' %}">Masuk Platform</a></div>
 </header>
 
 <main id="lp-main">
@@ -28,7 +28,7 @@
       <h1>Satu platform untuk operasional yang <span>terhubung, aman, dan terukur.</span></h1>
       <p class="lp-lead">SUPA menyatukan pengelolaan tenant, identitas perangkat, dan visibilitas operasional dalam satu fondasi yang siap tumbuh bersama jaringan usaha Anda.</p>
       <div class="lp-actions">
-        <a class="button button-primary" href="{% url 'webapp:login' %}">Masuk ke Platform <span>→</span></a>
+        <a class="button button-primary" href="{% url 'webapp:register' %}">Daftar Tenant <span>→</span></a>
         <a class="button button-secondary" href="#kapabilitas">Jelajahi kapabilitas</a>
       </div>
       <ul class="lp-points" aria-label="Nilai utama">
@@ -143,7 +143,7 @@
 
 <footer class="lp-footer">
   <div class="lp-footer-brand"><span class="brand-mark">S</span><span>SUPA<small>Platform operasional jamur tiram</small></span></div>
-  <div class="lp-footer-links"><a href="#kapabilitas">Kapabilitas</a><a href="#arsitektur">Arsitektur</a><a href="{% url 'webapp:login' %}">Masuk</a></div>
+  <div class="lp-footer-links"><a href="#kapabilitas">Kapabilitas</a><a href="#arsitektur">Arsitektur</a><a href="{% url 'webapp:register' %}">Daftar tenant</a><a href="{% url 'webapp:login' %}">Masuk</a></div>
   <p>© {% now "Y" %} SUPA. Semua akses divalidasi oleh server.</p>
 </footer>
 <script src="{% static 'webapp/platform.js' %}" defer></script>

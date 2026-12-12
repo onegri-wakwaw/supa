@@ -21,6 +21,7 @@
     <div class="workspace-label">PLATFORM</div>
     <nav class="primary-nav" aria-label="Navigasi platform">
       <a href="{% url 'webapp:platform-console' %}" class="{% if request.resolver_match.url_name == 'platform-console' %}active{% endif %}"><span>⌂</span> Ringkasan</a>
+      <a href="{% url 'webapp:platform-registrations' %}" class="{% if 'platform-registration' in request.resolver_match.url_name|default:'' %}active{% endif %}"><span>✉</span> Permohonan tenant</a>
       <a href="{% url 'webapp:platform-tenants' %}" class="{% if 'platform-tenant' in request.resolver_match.url_name|default:'' %}active{% endif %}"><span>▤</span> Tenant</a>
       <a href="{% url 'webapp:platform-devices' %}" class="{% if 'platform-device' in request.resolver_match.url_name|default:'' %}active{% endif %}"><span>▦</span> Device Registry</a>
       <a href="{% url 'webapp:platform-enrollment' %}" class="{% if 'platform-enrollment' in request.resolver_match.url_name|default:'' %}active{% endif %}"><span>✶</span> Enrollment &amp; Issuance</a>

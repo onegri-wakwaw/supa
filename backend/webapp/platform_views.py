@@ -43,7 +43,9 @@ from platform_core.models import (
     Tenant,
     TenantModuleEntitlement,
     TenantStatus,
+    TenantRegistrationApplication,
 )
+from platform_core.registration.services import approve_registration, reject_registration
 from platform_core.tenants.services import (
     approve_tenant,
     create_tenant,
@@ -261,6 +263,37 @@ def tenant_transition(request, tenant_id):
     except (Tenant.DoesNotExist, ValidationError) as error:
         messages.error(request, str(error))
     return redirect("webapp:platform-tenant-detail", tenant_id=tenant_id)
+
+
+
+@platform_admin_required
+def registrations_list(request):
+    applications = TenantRegistrationApplication.objects.select_related(
+        "applicant", "tenant", "reviewed_by"
+    ).prefetch_related("events").order_by("-created_at")
+    return render(request, "webapp/platform/registrations.html", {"applications": applications})
+
+
+@require_POST
+@platform_admin_required
+def registration_approve(request, application_id):
+    try:
+        approve_registration(application_id=application_id, actor=request.user, request=request)
+        messages.success(request, "Permohonan disetujui. Tenant pending; workspace belum dapat diakses.")
+    except (TenantRegistrationApplication.DoesNotExist, ValidationError, PermissionError) as error:
+        messages.error(request, str(error))
+    return redirect("webapp:platform-registrations")
+
+
+@require_POST
+@platform_admin_required
+def registration_reject(request, application_id):
+    try:
+        reject_registration(application_id=application_id, actor=request.user, reason=request.POST.get("reason", ""), request=request)
+        messages.success(request, "Permohonan ditolak dan keputusan dicatat.")
+    except (TenantRegistrationApplication.DoesNotExist, ValidationError, PermissionError) as error:
+        messages.error(request, str(error))
+    return redirect("webapp:platform-registrations")
 
 
 @platform_admin_required

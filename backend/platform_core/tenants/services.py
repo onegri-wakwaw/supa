@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import connections, transaction
 
 from ..audit.persistence import record_audit_event
-from ..models import Tenant, TenantStatus
+from ..models import Membership, MembershipStatus, Tenant, TenantStatus
 
 _SLUG_PATTERN = re.compile(r"\A[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?\Z")
 _TENANT_TRANSITIONS = {
@@ -48,6 +48,10 @@ def approve_tenant(*, tenant_id, actor):
     tenant.status = TenantStatus.ACTIVE
     tenant.save(update_fields=("status", "updated_at"))
     with tenant_database_scope(tenant.id):
+        Membership.objects.filter(
+            tenant=tenant, user__tenant_application__tenant=tenant,
+            status=MembershipStatus.INVITED,
+        ).update(status=MembershipStatus.ACTIVE)
         record_audit_event(
             action="tenant.activated",
             actor=actor,

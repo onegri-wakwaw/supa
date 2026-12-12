@@ -1,0 +1,9 @@
+{% extends "webapp/base.html" %}
+{% block title %}Daftar tenant · SUPA{% endblock %}
+{% block auth_content %}
+<main class="auth-layout"><section class="auth-brand"><a class="brand brand-light" href="{% url 'home' %}"><span class="brand-mark">S</span><span>SUPA<small>Platform</small></span></a><div><p class="eyebrow">PENDAFTARAN TENANT</p><h1>Mulai kelola usaha Anda.</h1><p class="auth-description">Buat akun pemilik dan ajukan pembuatan workspace SUPA. Workspace baru tersedia setelah proses pemeriksaan dan aktivasi.</p></div><span class="auth-footnote">SUPA · Multi-tenant operations platform</span></section>
+<section class="auth-form-side"><form class="auth-card" method="post">{% csrf_token %}<p class="eyebrow">BUAT AKUN</p><h2>Daftar tenant</h2><p class="muted">Verifikasi email diperlukan sebelum permohonan ditinjau.</p>
+{% if form.non_field_errors %}<div class="message error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+{% for field in form %}<label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.errors %}<div class="field-error">{{ field.errors }}</div>{% endif %}{% endfor %}
+<button class="button button-primary button-wide" type="submit">Kirim pendaftaran →</button><p class="form-note">Sudah memiliki akun? <a href="{% url 'webapp:login' %}">Masuk</a></p></form></section></main>
+{% endblock %}
