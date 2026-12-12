@@ -9,6 +9,19 @@ The public tenant registration flow is intentionally staged:
 5. Approval creates a pending tenant and an invited Tenant Admin membership.
 6. Workspace access begins only after a Platform Admin activates that tenant.
 
+## Local development email
+
+No real mailbox or external SMTP account is required for local development.
+
+1. Copy `.env.example` to `.env` if you have not already done so.
+2. Keep `DJANGO_DEBUG=true` and leave `DJANGO_EMAIL_BACKEND` unset. The default backend is Django's console backend in DEBUG mode.
+3. Start the Django development server and submit a registration using any syntactically valid test address, such as `developer@example.test`.
+4. Find the verification message and URL in the same terminal where the Django server is running, then open that URL in the browser.
+
+The `.test` domain is intended for testing and does not need to receive mail. The application still requires the explicit verification POST; development mode does not bypass email verification. Automated tests use Django's in-memory email backend and inspect the captured message through `mail.outbox`.
+
+Do not set `DJANGO_DEBUG=true` or use the console backend in production. Production must use a real SMTP provider and a controlled mailbox for delivery verification.
+
 ## Required production configuration
 
 Set these values through the deployment secret/environment manager, not in Git:
@@ -16,13 +29,14 @@ Set these values through the deployment secret/environment manager, not in Git:
 - `DJANGO_SECRET_KEY`: unique, high-entropy secret.
 - `DJANGO_ALLOWED_HOSTS`: exact public hostnames.
 - `SUPA_PUBLIC_BASE_URL`: canonical HTTPS origin, for example `https://app.example.com`. Verification emails use this origin instead of the incoming request Host header.
+- `DJANGO_DEBUG=false`.
 - `DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend`.
 - `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_PORT`, `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD`.
 - `DJANGO_EMAIL_USE_TLS=true` for submission ports using STARTTLS (commonly 587), or `DJANGO_EMAIL_USE_SSL=true` for implicit TLS (commonly 465), never both.
 - `DJANGO_DEFAULT_FROM_EMAIL`: sender address authorized by the configured mail provider.
 - `SUPA_REDIS_URL`: shared Redis URL for rate-limit state across application workers.
 
-Local development uses Django's console email backend when `DJANGO_DEBUG=true`. Do not use the console backend in production. Keep SMTP credentials and Redis credentials outside the repository.
+Keep SMTP credentials and Redis credentials outside the repository.
 
 ## Abuse controls
 

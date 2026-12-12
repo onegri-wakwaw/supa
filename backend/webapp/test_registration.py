@@ -49,6 +49,32 @@ def application(client, db):
     )
 
 
+def test_registration_email_delivery_failure_returns_503_and_rolls_back(
+    client, db, monkeypatch
+):
+    def fail_to_send_email(**kwargs):
+        raise OSError("SMTP server is unavailable")
+
+    monkeypatch.setattr(
+        "platform_core.registration.services.send_mail", fail_to_send_email
+    )
+    response = client.post(reverse("webapp:register"), {
+        "owner_name": "Pemilik",
+        "email": "smtp-failure@example.test",
+        "business_name": "Usaha SMTP",
+        "business_type": "Produksi",
+        "password": PASSWORD,
+        "password_confirm": PASSWORD,
+    })
+
+    assert response.status_code == 503
+    assert b"email verifikasi gagal dikirim" in response.content.lower()
+    assert not User.objects.filter(email="smtp-failure@example.test").exists()
+    assert not TenantRegistrationApplication.objects.filter(
+        applicant__email="smtp-failure@example.test"
+    ).exists()
+
+
 def verify(application):
     token = signing.dumps({"application_id": str(application.pk)}, salt=TOKEN_SALT)
     return verify_registration_email(application_id=application.pk, token=token)

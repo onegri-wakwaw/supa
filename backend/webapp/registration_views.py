@@ -8,6 +8,7 @@ from django.views.decorators.http import require_http_methods
 
 from platform_core.models import RegistrationStatus, TenantRegistrationApplication, TenantStatus
 from platform_core.registration.services import (
+    RegistrationEmailDeliveryError,
     submit_registration,
     verify_registration_email,
 )
@@ -70,6 +71,13 @@ def register(request):
             )
         except ValidationError as exc:
             form.add_error(None, exc)
+        except RegistrationEmailDeliveryError:
+            form.add_error(
+                None,
+                "Pendaftaran belum dapat diproses karena email verifikasi gagal dikirim. "
+                "Silakan coba kembali beberapa saat lagi.",
+            )
+            return render(request, "webapp/register.html", {"form": form}, status=503)
         else:
             return _registration_submitted(request)
     return render(request, "webapp/register.html", {"form": form})
