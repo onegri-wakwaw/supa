@@ -193,3 +193,24 @@ def test_web_presentation_assets_are_loaded_from_root_web_tree():
     stylesheet = finders.find("webapp/app.css")
     assert stylesheet is not None
     assert "/web/static/webapp/app.css" in stylesheet.replace("\\", "/")
+
+
+def test_manage_py_runserver_serves_staticfiles_without_changing_debug():
+    from pathlib import Path
+    from runpy import run_path
+
+    manage_path = Path(__file__).resolve().parents[1] / "manage.py"
+    configure = run_path(str(manage_path))["_configure_runserver_staticfiles"]
+
+    argv = ["manage.py", "runserver", "127.0.0.1:8765"]
+    assert configure(argv) == [
+        "manage.py", "runserver", "127.0.0.1:8765", "--insecure"
+    ]
+
+    # Explicit opt-outs and non-development commands must remain untouched.
+    no_static = ["manage.py", "runserver", "--nostatic"]
+    assert configure(no_static) == no_static
+    explicit_insecure = ["manage.py", "runserver", "--insecure"]
+    assert configure(explicit_insecure) == explicit_insecure
+    migrate = ["manage.py", "migrate"]
+    assert configure(migrate) == migrate
