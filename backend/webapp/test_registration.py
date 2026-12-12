@@ -6,7 +6,7 @@ from django.test import override_settings
 from django.urls import reverse
 
 from platform_core.models import (
-    Membership, MembershipStatus, PlatformRole, RegistrationStatus, Tenant,
+    Membership, MembershipStatus, PlatformRole, RegistrationStatus,
     TenantRegistrationApplication, TenantRole, TenantStatus, User, UserPlatformRole,
 )
 from platform_core.registration.services import (
