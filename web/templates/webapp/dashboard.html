@@ -89,7 +89,7 @@
     <div class="quick-actions">
       <a class="quick-link" href="{% url 'webapp:tenant-settings' %}"><span><strong>Pengaturan workspace</strong><small>Modul dan konfigurasi tenant</small></span><b aria-hidden="true">→</b></a>
       <a class="quick-link" href="{% url 'webapp:switch-tenant' %}"><span><strong>Ganti workspace</strong><small>Pindah tenant aktif</small></span><b aria-hidden="true">→</b></a>
-      {% if is_platform_admin %}<a class="quick-link" href="{% url 'webapp:platform-console' %}"><span><strong>Konsol platform</strong><small>Tenant, perangkat, dan audit</small></span><b aria-hidden="true">→</b></a>{% endif %}
+      {% if is_platform_admin %}<a class="quick-link" href="{% url 'webapp:platform-console' %}"><span><strong>Konsol platform</strong><small>Tenant dan audit</small></span><b aria-hidden="true">→</b></a>{% endif %}
     </div>
     <div class="workspace-facts">
       <div><span>Peran Anda</span><strong>{{ current_membership.get_role_display|default:"Administrator platform" }}</strong></div>
