@@ -36,7 +36,7 @@ jobs:
       - name: Apply migrations
         run: python backend/manage.py migrate --noinput
       - name: Platform core and web application tests
-        run: pytest -c backend/pytest.ini backend/platform_core/tests backend/webapp/test_webapp.py
+        run: pytest -c backend/pytest.ini backend/platform_core/tests backend/webapp/test_webapp.py backend/webapp/test_registration.py
 
   postgres-rls:
     name: PostgreSQL RLS integration
