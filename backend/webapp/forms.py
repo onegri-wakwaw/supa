@@ -25,6 +25,7 @@ class SUPALoginForm(AuthenticationForm):
 
 
 class TenantRegistrationForm(forms.Form):
+    website = forms.CharField(required=False, widget=forms.HiddenInput())
     owner_name = forms.CharField(
         label="Nama pemilik",
         max_length=150,
