@@ -1,4 +1,3 @@
-from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_http_methods
@@ -32,7 +31,7 @@ def register(request):
 @require_GET
 def verify_registration(request, application_id, token):
     try:
-        application = verify_registration_email(application_id=application_id, token=token)
+        verify_registration_email(application_id=application_id, token=token)
     except (ValidationError, TenantRegistrationApplication.DoesNotExist) as exc:
         return render(request, "webapp/registration_result.html", {"success": False, "message": str(exc)})
     return render(request, "webapp/registration_result.html", {
