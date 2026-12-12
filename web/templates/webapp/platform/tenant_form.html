@@ -1,0 +1,6 @@
+{% extends "webapp/base.html" %}
+{% block title %}Tenant Baru · SUPA{% endblock %}
+{% block breadcrumb %}Platform / Tenant / Baru{% endblock %}
+{% block content %}
+<div class="card" style="max-width:650px"><div class="card-body p-4"><h1 class="h3 mb-2">Tambah tenant</h1><p class="text-secondary">Tenant dibuat dalam status pending dan harus diaktifkan melalui proses persetujuan.</p><form method="post">{% csrf_token %}<div class="mb-3"><label class="form-label" for="name">Nama tenant</label><input class="form-control" id="name" name="name" maxlength="180" required></div><div class="mb-3"><label class="form-label" for="slug">Slug</label><input class="form-control" id="slug" name="slug" maxlength="80" pattern="[a-z0-9](?:[a-z0-9-]*[a-z0-9])?" required></div><button class="btn btn-success" type="submit">Buat tenant</button><a class="btn btn-link" href="{% url 'webapp:platform-tenants' %}">Batal</a></form></div></div>
+{% endblock %}
