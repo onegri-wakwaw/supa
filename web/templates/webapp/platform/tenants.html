@@ -1,9 +1,23 @@
-{% extends "webapp/base.html" %}
+{% extends "webapp/platform/base.html" %}
 {% block title %}Tenant · SUPA{% endblock %}
-{% block breadcrumb %}Platform / Tenant{% endblock %}
+{% block breadcrumb %}Tenant{% endblock %}
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-4"><h1 class="h2">Tenant</h1><a class="btn btn-success" href="{% url 'webapp:platform-tenant-new' %}">Tambah tenant</a></div>
-<form method="get" class="row g-2 mb-3"><div class="col-md-6"><input class="form-control" name="q" value="{{ query }}" placeholder="Cari nama atau slug"></div><div class="col-md-3"><select class="form-select" name="status"><option value="">Semua status</option>{% for value,label in status_choices %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div><div class="col-md-2"><button class="btn btn-outline-success">Filter</button></div></form>
-<div class="card"><div class="table-responsive"><table class="table table-hover mb-0"><thead><tr><th>Nama</th><th>Slug</th><th>Status</th><th>Dibuat</th><th></th></tr></thead><tbody>{% for tenant in page_obj %}<tr><td>{{ tenant.name }}</td><td>{{ tenant.slug }}</td><td>{{ tenant.get_status_display }}</td><td>{{ tenant.created_at|date:"d M Y" }}</td><td><a href="{% url 'webapp:platform-tenant-detail' tenant.id %}">Detail</a></td></tr>{% empty %}<tr><td colspan="5">Tidak ada tenant.</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="page-heading">
+  <div><p class="eyebrow">TENANT MANAGEMENT</p><h1>Tenant</h1><p class="muted">Kelola tenant dan siklus hidupnya. Setiap perubahan dicatat pada audit.</p></div>
+  <a class="button button-primary" href="{% url 'webapp:platform-tenant-new' %}">Tambah tenant <span aria-hidden="true">＋</span></a>
+</div>
+<form class="filter-bar" method="get" role="search">
+  <input type="search" name="q" value="{{ query }}" placeholder="Cari nama atau slug" aria-label="Cari tenant">
+  <select name="status" aria-label="Filter status"><option value="">Semua status</option>{% for value,label in status_choices %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  <button class="button button-secondary" type="submit">Terapkan filter</button>
+  {% if query or status %}<a class="text-link" href="{% url 'webapp:platform-tenants' %}">Reset</a>{% endif %}
+</form>
+<section class="panel table-panel">
+  <div class="panel-head"><div><h2>Daftar tenant</h2><small>{{ page_obj.paginator.count }} tenant ditemukan</small></div></div>
+  <div class="data-table-wrap"><table class="data-table"><thead><tr><th>Nama</th><th>Slug</th><th>Status</th><th>Dibuat</th><th></th></tr></thead><tbody>
+    {% for tenant in page_obj %}<tr><td><strong>{{ tenant.name }}</strong></td><td class="mono">{{ tenant.slug }}</td><td><span class="status-pill status-{{ tenant.status }}">{{ tenant.get_status_display }}</span></td><td>{{ tenant.created_at|date:"d M Y" }}</td><td class="cell-action"><a class="text-link" href="{% url 'webapp:platform-tenant-detail' tenant.id %}">Detail →</a></td></tr>
+    {% empty %}<tr><td colspan="5" class="empty-row">Tidak ada tenant yang cocok dengan filter.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
 {% include "webapp/platform/_pagination.html" %}
 {% endblock %}
