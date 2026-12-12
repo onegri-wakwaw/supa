@@ -216,3 +216,34 @@ def test_manage_py_runserver_serves_staticfiles_without_changing_debug():
     assert configure(explicit_insecure) == explicit_insecure
     migrate = ["manage.py", "migrate"]
     assert configure(migrate) == migrate
+
+
+def test_manage_py_guards_migrations_against_unprivileged_database_roles():
+    from pathlib import Path
+    from runpy import run_path
+
+    manage_path = Path(__file__).resolve().parents[1] / "manage.py"
+    helpers = run_path(str(manage_path))
+    applies_schema_changes = helpers["_applies_schema_changes"]
+
+    # Only command shapes that write schema changes are guarded.
+    assert applies_schema_changes(["manage.py", "migrate"])
+    assert applies_schema_changes(["manage.py", "migrate", "--noinput"])
+    assert applies_schema_changes(["manage.py", "migrate", "platform_core", "0007"])
+    assert not applies_schema_changes(["manage.py", "migrate", "--plan"])
+    assert not applies_schema_changes(["manage.py", "migrate", "--check"])
+    assert not applies_schema_changes(["manage.py", "migrate", "--help"])
+    assert not applies_schema_changes(["manage.py", "makemigrations"])
+    assert not applies_schema_changes(["manage.py", "runserver"])
+
+    # Explicit connection overrides are left to Django's own option handling.
+    uses_connection_override = helpers["_uses_connection_override"]
+    assert uses_connection_override(["manage.py", "migrate", "--database", "other"])
+    assert uses_connection_override(["manage.py", "migrate", "--settings=config.ci"])
+    assert not uses_connection_override(["manage.py", "migrate", "--noinput"])
+
+    message = helpers["_unprivileged_migration_message"]("supa_runtime")
+    assert "supa_runtime" in message
+    assert 'POSTGRES_APP_USER="$POSTGRES_USER"' in message
+    assert "permission denied for schema public" in message
+    assert "docs/development.md" in message

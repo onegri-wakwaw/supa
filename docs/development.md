@@ -24,6 +24,16 @@
      python backend/manage.py migrate
    ```
 
+   Forgetting the override makes `migrate` connect as `supa_runtime`, and PostgreSQL rejects the first schema change with `permission denied for schema public`. `manage.py` checks the connected role before applying migrations and fails fast with an actionable message instead:
+
+   ```
+   Refusing to apply migrations as PostgreSQL role 'supa_runtime': the role cannot
+   create objects in schema "public", so the migration would fail with 'permission
+   denied for schema public'.
+   ```
+
+   Read-only invocations such as `migrate --plan`, `migrate --check`, and `migrate --help` are never blocked, and non-PostgreSQL engines are skipped.
+
 5. Start the application using the restricted account configured in `.env`:
 
    ```bash
@@ -45,6 +55,8 @@
    python backend/manage.py makemigrations --check --dry-run
    pytest -c backend/pytest.ini backend/platform_core/tests
    ```
+
+   `pytest` creates and drops a test database, so it also needs the owner override from step 4: `POSTGRES_APP_USER="$POSTGRES_USER" POSTGRES_APP_PASSWORD="$POSTGRES_PASSWORD" pytest ...`. The restricted runtime role cannot create databases.
 
 Do not use the migration/owner account as the deployed application account. The default Compose bootstrap creates `supa_runtime` with no superuser, CREATEDB, CREATEROLE, or BYPASSRLS privileges. The app should use `POSTGRES_APP_USER=supa_runtime` and `POSTGRES_APP_PASSWORD`.
 
