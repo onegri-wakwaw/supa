@@ -1,3 +1,5 @@
+import logging
+
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
 from django.core import signing
@@ -23,6 +25,13 @@ from platform_core.tenants.services import (
     create_tenant,
     tenant_database_scope,
 )
+
+logger = logging.getLogger(__name__)
+
+
+class RegistrationEmailDeliveryError(Exception):
+    """Raised when a registration verification email cannot be delivered."""
+
 
 _TOKEN_SALT = "supa.tenant-registration.email-verification"
 _TOKEN_MAX_AGE = 60 * 60 * 24
@@ -86,16 +95,22 @@ def submit_registration(
         if settings.SUPA_PUBLIC_BASE_URL
         else request.build_absolute_uri(verify_path)
     )
-    send_mail(
-        subject="Verifikasi email pendaftaran SUPA",
-        message=(
-            "Untuk memverifikasi email Anda, buka tautan berikut:\n\n"
-            f"{url}\n\nTautan berlaku 24 jam."
-        ),
-        from_email=settings.DEFAULT_FROM_EMAIL,
-        recipient_list=[email],
-        fail_silently=False,
-    )
+    try:
+        send_mail(
+            subject="Verifikasi email pendaftaran SUPA",
+            message=(
+                "Untuk memverifikasi email Anda, buka tautan berikut:\n\n"
+                f"{url}\n\nTautan berlaku 24 jam."
+            ),
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[email],
+            fail_silently=False,
+        )
+    except Exception as exc:
+        logger.exception("Failed to send tenant registration verification email")
+        raise RegistrationEmailDeliveryError(
+            "Email verifikasi belum dapat dikirim."
+        ) from exc
     return application
 
 
