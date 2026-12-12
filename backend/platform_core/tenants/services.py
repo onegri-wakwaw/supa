@@ -7,7 +7,7 @@ from django.db import connections, transaction
 from ..audit.persistence import record_audit_event
 from ..models import Tenant, TenantStatus
 
-_SLUG_PATTERN = re.compile(r"\\A[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?\\Z")
+_SLUG_PATTERN = re.compile(r"\A[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?\Z")
 _TENANT_TRANSITIONS = {
     TenantStatus.PENDING: {TenantStatus.ACTIVE},
     TenantStatus.ACTIVE: {TenantStatus.SUSPENDED, TenantStatus.CLOSED},
