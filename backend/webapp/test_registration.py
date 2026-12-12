@@ -52,7 +52,7 @@ def application(client, db):
 def test_registration_email_delivery_failure_returns_503_and_rolls_back(
     client, db, monkeypatch
 ):
-    def fail_to_send_email(**kwargs):
+    def fail_to_send_email(self, **kwargs):
         raise OSError("SMTP server is unavailable")
 
     monkeypatch.setattr(
