@@ -75,8 +75,11 @@ def register(request):
     return render(request, "webapp/register.html", {"form": form})
 
 
-@require_GET
+@require_http_methods(["GET", "POST"])
 def verify_registration(request, application_id, token):
+    if request.method == "GET":
+        return render(request, "webapp/registration_confirm.html")
+
     try:
         verify_registration_email(application_id=application_id, token=token)
     except (ValidationError, TenantRegistrationApplication.DoesNotExist) as exc:
@@ -96,7 +99,6 @@ def verify_registration(request, application_id, token):
             ),
         },
     )
-
 
 
 @login_required
