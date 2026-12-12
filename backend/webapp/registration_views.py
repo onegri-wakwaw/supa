@@ -1,8 +1,8 @@
 from django.core.exceptions import ValidationError
-from django.shortcuts import redirect, render
+from django.contrib.auth.decorators import login_required\nfrom django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_http_methods
 
-from platform_core.models import TenantRegistrationApplication
+from platform_core.models import RegistrationStatus, TenantRegistrationApplication, TenantStatus
 from platform_core.registration.services import (
     submit_registration,
     verify_registration_email,
@@ -53,4 +53,24 @@ def verify_registration(request, application_id, token):
                 "pemeriksaan Platform Admin."
             ),
         },
+    )
+
+
+
+@login_required
+def registration_status(request):
+    application = get_object_or_404(
+        TenantRegistrationApplication.objects.select_related("tenant"),
+        applicant=request.user,
+    )
+    if (
+        application.status == RegistrationStatus.APPROVED
+        and application.tenant
+        and application.tenant.status == TenantStatus.ACTIVE
+    ):
+        return redirect("webapp:switch-tenant")
+    return render(
+        request,
+        "webapp/registration_status.html",
+        {"application": application},
     )
