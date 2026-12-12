@@ -82,6 +82,36 @@ def test_verification_email_uses_configured_canonical_origin(client):
 
 
 @pytest.mark.django_db
+def test_verification_email_get_does_not_activate_account(client, application):
+    token = signing.dumps({"application_id": str(application.pk)}, salt=TOKEN_SALT)
+    url = reverse(
+        "webapp:registration-verify",
+        kwargs={"application_id": application.pk, "token": token},
+    )
+    response = client.get(url)
+    application.refresh_from_db()
+    assert response.status_code == 200
+    assert b"Verifikasi email" in response.content
+    assert application.status == RegistrationStatus.PENDING_VERIFICATION
+    assert application.applicant.is_active is False
+
+
+@pytest.mark.django_db
+def test_verification_requires_explicit_post(client, application):
+    token = signing.dumps({"application_id": str(application.pk)}, salt=TOKEN_SALT)
+    url = reverse(
+        "webapp:registration-verify",
+        kwargs={"application_id": application.pk, "token": token},
+    )
+    response = client.post(url)
+    application.refresh_from_db()
+    assert response.status_code == 200
+    assert b"Email berhasil diverifikasi" in response.content
+    assert application.status == RegistrationStatus.PENDING_REVIEW
+    assert application.applicant.is_active is True
+
+
+@pytest.mark.django_db
 def test_email_verification_moves_application_to_review_without_workspace(application):
     verified = verify(application)
     assert verified.status == RegistrationStatus.PENDING_REVIEW
