@@ -1,0 +1,49 @@
+{% load static %}
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{% block title %}Platform Admin · SUPA{% endblock %}</title>
+  {% include "webapp/_theme_init.html" %}
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'webapp/app.css' %}">
+</head>
+<body class="portal-body bg-canvas text-text antialiased">
+<a class="skip-link" href="#portal-main">Lewati ke konten utama</a>
+<div class="app-shell portal-shell" id="app-shell">
+  <aside class="dock" id="app-sidebar">
+    <div class="sidebar-top">
+      <a class="brand" href="{% url 'webapp:platform-console' %}"><span class="brand-mark">S</span><span>SUPA<small>Platform Admin</small></span></a>
+      <button class="icon-button sidebar-toggle" type="button" data-sidebar-toggle aria-label="Perkecil atau perbesar menu" aria-expanded="true">≡</button>
+    </div>
+    <div class="workspace-label">PLATFORM</div>
+    <nav class="primary-nav" aria-label="Navigasi platform">
+      <a href="{% url 'webapp:platform-console' %}" class="{% if request.resolver_match.url_name == 'platform-console' %}active{% endif %}"><span aria-hidden="true">⌂</span><span class="nav-text">Ringkasan</span></a>
+      <a href="{% url 'webapp:platform-tenants' %}" class="{% if 'platform-tenant' in request.resolver_match.url_name|default:'' %}active{% endif %}"><span aria-hidden="true">▤</span><span class="nav-text">Tenant</span></a>
+    </nav>
+    <div class="sidebar-bottom"><a href="{% url 'webapp:dashboard' %}"><span aria-hidden="true">◇</span> Workspace tenant</a></div>
+  </aside>
+  <div class="main-panel">
+    <header class="topbar">
+      <div class="breadcrumb"><span>Platform Admin</span><b aria-hidden="true">/</b>{% block breadcrumb %}Ringkasan{% endblock %}</div>
+      <div class="account-menu">
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Aktifkan tema gelap" aria-pressed="false">◐</button>
+        <span class="account-avatar" aria-hidden="true">{{ request.user.email|first|upper }}</span>
+        <span class="account-email">{{ request.user.email }}</span>
+        <form method="post" action="{% url 'webapp:logout' %}">{% csrf_token %}<button class="text-button" type="submit">Keluar</button></form>
+      </div>
+    </header>
+    <main class="page-content" id="portal-main" tabindex="-1">
+      {% if messages %}<div class="message-stack" aria-live="polite">{% for message in messages %}<div class="message {{ message.tags }}">{{ message }}</div>{% endfor %}</div>{% endif %}
+      {% block content %}{% endblock %}
+    </main>
+    <footer class="page-footer">SUPA · Platform administration</footer>
+  </div>
+</div>
+<script src="{% static 'webapp/platform.js' %}" defer></script>
+</body>
+</html>
