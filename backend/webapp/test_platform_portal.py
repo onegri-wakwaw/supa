@@ -119,3 +119,19 @@ def test_compiled_lunafold_stylesheet_contains_required_design_tokens_and_compon
         ".data-table", ".button-primary",
     ):
         assert selector in css
+
+
+def test_web_templates_do_not_reintroduce_bootstrap_framework_classes():
+    import re
+    from pathlib import Path
+
+    template_root = Path(__file__).resolve().parents[2] / "web" / "templates" / "webapp"
+    legacy_classes = re.compile(
+        r'class="[^"]*?(?:^|\\s)(?:btn|container|row|card|col-(?:sm|md|lg|xl)-\\d+|'
+        r'form-control|form-select|text-secondary|d-flex|justify-content-[a-z-]+|'
+        r'align-items-[a-z-]+|mb-[0-5]|mt-[0-5]|p-[0-5])(?:\\s|")'
+    )
+    for template in template_root.rglob("*.html"):
+        source = template.read_text(encoding="utf-8")
+        assert "bootstrap" not in source.lower(), str(template)
+        assert legacy_classes.search(source) is None, str(template)
