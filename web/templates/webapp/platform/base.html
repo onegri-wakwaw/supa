@@ -23,7 +23,8 @@
     <div class="workspace-label">PLATFORM</div>
     <nav class="primary-nav" aria-label="Navigasi platform">
       <a href="{% url 'webapp:platform-console' %}" class="{% if request.resolver_match.url_name == 'platform-console' %}active{% endif %}"><span aria-hidden="true">⌂</span><span class="nav-text">Ringkasan</span></a>
-      <a href="{% url 'webapp:platform-tenants' %}" class="{% if 'platform-tenant' in request.resolver_match.url_name|default:'' %}active{% endif %}"><span aria-hidden="true">▤</span><span class="nav-text">Tenant</span></a>
+      <a href="{% url 'webapp:platform-tenants' %}" class="{% if request.resolver_match.url_name == 'platform-tenants' or request.resolver_match.url_name == 'platform-tenant-new' or request.resolver_match.url_name == 'platform-tenant-detail' %}active{% endif %}"><span aria-hidden="true">▤</span><span class="nav-text">Tenant</span></a>
+      <a href="{% url 'webapp:platform-registrations' %}" class="{% if 'registration' in request.resolver_match.url_name|default:'' %}active{% endif %}"><span aria-hidden="true">✉</span><span class="nav-text">Permohonan tenant</span></a>
     </nav>
     <div class="sidebar-bottom"><a href="{% url 'webapp:dashboard' %}"><span aria-hidden="true">◇</span> Workspace tenant</a></div>
   </aside>
