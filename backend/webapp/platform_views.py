@@ -15,9 +15,20 @@ from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
 from platform_core.authorization import is_platform_admin
-from platform_core.models import (\n    AuditEvent, RegistrationStatus, Tenant, TenantModuleEntitlement,\n    TenantRegistrationApplication, TenantStatus,\n)
+from platform_core.models import (
+    AuditEvent,
+    RegistrationStatus,
+    Tenant,
+    TenantModuleEntitlement,
+    TenantRegistrationApplication,
+    TenantStatus,
+)
+from platform_core.registration.services import approve_registration, reject_registration
 from platform_core.tenants.services import (
-    approve_tenant, create_tenant, tenant_database_scope, transition_tenant_status,
+    approve_tenant,
+    create_tenant,
+    tenant_database_scope,
+    transition_tenant_status,
 )
 
 
@@ -55,9 +66,14 @@ def overview(request):
     for tenant in tenants:
         recent_audit.extend(_tenant_audit(tenant, 12))
     recent_audit.sort(key=lambda event: event.occurred_at, reverse=True)
+    pending_registrations = TenantRegistrationApplication.objects.filter(
+        status=RegistrationStatus.PENDING_REVIEW
+    ).count()
     return render(request, "webapp/platform/overview.html", {
-        "tenant_totals": totals, "recent_tenants": tenants[:8],
+        "tenant_totals": totals,
+        "recent_tenants": tenants[:8],
         "recent_audit": recent_audit[:12],
+        "pending_registrations": pending_registrations,
     })
 
 
@@ -72,7 +88,9 @@ def tenants_list(request):
         tenants = tenants.filter(status=status)
     return render(request, "webapp/platform/tenants.html", {
         "page_obj": _paged(request, list(tenants)),
-        "query": query, "status": status, "status_choices": TenantStatus.choices,
+        "query": query,
+        "status": status,
+        "status_choices": TenantStatus.choices,
     })
 
 
@@ -81,7 +99,8 @@ def tenant_new(request):
     if request.method == "POST":
         try:
             tenant = create_tenant(
-                actor=request.user, name=request.POST.get("name", ""),
+                actor=request.user,
+                name=request.POST.get("name", ""),
                 slug=request.POST.get("slug", ""),
             )
         except ValidationError as error:
@@ -104,7 +123,8 @@ def tenant_detail(request, tenant_id):
             .select_related("module").order_by("module__key")
         )
     return render(request, "webapp/platform/tenant_detail.html", {
-        "tenant": tenant, "entitlements": entitlements,
+        "tenant": tenant,
+        "entitlements": entitlements,
         "audit_events": _tenant_audit(tenant),
     })
 
@@ -125,7 +145,9 @@ def tenant_approve(request, tenant_id):
 def tenant_transition(request, tenant_id):
     target = (request.POST.get("target") or "").strip()
     try:
-        transition_tenant_status(actor=request.user, tenant_id=tenant_id, target_status=target)
+        transition_tenant_status(
+            actor=request.user, tenant_id=tenant_id, target_status=target
+        )
         messages.success(request, f"Status tenant diubah menjadi {target}.")
     except (Tenant.DoesNotExist, ValidationError) as error:
         messages.error(request, str(error))
