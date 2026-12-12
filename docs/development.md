@@ -27,8 +27,14 @@
 5. Start the application using the restricted account configured in `.env`:
 
    ```bash
-   python backend/manage.py runserver
+   python backend/manage.py runserver 127.0.0.1:8765
    ```
+
+   The project automatically enables Django's development static-files handler for
+   the `runserver` command, even when `DJANGO_DEBUG=false`. This does not change
+   `DEBUG` or production static-file serving. Use `--nostatic` to disable the
+   development handler explicitly. Do not expose Django's development server to
+   untrusted networks.
 
 6. Run checks:
 
