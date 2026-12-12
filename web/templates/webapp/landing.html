@@ -34,15 +34,14 @@
     <div class="lp-hero-copy">
       <p class="eyebrow">PLATFORM OPERASIONAL MULTI-TENANT</p>
       <h1>Satu platform untuk operasional yang <span>terhubung, aman, dan terukur.</span></h1>
-      <p class="lp-lead">SUPA menyatukan pengelolaan tenant, identitas perangkat, dan visibilitas operasional dalam satu fondasi yang siap tumbuh bersama jaringan usaha Anda.</p>
+      <p class="lp-lead">SUPA menyatukan pengelolaan tenant dan modul operasional independen dalam satu fondasi yang aman, terukur, dan siap tumbuh bersama jaringan usaha Anda.</p>
       <div class="lp-actions">
         <a class="button button-primary" href="{% url 'webapp:login' %}">Masuk ke Platform <span>→</span></a>
-    <a class="button button-secondary" href="{% url 'webapp:platform-tenant-new' %}">Buat tenant baru</a>
         <a class="button button-secondary" href="#kapabilitas">Jelajahi kapabilitas</a>
       </div>
       <ul class="lp-points" aria-label="Nilai utama">
         <li>Isolasi tenant berlapis</li>
-        <li>Registry perangkat &amp; sertifikat</li>
+        <li>Modul operasional independen</li>
         <li>Audit yang dapat ditelusuri</li>
       </ul>
     </div>
@@ -53,19 +52,19 @@
           <div class="lp-mock-side"><i></i><i></i><i></i><i></i></div>
           <div class="lp-mock-main">
             <div class="lp-mock-stat"><b>12</b><small>Tenant</small></div>
-            <div class="lp-mock-stat"><b>48</b><small>Device</small></div>
+            <div class="lp-mock-stat"><b>48</b><small>Modul</small></div>
             <div class="lp-mock-stat"><b>99.9%</b><small>Uptime</small></div>
             <div class="lp-mock-chart"><span style="height:38%"></span><span style="height:62%"></span><span style="height:48%"></span><span style="height:78%"></span><span style="height:58%"></span><span style="height:88%"></span><span style="height:70%"></span></div>
           </div>
         </div>
       </div>
-      <div class="lp-float-card"><span class="dot"></span> Perangkat terverifikasi mTLS</div>
+      <div class="lp-float-card"><span class="dot"></span> Aktivitas tenant tercatat</div>
     </div>
   </section>
 
   <section class="lp-strip" aria-label="Pilar platform">
     <div><strong>Multi-tenant</strong><span>Isolasi data &amp; otorisasi</span></div>
-    <div><strong>Device Identity</strong><span>Enrollment &amp; sertifikat</span></div>
+    <div><strong>Tenant Identity</strong><span>Keanggotaan &amp; lifecycle</span></div>
     <div><strong>Auditability</strong><span>Jejak tindakan sensitif</span></div>
     <div><strong>Modular</strong><span>Fondasi yang dapat diperluas</span></div>
   </section>
@@ -89,13 +88,13 @@
       </article>
       <article class="lp-card">
         <span class="lp-badge available">Tersedia</span>
-        <h3>Integrasi IoT &amp; perangkat</h3>
-        <p>Registry perangkat, assignment tenant, enrollment authorization, penerbitan sertifikat, dan verifikasi mTLS.</p>
+        <h3>Modul operasional independen</h3>
+        <p>Setiap modul memiliki menu dan hak akses terpisah, serta dapat diaktifkan oleh Platform Admin sesuai kebutuhan tenant.</p>
       </article>
       <article class="lp-card">
         <span class="lp-badge available">Tersedia</span>
         <h3>Visibilitas operasional</h3>
-        <p>Ringkasan status tenant, perangkat, kredensial, issuance, dan audit event di satu konsol administrator.</p>
+        <p>Ringkasan status tenant dan jejak audit lintas tenant dalam satu konsol administrator.</p>
       </article>
       <article class="lp-card">
         <span class="lp-badge roadmap">Roadmap</span>
@@ -120,7 +119,7 @@
       <div class="lp-arch-arrow">↓ HTTPS</div>
       <div class="lp-arch-row"><span class="chip strong">Django Modular Monolith</span><span class="chip">PostgreSQL + RLS</span><span class="chip">Audit</span></div>
       <div class="lp-arch-arrow">↓ mTLS / MQTT</div>
-      <div class="lp-arch-row"><span class="chip">Device Registry</span><span class="chip">Certificate Lifecycle</span><span class="chip">IoT Devices</span></div>
+      <div class="lp-arch-row"><span class="chip">Tenant Registry</span><span class="chip">Module Entitlements</span><span class="chip">Audit Events</span></div>
     </div>
     <p class="lp-note">API dan lapisan layanan tetap menjadi satu-satunya jalur perubahan data. Antarmuka tidak pernah memuat logika bisnis sendiri.</p>
   </section>
@@ -132,10 +131,10 @@
     </div>
     <div class="lp-feature-row">
       <div class="lp-feature-art"><div class="lp-art-panel"><i></i><i></i><i></i></div></div>
-      <div class="lp-feature-copy"><h3>Konsol Platform Admin</h3><p>Kelola tenant, perangkat, enrollment, kredensial, dan audit dari satu tempat. Setiap tindakan sensitif melewati otorisasi backend.</p></div>
+      <div class="lp-feature-copy"><h3>Konsol Platform Admin</h3><p>Kelola tenant, persetujuan, lifecycle, dan audit dari satu tempat. Setiap tindakan sensitif melewati otorisasi backend.</p></div>
     </div>
     <div class="lp-feature-row reverse">
-      <div class="lp-feature-copy"><h3>Identitas perangkat yang tepercaya</h3><p>Registry perangkat, assignment tenant, dan siklus kredensial sertifikat yang terpisah dari identitas manusia dan terlindungi mTLS.</p></div>
+      <div class="lp-feature-copy"><h3>Isolasi tenant yang konsisten</h3><p>Keanggotaan dan data operasional setiap tenant dipisahkan. Hak akses diverifikasi oleh backend, bukan hanya disembunyikan dari antarmuka.</p></div>
       <div class="lp-feature-art"><div class="lp-art-ring"><span>mTLS</span></div></div>
     </div>
     <div class="lp-feature-row">
@@ -145,7 +144,7 @@
   </section>
 
   <section class="lp-cta">
-    <div><h2>Siap memulai?</h2><p>Masuk ke platform untuk mengelola tenant dan perangkat Anda. Tenant baru didaftarkan melalui Platform Admin.</p></div>
+    <div><h2>Siap memulai?</h2><p>Masuk ke platform untuk mengelola tenant dan modul operasional. Pendaftaran dan aktivasi tenant mengikuti proses yang terotorisasi.</p></div>
     <a class="button button-primary" href="{% url 'webapp:login' %}">Masuk ke Platform <span>→</span></a>
     <a class="button button-secondary" href="{% url 'webapp:platform-tenant-new' %}">Buat tenant baru</a>
   </section>
