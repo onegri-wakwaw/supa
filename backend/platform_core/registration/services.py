@@ -57,7 +57,8 @@ def submit_registration(
     if len(owner_name) > 150 or len(business_name) > 180 or len(business_type) > 100:
         raise ValidationError("Salah satu data melebihi batas panjang.")
     if User.objects.filter(email__iexact=email).exists():
-        raise ValidationError("Email tidak dapat digunakan untuk pendaftaran.")
+        # Avoid disclosing whether an email address already has an account.
+        return None
 
     user = User(email=email, first_name=owner_name, is_active=False)
     validate_password(password, user)
@@ -80,7 +81,11 @@ def submit_registration(
         "webapp:registration-verify",
         kwargs={"application_id": application.pk, "token": token},
     )
-    url = request.build_absolute_uri(verify_path)
+    url = (
+        f"{settings.SUPA_PUBLIC_BASE_URL}{verify_path}"
+        if settings.SUPA_PUBLIC_BASE_URL
+        else request.build_absolute_uri(verify_path)
+    )
     send_mail(
         subject="Verifikasi email pendaftaran SUPA",
         message=(
