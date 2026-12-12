@@ -2,7 +2,7 @@ import pytest
 from django.urls import reverse
 
 from platform_core.models import (
-    AuditEvent, Membership, MembershipStatus, PlatformRole, Tenant, TenantRole,
+    AuditEvent, PlatformRole, Tenant,
     TenantStatus, User, UserPlatformRole,
 )
 from platform_core.tenants.services import tenant_database_scope
