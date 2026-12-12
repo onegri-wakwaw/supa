@@ -37,7 +37,8 @@
       <h1>Satu platform untuk operasional yang <span>terhubung, aman, dan terukur.</span></h1>
       <p class="lp-lead">SUPA menyatukan pengelolaan tenant dan modul operasional independen dalam satu fondasi yang aman, terukur, dan siap tumbuh bersama jaringan usaha Anda.</p>
       <div class="lp-actions">
-        <div class="lp-actions"><a class="button button-primary" href="{% url 'webapp:register' %}">Daftar tenant <span>→</span></a><a class="button button-secondary" href="{% url 'webapp:login' %}">Masuk ke Platform</a></div>
+        <a class="button button-primary" href="{% url 'webapp:register' %}">Daftar tenant <span>→</span></a>
+        <a class="button button-secondary" href="{% url 'webapp:login' %}">Masuk ke Platform</a>
         <a class="button button-secondary" href="#kapabilitas">Jelajahi kapabilitas</a>
       </div>
       <ul class="lp-points" aria-label="Nilai utama">
@@ -146,7 +147,7 @@
 
   <section class="lp-cta">
     <div><h2>Siap memulai?</h2><p>Ajukan pendaftaran tenant. Setelah email diverifikasi, Platform Admin akan meninjau permohonan sebelum workspace diaktifkan.</p></div>
-    <a class="button button-primary" href="{% url 'webapp:login' %}">Masuk ke Platform <span>→</span></a>
+    <div class="lp-actions"><a class="button button-primary" href="{% url 'webapp:register' %}">Daftar tenant <span>→</span></a><a class="button button-secondary" href="{% url 'webapp:login' %}">Masuk ke Platform</a></div>
   </section>
 </main>
 
