@@ -9,7 +9,9 @@ from django.urls import NoReverseMatch, reverse
 from django.views.decorators.http import require_POST
 
 from platform_core.authorization import is_platform_admin
-from platform_core.models import (\n    Membership, MembershipStatus, RegistrationStatus, Tenant, TenantStatus,\n)
+from platform_core.models import (
+    Membership, MembershipStatus, RegistrationStatus, Tenant, TenantStatus,
+)
 
 from .forms import SUPALoginForm
 from .tenant_dashboard import build_tenant_dashboard_context
