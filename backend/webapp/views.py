@@ -122,32 +122,44 @@ def tenant_settings(request):
         return redirect("webapp:switch-tenant")
     settings_modules = []
     for entitlement in request.enabled_modules:
-        entries = []
-        for entry in (entitlement.module.manifest or {}).get("settings", []):
-            if not isinstance(entry, dict) or not entry.get("label"):
+        module = getattr(entitlement, "module", None)
+        manifest = getattr(module, "manifest", None)
+        if not isinstance(manifest, dict):
+            continue
+        entries = manifest.get("settings", [])
+        if not isinstance(entries, list):
+            continue
+        valid_entries = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            label = entry.get("label")
+            if not isinstance(label, str) or not label.strip():
                 continue
             allowed_roles = entry.get("roles", ["tenant_admin"])
-            if not isinstance(allowed_roles, list):
+            if not isinstance(allowed_roles, list) or any(
+                not isinstance(role, str) for role in allowed_roles
+            ):
                 continue
             if allowed_roles and (
                 request.active_membership is None
                 or request.active_membership.role not in allowed_roles
-            ):
-                if not request.is_platform_admin:
-                    continue
+            ) and not request.is_platform_admin:
+                continue
+            url_name = entry.get("url_name")
             try:
-                url = reverse(entry["url_name"]) if entry.get("url_name") else None
+                url = reverse(url_name) if isinstance(url_name, str) and url_name else None
             except NoReverseMatch:
                 url = None
-            entries.append(
+            valid_entries.append(
                 {
-                    "label": str(entry["label"]),
+                    "label": label.strip(),
                     "description": str(entry.get("description", "")),
                     "url": url,
                 }
             )
-        if entries:
-            settings_modules.append({"module": entitlement.module, "entries": entries})
+        if valid_entries:
+            settings_modules.append({"module": module, "entries": valid_entries})
     return render(
         request,
         "webapp/tenant_settings.html",
