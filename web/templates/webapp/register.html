@@ -12,7 +12,7 @@
     <span class="auth-footnote">SUPA · Multi-tenant operations platform</span>
   </section>
   <section class="auth-form-side">
-    <div class="auth-form-wrap">
+    <div class="auth-form-wrap auth-form-wrap--wide">
       <form class="auth-card" method="post" novalidate>
         {% csrf_token %}
         <p class="eyebrow">BUAT AKUN</p>
@@ -20,13 +20,17 @@
         <p class="muted">Kami akan mengirim tautan verifikasi ke alamat email Anda.</p>
         {% if form.non_field_errors %}<div class="message error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
         {{ form.website }}
-        {% for field in form %}
-          {% if field.name != "website" %}
-          <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-          {{ field }}
-          {% if field.errors %}<div class="field-error" role="alert">{{ field.errors }}</div>{% endif %}
-          {% endif %}
-        {% endfor %}
+        <div class="form-grid">
+          {% for field in form %}
+            {% if field.name != "website" %}
+            <div>
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {% if field.errors %}<div class="field-error" role="alert">{{ field.errors }}</div>{% endif %}
+            </div>
+            {% endif %}
+          {% endfor %}
+        </div>
         <button class="button button-primary button-wide" type="submit">Kirim pendaftaran <span aria-hidden="true">→</span></button>
         <p class="form-note">Sudah memiliki akun? <a href="{% url 'webapp:login' %}">Masuk</a></p>
       </form>

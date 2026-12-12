@@ -1589,6 +1589,15 @@ code, .mono {
 .auth-form-wrap {
   width: min(420px, 100%);
 }
+.auth-form-wrap--wide {
+  width: min(520px, 100%);
+}
+/* Two columns only fit while the form has enough width; below this, stack. */
+@media (max-width: 900px) {
+  .auth-form-wrap--wide .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .auth-mobile-brand {
   display: none;
 }

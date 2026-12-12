@@ -81,6 +81,27 @@ def verify(application):
 
 
 @pytest.mark.django_db
+def test_registration_form_renders_fields_in_two_column_grid(client):
+    response = client.get(reverse("webapp:register"))
+    assert response.status_code == 200
+    html = response.content.decode()
+    start = html.index('<div class="form-grid">')
+    end = html.index("Kirim pendaftaran", start)
+    grid = html[start:end]
+    for name in (
+        "owner_name",
+        "email",
+        "business_name",
+        "business_type",
+        "contact_phone",
+        "password",
+        "password_confirm",
+    ):
+        assert f'name="{name}"' in grid
+    assert 'name="website"' not in grid
+
+
+@pytest.mark.django_db
 def test_public_registration_creates_inactive_account_and_sends_verification(client, application):
     assert application.status == RegistrationStatus.PENDING_VERIFICATION
     assert application.applicant.is_active is False
