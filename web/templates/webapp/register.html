@@ -19,10 +19,13 @@
         <h2>Daftar tenant</h2>
         <p class="muted">Kami akan mengirim tautan verifikasi ke alamat email Anda.</p>
         {% if form.non_field_errors %}<div class="message error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+        {{ form.website }}
         {% for field in form %}
+          {% if field.name != "website" %}
           <label for="{{ field.id_for_label }}">{{ field.label }}</label>
           {{ field }}
           {% if field.errors %}<div class="field-error" role="alert">{{ field.errors }}</div>{% endif %}
+          {% endif %}
         {% endfor %}
         <button class="button button-primary button-wide" type="submit">Kirim pendaftaran <span aria-hidden="true">→</span></button>
         <p class="form-note">Sudah memiliki akun? <a href="{% url 'webapp:login' %}">Masuk</a></p>
