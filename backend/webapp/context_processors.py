@@ -13,24 +13,38 @@ def application_context(request):
 
     navigation = []
     for entitlement in modules:
-        manifest = entitlement.module.manifest or {}
-        for item in manifest.get("navigation", []):
+        module = getattr(entitlement, "module", None)
+        if module is None:
+            continue
+        manifest = getattr(module, "manifest", None)
+        entries = manifest.get("navigation", []) if isinstance(manifest, dict) else []
+        if not isinstance(entries, list):
+            continue
+        for item in entries:
             if not isinstance(item, dict):
                 continue
+            label = item.get("label")
+            url_name = item.get("url_name")
             allowed_roles = item.get("roles", [])
-            if not isinstance(allowed_roles, list):
+            if not isinstance(label, str) or not label.strip():
+                continue
+            if not isinstance(url_name, str) or not url_name.strip():
+                continue
+            if not isinstance(allowed_roles, list) or any(
+                not isinstance(role, str) for role in allowed_roles
+            ):
                 continue
             if allowed_roles and (membership is None or membership.role not in allowed_roles):
                 continue
             try:
-                url = reverse(item["url_name"])
-            except (KeyError, NoReverseMatch):
+                url = reverse(url_name)
+            except NoReverseMatch:
                 continue
             navigation.append(
                 {
-                    "label": str(item.get("label") or entitlement.module.name),
+                    "label": label.strip(),
                     "url": url,
-                    "module_key": entitlement.module.key,
+                    "module_key": module.key,
                 }
             )
 
