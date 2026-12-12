@@ -19,6 +19,7 @@ from .modules import (
     TenantModuleEntitlement,
     TenantOwnedModel,
 )
+from .registration import RegistrationStatus, TenantRegistrationApplication, TenantRegistrationEvent
 from .audit import AuditEvent
 from .events import IdempotencyRecord, IdempotencyState, InboxMessage, OutboxEvent
 from .integrations import PushDevice, PushPlatform
@@ -29,6 +30,9 @@ from ..devices.models import (
     DeviceCapability,
     DeviceConnectionState,
     DeviceCredential,
+    DeviceEnrollmentAuthorization,
+    DeviceIssuanceIntent,
+    EnrollmentIntentStatus,
     DeviceCredentialStatus,
     DeviceLifecycleStatus,
     DeviceStatus,
@@ -54,6 +58,9 @@ __all__ = [
     "TenantModuleEntitlement",
     "TenantOwnedModel",
     "AuditEvent",
+    "RegistrationStatus",
+    "TenantRegistrationApplication",
+    "TenantRegistrationEvent",
     "IdempotencyState",
     "IdempotencyRecord",
     "OutboxEvent",
@@ -67,6 +74,9 @@ __all__ = [
     "Device",
     "DeviceAssignment",
     "DeviceCredential",
+    "DeviceEnrollmentAuthorization",
+    "DeviceIssuanceIntent",
+    "EnrollmentIntentStatus",
     "DeviceCapability",
     "DeviceStatus",
 ]

@@ -1,0 +1,22 @@
+menu "SUPA M5.2.1 Phase A POC"
+
+config SUPA_PROFILE_LAB_SAFE
+    bool "Build isolated lab-safe profile"
+    default n
+    help
+        Select only for isolated physical lab experiments. This profile does
+        not provide flash encryption, secure boot, or production security.
+
+comment "The production-security profile remains the existing default."
+comment "The lab-safe profile must never be used with production credentials."
+
+config SUPA_SEC2_USERNAME
+    string "Security 2 SRP username"
+    default "supa-m521"
+    help
+        Username bound into the per-device SRP6a salt/verifier. It is not a
+        secret, but the provisioning client must send the same username that
+        was used when generating the verifier. The isolated BLE provisioning
+        lab profile uses "wifiprov" to match Espressif's reference client.
+
+endmenu

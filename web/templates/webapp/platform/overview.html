@@ -1,0 +1,53 @@
+{% extends "webapp/platform/base.html" %}
+{% block title %}Ringkasan Platform · SUPA{% endblock %}
+{% block breadcrumb %}Ringkasan{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">PLATFORM ADMINISTRATION</p><h1>Ringkasan platform</h1><p class="muted">Angka di bawah diambil langsung dari Registry dan audit yang berjalan.</p></div>
+  <div class="heading-actions">
+    <a class="button button-secondary" href="{% url 'webapp:platform-devices' %}">Device Registry</a>
+    <a class="button button-primary" href="{% url 'webapp:platform-tenant-new' %}">Tambah tenant</a>
+  </div>
+</div>
+
+<div class="stats-grid stats-grid-4">
+  <article class="stat-card"><span>Total tenant</span><strong>{{ tenant_totals.total }}</strong><small>{{ tenant_totals.active }} aktif · {{ tenant_totals.pending }} pending</small></article>
+  <article class="stat-card"><span>Perangkat terdaftar</span><strong>{{ device_total }}</strong><small>Assignment aktif</small></article>
+  <article class="stat-card"><span>Credential</span><strong>{{ credentials_active }}</strong><small>{{ credentials_pending }} menunggu verifikasi</small></article>
+  <article class="stat-card"><span>Issuance terbuka</span><strong>{{ intents_open }}</strong><small>Belum final</small></article>
+</div>
+
+{% if tenant_totals.pending or credentials_pending or intents_open %}
+<div class="alert-panel">
+  <strong>Perlu perhatian</strong>
+  <ul>
+    {% if tenant_totals.pending %}<li>{{ tenant_totals.pending }} tenant menunggu aktivasi.</li>{% endif %}
+    {% if credentials_pending %}<li>{{ credentials_pending }} credential pending menunggu verifikasi.</li>{% endif %}
+    {% if intents_open %}<li>{{ intents_open }} issuance intent belum final.</li>{% endif %}
+  </ul>
+</div>
+{% endif %}
+
+<div class="two-column">
+  <section class="panel">
+    <div class="panel-head"><h2>Tenant terbaru</h2><a class="text-link" href="{% url 'webapp:platform-tenants' %}">Lihat semua →</a></div>
+    <div class="data-table-wrap">
+      <table class="data-table"><thead><tr><th>Nama</th><th>Status</th><th>Dibuat</th></tr></thead><tbody>
+      {% for tenant in recent_tenants %}
+        <tr><td><a href="{% url 'webapp:platform-tenant-detail' tenant.id %}"><strong>{{ tenant.name }}</strong></a><small>{{ tenant.slug }}</small></td>
+        <td><span class="status-pill status-{{ tenant.status }}">{{ tenant.get_status_display }}</span></td>
+        <td>{{ tenant.created_at|date:"d M Y" }}</td></tr>
+      {% empty %}<tr><td colspan="3">Belum ada tenant.</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Audit terbaru</h2><a class="text-link" href="{% url 'webapp:platform-audit' %}">Lihat audit →</a></div>
+    <ul class="timeline">
+      {% for event in recent_audit %}
+      <li><span class="timeline-dot"></span><div><strong>{{ event.action }}</strong><small>{{ event.tenant.name }} · {{ event.actor.email|default:"sistem" }} · {{ event.occurred_at|date:"d M Y H:i" }}</small></div></li>
+      {% empty %}<li class="muted">Belum ada audit event.</li>{% endfor %}
+    </ul>
+  </section>
+</div>
+{% endblock %}

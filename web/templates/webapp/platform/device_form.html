@@ -1,0 +1,29 @@
+{% extends "webapp/platform/base.html" %}
+{% block title %}Daftarkan Device · SUPA{% endblock %}
+{% block breadcrumb %}<a href="{% url 'webapp:platform-devices' %}">Device Registry</a> / Baru{% endblock %}
+{% block content %}
+<div class="narrow-content">
+  <div class="page-heading"><div><p class="eyebrow">DEVICE REGISTRY</p><h1>Daftarkan device</h1><p class="muted">Registrasi membuat identitas perangkat dan assignment aktif ke tenant. Lifecycle awal: <strong>pending_registration</strong>.</p></div></div>
+  <form class="form-panel" method="post">
+    {% csrf_token %}
+    <label for="tenant_id">Tenant</label>
+    <select id="tenant_id" name="tenant_id" required>
+      <option value="">Pilih tenant aktif…</option>
+      {% for tenant in active_tenants %}<option value="{{ tenant.id }}">{{ tenant.name }} ({{ tenant.slug }})</option>{% endfor %}
+    </select>
+    <label for="device_identifier">Device identifier</label>
+    <input id="device_identifier" name="device_identifier" type="text" maxlength="160" required placeholder="SUPA-A3-ESP32-PHYSICAL-01">
+    <label for="device_type">Tipe device</label>
+    <input id="device_type" name="device_type" type="text" maxlength="80" required value="esp32">
+    <div class="form-grid">
+      <div><label for="manufacturer">Manufacturer</label><input id="manufacturer" name="manufacturer" type="text" maxlength="120"></div>
+      <div><label for="model">Model</label><input id="model" name="model" type="text" maxlength="120"></div>
+      <div><label for="serial_number">Serial number</label><input id="serial_number" name="serial_number" type="text" maxlength="160"></div>
+    </div>
+    <div class="form-actions">
+      <a class="button button-secondary" href="{% url 'webapp:platform-devices' %}">Batal</a>
+      <button class="button button-primary" type="submit">Daftarkan</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

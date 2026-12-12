@@ -65,7 +65,7 @@ def get_assigned_device(*, device_id, tenant, for_update=False):
         assignments__status=DeviceAssignmentStatus.ACTIVE,
     )
     if for_update:
-        queryset = queryset.select_for_update()
+        queryset = queryset.select_for_update(of=("self",))
     try:
         return queryset.get()
     except Device.DoesNotExist as exc:

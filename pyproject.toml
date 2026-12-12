@@ -4,18 +4,19 @@ version = "0.1.0"
 description = "SUPA modular multi-tenant platform backend"
 requires-python = ">=3.12,<3.15"
 dependencies = [
-  "Django>=5.2,<5.3",
-  "djangorestframework>=3.16,<3.17",
-  "drf-spectacular>=0.28,<1",
-  "psycopg[binary]>=3.2,<4",
-  "PyJWT[crypto]>=2.10,<3",
+  "Django>=6.0.11,<6.1",
+  "djangorestframework>=3.18.3,<3.19",
+  "drf-spectacular>=0.30.0,<0.31",
+  "cryptography>=51.0.1,<52",
+  "psycopg[binary]>=3.3.9,<3.4",
+  "PyJWT[crypto]>=2.15.1,<3",
 ]
 
 [project.optional-dependencies]
 dev = [
-  "pytest>=8.3,<9",
-  "pytest-django>=4.11,<5",
-  "ruff>=0.11,<1",
+  "pytest>=9.2.0,<10",
+  "pytest-django>=4.14.0,<5",
+  "ruff>=0.17.6,<0.18",
 ]
 
 [tool.ruff]

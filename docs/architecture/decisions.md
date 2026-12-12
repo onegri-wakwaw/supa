@@ -22,6 +22,9 @@ These decisions establish the starting point. Material changes require a documen
 | ADR-016 | Server-driven web UI without a Node.js frontend toolchain | Desktop web uses Django Templates and server-side views. Bootstrap 5.3 CSS is the base framework, with a SUPA-owned design system layered above it. HTMX may be introduced for specific partial-page interactions when they provide a clear benefit; no Node.js runtime, package manager, or frontend build tool is required. Browser JavaScript remains optional and progressive. |
 | ADR-017 | PostgreSQL RLS is the database enforcement boundary | Authenticated requests bind tenant and user context with transaction-local settings; tenant tables use ENABLE and FORCE ROW LEVEL SECURITY. RLS has no platform-admin bypass; privileged tenant operations bind the target tenant explicitly. Application runtime uses a non-owner role without superuser or BYPASSRLS. |
 | [ADR-018](adr-018-self-hosted-mosquitto.md) | Self-hosted Eclipse Mosquitto for device connectivity | Owner-selected self-hosted Mosquitto broker with mandatory mTLS, registry-backed device identity, deny-by-default per-device topic authorization, separate PKI, and a broker-neutral integration boundary. |
+| [ADR-019](adr/0019-device-pki-trust-boundary.md) (Proposed) | Device PKI trust boundary and enrollment ownership | Preserve platform-authorized enrollment, strict identity validation, CA-neutral recoverable issuance, and pending Registry binding; defer CA product, bootstrap trust, and production operator decisions. |
+| [ADR-020](decisions/ADR-020-a3-certificate-chain-bounds.md) | A3 device certificate chain bound of 3 CA certificates | Root + up to two intermediates matches the ESP32 frame parser and bounded buffers; the backend rejects wider chains fail-closed rather than enlarging firmware buffers speculatively. |
+| [ADR-021](adr/0021-hardware-agnostic-iot-and-automation.md) | Hardware-agnostic IoT devices, tenant onboarding, gateways, and automation | Support SUPA-provided and tenant-provided devices across microcontroller and industrial ecosystems; tenant-scoped registration; platform-governed trust; capability-based direct/gateway connectivity; local and platform automation with safe manual override. |
 
 ## Confirmed product decisions
 
@@ -34,7 +37,7 @@ These decisions establish the starting point. Material changes require a documen
 
 - Exact Django, Python, and PostgreSQL versions and dependency policy.
 - Authentication provider strategy and MFA requirements.
-- PKI implementation and bootstrap trust model, Registry-backed certificate verification, CRL hot reload, and production revocation propagation for MQTT. M5.2.0 validated certificate CN UUID mapping and the ACL-file plugin; see ADR-018 and the M5.2.0 POC findings.
+- PKI implementation and bootstrap trust model, Registry-backed certificate verification, CRL hot reload, and production revocation propagation for MQTT. M5.2.0 validated certificate CN UUID mapping and the ACL-file plugin; see ADR-018 and the M5.2.0 POC findings. ADR-019 remains Proposed; step-ca and Vault PKI are unselected candidates.
 - Attendance vendor/device models and gateway environment.
 - Whether telemetry volume warrants TimescaleDB or partitioning.
 - Tenant retention, residency, and backup policies.

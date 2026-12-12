@@ -18,7 +18,7 @@ Tenant device management requires an authenticated platform administrator or an 
 
 `DeviceCredential` stores certificate serial/fingerprint, issuer reference, validity interval, status, revocation time, and an optional external reference. Private keys are never accepted as credential payloads or persisted/returned by the API; they stay on the device or suitable secure hardware. The platform stores metadata only. Credential history is retained through rotation and revocation. A certificate is usable only when active, not revoked, within its validity interval, associated with an active device, and assigned to the selected tenant.
 
-M5.1 defines `DeviceCertificateVerifier` and `activate_device_credential` as the trusted provisioning/CA integration boundary. It deliberately does not implement a CA, certificate issuance, broker authentication, or MQTT ACLs. M5.2 must supply the trusted certificate verification and transport identity plumbing before devices authenticate over MQTT/HTTPS.
+M5.1 defines `DeviceCertificateVerifier` and `activate_device_credential` as the trusted provisioning/CA integration boundary. M5.1 deliberately does not implement a CA, certificate issuance, broker authentication, or MQTT ACLs. M5.2.1-A3 adds `activate_issued_device_credential`, which activates a `pending` credential only when the caller names the exact durable issuance intent that produced it. The service re-validates the stored leaf and chain against the pinned trust root, re-checks the certificate profile and CSR public-key binding, and requires the intent, credential, device, tenant, active assignment, fingerprint, serial, issuer reference, and validity interval to match. Activation is idempotent for an already-active intent-bound credential and emits one `device.credential.activated` audit event. Failed, expired, revoked, quarantined, cross-tenant, or mismatched issuance can never activate.
 
 ## Tenant isolation and RLS
 
@@ -34,6 +34,7 @@ Tenant routes require a validated active tenant context and normal tenant-admin 
 - `GET /devices/{device_id}/assignments/` — history visible to a tenant that held an assignment, including after release.
 - `POST /devices/{device_id}/assignments/release/` — explicit release.
 - `GET/POST /devices/{device_id}/credentials/` — inspect/attach certificate metadata; private key and external secret reference are not returned.
+- `POST /devices/{device_id}/credentials/{credential_id}/activate/` — activate only the credential bound to the supplied `intent_id` after chain/profile/CSR re-validation.
 - `POST /devices/{device_id}/credentials/{credential_id}/revoke/` — revoke without deleting history.
 - `GET /devices/{device_id}/capabilities/` and `PUT /devices/{device_id}/capabilities/{capability_code}/` — declared capability metadata.
 

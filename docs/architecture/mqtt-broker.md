@@ -1,6 +1,7 @@
 # MQTT Broker Architecture
 
-**Status:** Accepted deployment direction; CN-to-username mapping and ACL-file plugin behavior validated in M5.2.0. Registry synchronization, PKI, and production revocation operations remain open.  
+**Status:** Accepted deployment direction; CN-to-username mapping, ACL-file plugin behavior, and bounded active-session revocation validated in the isolated M5.2.1-A3 POC. Production Registry synchronization, PKI, CRL/OCSP, and multi-tenant operation remain open.
+
 **Scope:** SUPA device connectivity using self-hosted Eclipse Mosquitto.
 
 ## Decision summary
@@ -79,8 +80,8 @@ A valid certificate may become unauthorized before its cryptographic expiry. Aut
 - Credential revocation, device suspension/revocation/retirement, assignment release, and reassignment trigger authorization invalidation.
 - Reassignment requires old tenant permissions to be removed before the device can be activated for the destination tenant.
 - Existing broker sessions must be disconnected or otherwise prevented from using stale authorization after a security-critical change.
-- The POC verified ACL-file reload can remove topic permissions from an existing subscription without disconnecting the session. Actual Registry event propagation, CRL reload behavior, forced session termination if required, maximum revocation latency, and failure behavior must be specified and tested in M5.2.3.
-- If registry or authorization services are unavailable, new or renewed authorization fails closed. Cached policy must have a bounded lifetime and must not silently extend revoked access.
+- The POC verified ACL-file reload can remove topic permissions from an existing subscription without disconnecting the session. The A3 POC adds a one-second broker plugin revalidation that reads the connected client certificate, matches its SHA-256 fingerprint against the current ACTIVE binding map, and force-disconnects clients whose binding disappeared or whose certificate expired. A periodic synchronizer atomically re-renders and reloads the map. With the default five-second sync interval the measured bound is under ten seconds, well within the 60-second objective.
+- If registry or authorization services are unavailable, new or renewed authorization fails closed. The plugin's cached authorization has a bounded lifetime (60 seconds in the A3 POC); when it expires without a successful reload, the plugin disconnects every client and denies new connections until authorization is refreshed. A malformed or missing binding map also fails closed.
 
 ## Messaging reliability
 
@@ -135,6 +136,6 @@ Before selecting the final Mosquitto authentication/ACL mechanism, demonstrate:
 - Bootstrap/enrollment trust anchor and physical/tenant custody process.
 - Final certificate identity field and broker mapping mechanism.
 - Dynamic Security plugin versus custom authorization integration.
-- Authorization cache strategy and maximum revocation propagation time.
+- Authorization cache strategy and production maximum revocation propagation time (A3 POC: ~7s with 5s sync + 1s tick; 60s fail-closed cache TTL).
 - Production topology, high availability, backup, and recovery objectives.
 - Per-message QoS, retained-message, payload-size, and rate-limit policies.

@@ -27,6 +27,7 @@ def check_orm_rls(
         attach_device_credential,
         resolve_mtls_device_principal,
     )
+    from platform_core.devices.mqtt_acl import render_mqtt_device_acl
     from platform_core.devices.models import (
         Device,
         DeviceAssignment,
@@ -41,7 +42,15 @@ def check_orm_rls(
         reassign_device,
         transition_device_lifecycle,
     )
-    from platform_core.models import AuditEvent, Membership, Tenant, TenantModuleEntitlement, User
+    from platform_core.models import (
+        AuditEvent,
+        DeviceEnrollmentAuthorization,
+        DeviceIssuanceIntent,
+        Membership,
+        Tenant,
+        TenantModuleEntitlement,
+        User,
+    )
     from platform_core.services import set_module_entitlement
     from platform_core.tenants.services import tenant_database_scope
 
@@ -62,6 +71,8 @@ def check_orm_rls(
             assert DeviceCredential.objects.count() == 0
             assert DeviceCapability.objects.count() == 0
             assert DeviceStatus.objects.count() == 0
+            assert DeviceEnrollmentAuthorization.objects.count() == 0
+            assert DeviceIssuanceIntent.objects.count() == 0
 
         with transaction.atomic():
             with connection.cursor() as cursor:
@@ -81,6 +92,10 @@ def check_orm_rls(
             assert DeviceCredential.objects.count() == 1
             assert DeviceCapability.objects.count() == 1
             assert DeviceStatus.objects.count() == 1
+            assert DeviceEnrollmentAuthorization.objects.count() == 1
+            assert DeviceIssuanceIntent.objects.count() == 1
+            assert DeviceEnrollmentAuthorization.objects.filter(tenant_id=tenant_b).count() == 0
+            assert DeviceIssuanceIntent.objects.filter(tenant_id=tenant_b).count() == 0
 
             with device_row_scope(device_b_id):
                 assert Device.objects.filter(pk=device_b_id).count() == 1
@@ -162,6 +177,9 @@ def check_orm_rls(
         )
         assert principal.device_id == str(scoped_device.id)
         assert principal.tenant_id == str(tenant_b)
+        tenant_b_acl = render_mqtt_device_acl(tenant=tenant_b_record)
+        assert f"user {scoped_device.id}" in tenant_b_acl
+        assert render_mqtt_device_acl(tenant=tenant_a_record) == ""
         try:
             resolve_mtls_device_principal(
                 certificate_fingerprint="c" * 64,
@@ -307,14 +325,56 @@ def main():
             "(%s, %s, NULL, 'active', NULL, NULL, %s, %s)",
             (uuid.uuid4(), now, device_a_id, tenant_a, uuid.uuid4(), now, device_b_id, tenant_b),
         )
+        enrollment_auth_a, enrollment_auth_b = uuid.uuid4(), uuid.uuid4()
+        enrollment_intent_a, enrollment_intent_b = uuid.uuid4(), uuid.uuid4()
+        assignment_by_device = dict(admin.execute(
+            "SELECT device_id, id FROM platform_core_deviceassignment WHERE device_id = ANY(%s)",
+            ([device_a_id, device_b_id],),
+        ).fetchall())
+        assignment_a = assignment_by_device[device_a_id]
+        assignment_b = assignment_by_device[device_b_id]
+        admin.execute(
+            "INSERT INTO platform_core_deviceenrollmentauthorization "
+            "(id, token_hash, request_key_hash, expires_at, consumed_at, created_at, "
+            "assignment_id, created_by_id, device_id, tenant_id) "
+            "VALUES (%s, %s, %s, %s, NULL, %s, %s, NULL, %s, %s), "
+            "(%s, %s, %s, %s, NULL, %s, %s, NULL, %s, %s)",
+            (
+                enrollment_auth_a, "a" * 64, "b" * 64, now + timedelta(minutes=15), now,
+                assignment_a, device_a_id, tenant_a,
+                enrollment_auth_b, "c" * 64, "d" * 64, now + timedelta(minutes=15), now,
+                assignment_b, device_b_id, tenant_b,
+            ),
+        )
+        admin.execute(
+            "INSERT INTO platform_core_deviceissuanceintent "
+            "(id, idempotency_key_hash, csr_pem, csr_sha256, profile_version, "
+            "issuer_request_reference, revocation_request_reference, status, attempts, issuer_reference, "
+            "certificate_reference, certificate_serial_number, certificate_fingerprint, "
+            "external_credential_reference, last_error_code, recovery_reason_code, "
+            "revocation_evidence_reference, created_at, updated_at, "
+            "authorization_id, bound_credential_id, device_id, tenant_id, "
+            "issued_certificate_pem, issued_chain_pem) "
+            "VALUES (%s, %s, 'public synthetic CSR', %s, 'supa-device-v1', %s, %s, 'ready', 0, '', '', '', '', '', '', '', '', "
+            "%s, %s, %s, NULL, %s, %s, '', '[]'), "
+            "(%s, %s, 'public synthetic CSR', %s, 'supa-device-v1', %s, %s, 'ready', 0, '', '', '', '', '', '', '', '', "
+            "%s, %s, %s, NULL, %s, %s, '', '[]')",
+            (
+                enrollment_intent_a, "e" * 64, "f" * 64, uuid.uuid4(), uuid.uuid4(), now, now,
+                enrollment_auth_a, device_a_id, tenant_a,
+                enrollment_intent_b, "1" * 64, "2" * 64, uuid.uuid4(), uuid.uuid4(), now, now,
+                enrollment_auth_b, device_b_id, tenant_b,
+            ),
+        )
+        credential_a_id, credential_b_id = uuid.uuid4(), uuid.uuid4()
         admin.execute(
             "INSERT INTO platform_core_devicecredential "
             "(id, credential_type, certificate_serial_number, certificate_fingerprint, issuer_reference, valid_from, expires_at, revoked_at, status, external_credential_reference, created_at, device_id) "
             "VALUES (%s, 'mtls_certificate', 'rls-serial-a', %s, 'test-ca', %s, %s, NULL, 'pending', '', %s, %s), "
             "(%s, 'mtls_certificate', 'rls-serial-b', %s, 'test-ca', %s, %s, NULL, 'pending', '', %s, %s)",
             (
-                uuid.uuid4(), "a" * 64, now, now + timedelta(days=1), now, device_a_id,
-                uuid.uuid4(), "b" * 64, now, now + timedelta(days=1), now, device_b_id,
+                credential_a_id, "a" * 64, now, now + timedelta(days=1), now, device_a_id,
+                credential_b_id, "b" * 64, now, now + timedelta(days=1), now, device_b_id,
             ),
         )
         admin.execute(
@@ -350,6 +410,8 @@ def main():
             "platform_core_devicecredential",
             "platform_core_devicecapability",
             "platform_core_devicestatus",
+            "platform_core_deviceenrollmentauthorization",
+            "platform_core_deviceissuanceintent",
         ]
         owned_tables = admin.execute(
             "SELECT count(*) FROM pg_class c "
@@ -383,6 +445,8 @@ def main():
                 "device_credential": "SELECT count(*) FROM platform_core_devicecredential",
                 "device_capability": "SELECT count(*) FROM platform_core_devicecapability",
                 "device_status": "SELECT count(*) FROM platform_core_devicestatus",
+                "device_enrollment_authorization": "SELECT count(*) FROM platform_core_deviceenrollmentauthorization",
+                "device_issuance_intent": "SELECT count(*) FROM platform_core_deviceissuanceintent",
             }
             for name, query in checks.items():
                 actual = admin.execute(query).fetchone()[0]
@@ -391,6 +455,89 @@ def main():
             assert admin.execute(
                 "SELECT count(*) FROM platform_core_membership WHERE tenant_id = %s", (tenant_b,)
             ).fetchone()[0] == 0
+            assert admin.execute(
+                "SELECT count(*) FROM platform_core_deviceenrollmentauthorization WHERE tenant_id = %s",
+                (tenant_b,),
+            ).fetchone()[0] == 0
+            assert admin.execute(
+                "SELECT count(*) FROM platform_core_deviceissuanceintent WHERE tenant_id = %s",
+                (tenant_b,),
+            ).fetchone()[0] == 0
+            for table, row_id in (
+                ("platform_core_deviceenrollmentauthorization", enrollment_auth_a),
+                ("platform_core_deviceissuanceintent", enrollment_intent_a),
+            ):
+                try:
+                    with admin.transaction():
+                        admin.execute(
+                            f"UPDATE {table} SET tenant_id = %s WHERE id = %s",
+                            (tenant_b, row_id),
+                        )
+                except errors.InsufficientPrivilege:
+                    pass
+                else:
+                    raise AssertionError(f"{table} cross-tenant UPDATE unexpectedly succeeded")
+            try:
+                with admin.transaction():
+                    admin.execute(
+                        "INSERT INTO platform_core_deviceenrollmentauthorization "
+                        "(id, token_hash, request_key_hash, expires_at, created_at, assignment_id, device_id, tenant_id) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                        (
+                            uuid.uuid4(), "9" * 64, "8" * 64, now + timedelta(minutes=15), now,
+                            assignment_a, device_a_id, tenant_b,
+                        ),
+                    )
+            except errors.InsufficientPrivilege:
+                pass
+            else:
+                raise AssertionError("Cross-tenant enrollment authorization INSERT unexpectedly succeeded")
+            try:
+                with admin.transaction():
+                    admin.execute(
+                        "INSERT INTO platform_core_deviceenrollmentauthorization "
+                        "(id, token_hash, request_key_hash, expires_at, created_at, assignment_id, device_id, tenant_id) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                        (
+                            uuid.uuid4(), "7" * 64, "6" * 64, now + timedelta(minutes=15), now,
+                            assignment_b, device_b_id, tenant_a,
+                        ),
+                    )
+            except errors.ForeignKeyViolation:
+                pass
+            else:
+                raise AssertionError("Mismatched enrollment authorization tenant/device unexpectedly succeeded")
+            try:
+                with admin.transaction():
+                    admin.execute(
+                        "INSERT INTO platform_core_deviceissuanceintent "
+                        "(id, idempotency_key_hash, csr_pem, csr_sha256, profile_version, issuer_request_reference, "
+                        "revocation_request_reference, status, attempts, issuer_reference, certificate_reference, "
+                        "certificate_serial_number, certificate_fingerprint, external_credential_reference, "
+                        "last_error_code, recovery_reason_code, revocation_evidence_reference, "
+                        "created_at, updated_at, authorization_id, "
+                        "device_id, tenant_id, issued_certificate_pem, issued_chain_pem) "
+                        "VALUES (%s, %s, 'public synthetic CSR', %s, 'supa-device-v1', %s, %s, 'ready', 0, '', '', '', '', '', '', '', '', "
+                        "%s, %s, %s, %s, %s, '', '[]')",
+                        (
+                            uuid.uuid4(), "5" * 64, "4" * 64, uuid.uuid4(), uuid.uuid4(), now, now,
+                            uuid.uuid4(), device_b_id, tenant_a,
+                        ),
+                    )
+            except errors.ForeignKeyViolation:
+                pass
+            else:
+                raise AssertionError("Mismatched issuance intent tenant/device unexpectedly succeeded")
+            try:
+                with admin.transaction():
+                    admin.execute(
+                        "UPDATE platform_core_deviceissuanceintent SET bound_credential_id = %s WHERE id = %s",
+                        (credential_b_id, enrollment_intent_a),
+                    )
+            except errors.ForeignKeyViolation:
+                pass
+            else:
+                raise AssertionError("Mismatched bound credential/device pair unexpectedly succeeded")
             admin.execute("SELECT set_config('app.is_platform_admin', 'true', true)")
             assert admin.execute(
                 "SELECT count(*) FROM platform_core_auditevent WHERE tenant_id = %s", (tenant_b,)
@@ -476,6 +623,8 @@ def main():
                 "platform_core_devicecredential",
                 "platform_core_devicecapability",
                 "platform_core_devicestatus",
+                "platform_core_deviceenrollmentauthorization",
+                "platform_core_deviceissuanceintent",
             ):
                 assert admin.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
 

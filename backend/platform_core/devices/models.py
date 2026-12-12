@@ -35,6 +35,19 @@ class DeviceConnectionState(models.TextChoices):
     DISCONNECTED = "disconnected", "Disconnected"
 
 
+class EnrollmentIntentStatus(models.TextChoices):
+    READY = "ready", "Ready to submit"
+    SUBMITTING = "submitting", "Submission in progress"
+    UNKNOWN = "unknown", "Issuer outcome unknown"
+    ISSUED = "issued", "Verified certificate issued but not bound"
+    BOUND = "bound", "Credential metadata bound"
+    REVOCATION_PENDING = "revocation_pending", "Revocation requested or pending"
+    REVOCATION_UNKNOWN = "revocation_unknown", "Revocation outcome unknown"
+    REVOKED = "revoked", "Revocation authoritatively confirmed"
+    REJECTED = "rejected", "Issuance definitively rejected"
+    QUARANTINED = "quarantined", "Requires operator reconciliation"
+
+
 def validate_json_object(value):
     if not isinstance(value, dict):
         raise ValidationError("A JSON object is required.")
@@ -57,6 +70,28 @@ def _reject_private_key_material(value):
 
 def validate_no_private_key_material(value):
     _reject_private_key_material(value)
+
+
+def validate_public_certificate_pem(value):
+    if not isinstance(value, str) or len(value.encode("utf-8")) > 128 * 1024:
+        raise ValidationError("Certificate PEM must be text no larger than 128 KiB.")
+    if value and (
+        not value.startswith("-----BEGIN CERTIFICATE-----\n")
+        or not value.rstrip().endswith("-----END CERTIFICATE-----")
+        or value.count("-----BEGIN CERTIFICATE-----") != 1
+        or value.count("-----END CERTIFICATE-----") != 1
+    ):
+        raise ValidationError("Exactly one public certificate PEM is required.")
+    validate_no_private_key_material({"certificate_pem": value})
+
+
+def validate_public_certificate_chain(value):
+    if not isinstance(value, list) or len(value) > 5:
+        raise ValidationError("Certificate chain must be a list of at most five certificates.")
+    if sum(len(item.encode("utf-8")) for item in value if isinstance(item, str)) > 256 * 1024:
+        raise ValidationError("Certificate chain exceeds 256 KiB.")
+    for certificate_pem in value:
+        validate_public_certificate_pem(certificate_pem)
 
 
 class Device(models.Model):
@@ -136,6 +171,9 @@ class DeviceAssignment(models.Model):
         ordering = ("-assigned_at",)
         constraints = [
             models.UniqueConstraint(
+                fields=("id", "tenant", "device"), name="uq_device_assignment_scope_ref"
+            ),
+            models.UniqueConstraint(
                 fields=("device",),
                 condition=models.Q(status=DeviceAssignmentStatus.ACTIVE),
                 name="uq_device_active_assignment",
@@ -184,6 +222,9 @@ class DeviceCredential(models.Model):
     class Meta:
         ordering = ("-created_at",)
         constraints = [
+            models.UniqueConstraint(
+                fields=("id", "device"), name="uq_device_credential_scope_ref"
+            ),
             models.UniqueConstraint(
                 fields=("certificate_fingerprint",), name="uq_device_credential_fingerprint"
             ),
@@ -282,3 +323,108 @@ class DeviceStatus(models.Model):
     def clean(self):
         super().clean()
         validate_json_object(self.health_metadata)
+
+
+class DeviceEnrollmentAuthorization(models.Model):
+    """Single-use, platform-issued authorization; only its token digest is persisted."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT, related_name="device_enrollment_authorizations")
+    device = models.ForeignKey(Device, on_delete=models.PROTECT, related_name="enrollment_authorizations")
+    assignment = models.ForeignKey(
+        DeviceAssignment, on_delete=models.PROTECT, related_name="enrollment_authorizations"
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="device_enrollment_authorizations_created",
+    )
+    token_hash = models.CharField(max_length=64, unique=True)
+    request_key_hash = models.CharField(max_length=64)
+    expires_at = models.DateTimeField(db_index=True)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("id", "tenant", "device"), name="uq_enroll_auth_scope_ref"
+            ),
+            models.UniqueConstraint(
+                fields=("tenant", "request_key_hash"), name="uq_enroll_auth_tenant_req_hash"
+            ),
+        ]
+        indexes = [
+            models.Index(fields=("tenant", "device", "created_at"), name="ix_enroll_auth_tenant_dev"),
+        ]
+
+
+class DeviceIssuanceIntent(models.Model):
+    """Durable issuance/reconciliation ledger; contains public CSR and certificate metadata only."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT, related_name="device_issuance_intents")
+    device = models.ForeignKey(Device, on_delete=models.PROTECT, related_name="issuance_intents")
+    authorization = models.OneToOneField(
+        DeviceEnrollmentAuthorization, on_delete=models.PROTECT, related_name="issuance_intent"
+    )
+    idempotency_key_hash = models.CharField(max_length=64)
+    csr_pem = models.TextField()
+    csr_sha256 = models.CharField(max_length=64)
+    profile_version = models.CharField(max_length=40, default="supa-device-v1")
+    issuer_request_reference = models.UUIDField(default=uuid.uuid4, unique=True)
+    status = models.CharField(
+        max_length=24,
+        choices=EnrollmentIntentStatus.choices,
+        default=EnrollmentIntentStatus.READY,
+        db_index=True,
+    )
+    attempts = models.PositiveIntegerField(default=0)
+    claim_token = models.UUIDField(null=True, blank=True)
+    lease_expires_at = models.DateTimeField(null=True, blank=True)
+    attempt_started_at = models.DateTimeField(null=True, blank=True)
+    correlation_id = models.UUIDField(null=True, blank=True, db_index=True)
+    issuer_reference = models.CharField(max_length=512, blank=True)
+    certificate_reference = models.CharField(max_length=512, blank=True)
+    revocation_request_reference = models.UUIDField(default=uuid.uuid4, unique=True)
+    revocation_submitted_at = models.DateTimeField(null=True, blank=True)
+    revocation_confirmed_at = models.DateTimeField(null=True, blank=True)
+    revocation_evidence_reference = models.CharField(max_length=512, blank=True)
+    recovery_reason_code = models.CharField(max_length=64, blank=True)
+    certificate_serial_number = models.CharField(max_length=160, blank=True)
+    certificate_fingerprint = models.CharField(max_length=64, blank=True)
+    issued_certificate_pem = models.TextField(blank=True, validators=[validate_public_certificate_pem])
+    issued_chain_pem = models.JSONField(default=list, validators=[validate_public_certificate_chain])
+    valid_from = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    external_credential_reference = models.CharField(max_length=512, blank=True)
+    bound_credential = models.OneToOneField(
+        DeviceCredential,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="issuance_intent",
+    )
+    last_error_code = models.CharField(max_length=64, blank=True)
+    issued_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("tenant", "idempotency_key_hash"), name="uq_issue_intent_tenant_key_hash"
+            ),
+        ]
+        indexes = [
+            models.Index(fields=("tenant", "status", "created_at"), name="ix_issue_tenant_status"),
+            models.Index(fields=("lease_expires_at", "status"), name="ix_issue_lease_status"),
+        ]
+
+    def clean(self):
+        super().clean()
+        validate_no_private_key_material({"csr_pem": self.csr_pem})
+        if self.certificate_fingerprint and not re.fullmatch(r"[0-9a-f]{64}", self.certificate_fingerprint):
+            raise ValidationError({"certificate_fingerprint": "Use a lowercase SHA-256 fingerprint."})

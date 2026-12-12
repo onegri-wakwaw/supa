@@ -18,13 +18,13 @@ jobs:
     name: Backend quality and platform tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           cache: pip
       - name: Install backend and development dependencies
-        run: python -m pip install --upgrade pip && python -m pip install "Django>=5.2,<5.3" "djangorestframework>=3.16,<3.17" "drf-spectacular>=0.28,<1" "psycopg[binary]>=3.2,<4" "PyJWT[crypto]>=2.10,<3" "pytest>=8.3,<9" "pytest-django>=4.11,<5" "ruff>=0.11,<1"
+        run: python -m pip install --upgrade pip && python -m pip install "Django>=6.0.11,<6.1" "djangorestframework>=3.18.3,<3.19" "drf-spectacular>=0.30.0,<0.31" "cryptography>=51.0.1,<52" "psycopg[binary]>=3.3.9,<3.4" "PyJWT[crypto]>=2.15.1,<3" "pytest>=9.2.0,<10" "pytest-django>=4.14.0,<5" "ruff>=0.17.6,<0.18"
       - name: Lint
         run: ruff check backend
       - name: Compile
@@ -36,14 +36,14 @@ jobs:
       - name: Apply migrations
         run: python backend/manage.py migrate --noinput
       - name: Platform core and web application tests
-        run: pytest -c backend/pytest.ini backend/platform_core/tests backend/webapp/test_webapp.py
+        run: pytest -c backend/pytest.ini backend/platform_core/tests backend/webapp/test_webapp.py backend/webapp/test_registration.py
 
   postgres-rls:
     name: PostgreSQL RLS integration
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17
+        image: postgres:18.7
         env:
           POSTGRES_DB: supa
           POSTGRES_USER: supa_admin
@@ -64,58 +64,195 @@ jobs:
       POSTGRES_PORT: 5432
       SUPA_RUNTIME_DB_PASSWORD: ci-runtime-password
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.14"
       - name: Install PostgreSQL test dependencies
-        run: python -m pip install "Django>=5.2,<5.3" "djangorestframework>=3.16,<3.17" "drf-spectacular>=0.28,<1" "psycopg[binary]>=3.2,<4" "PyJWT[crypto]>=2.10,<3"
+        run: python -m pip install "Django>=6.0.11,<6.1" "djangorestframework>=3.18.3,<3.19" "drf-spectacular>=0.30.0,<0.31" "cryptography>=51.0.1,<52" "psycopg[binary]>=3.3.9,<3.4" "PyJWT[crypto]>=2.15.1,<3" "pytest>=9.2.0,<10" "pytest-django>=4.14.0,<5"
       - name: Django system checks
         run: python backend/manage.py check
       - name: Apply PostgreSQL migrations and RLS policies
         run: python backend/manage.py migrate --noinput
       - name: Verify restricted runtime role and tenant isolation
         run: python backend/scripts/check_postgres_rls.py
+      - name: Verify activation and assignment-release PostgreSQL lock ordering
+        run: pytest -c backend/pytest.ini backend/platform_core/tests/test_device_enrollment.py -k activation_and_assignment_release_follow_device_first_lock_order -q
 
   infrastructure-config:
     name: Infrastructure configuration
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Validate Compose configuration
-        run: docker compose config --quiet
+        run: |
+          docker compose config --quiet
+          A3_API_HOSTNAME=supa-api.home.arpa \
+          A3_API_BIND_ADDRESS=192.0.2.10 \
+          A3_API_PORT=8443 \
+          A3_CADDY_DATA_DIR=/tmp/supa-a3-caddy-data \
+            docker compose -f infrastructure/a3-lab/compose.yaml config --quiet
+      - name: Validate A3 lab shell scripts
+        run: |
+          bash -n infrastructure/a3-lab/start-api.sh
+          bash -n infrastructure/a3-lab/start-https.sh
+          bash -n infrastructure/a3-lab/process-intent.sh
+          bash -n infrastructure/a3-lab/create-platform-admin.sh
+          python -m py_compile infrastructure/a3-lab/authorize-device.py
+          python -m py_compile infrastructure/a3-lab/smoke_test.py
+      - name: Validate A3 Caddy TLS configuration
+        run: |
+          docker run --rm \
+            -e A3_API_HOSTNAME=supa-api.home.arpa \
+            -e A3_API_BIND_ADDRESS=192.0.2.10 \
+            -e A3_API_PORT=8443 \
+            -v "$PWD/infrastructure/a3-lab/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.11.9-alpine \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
   mqtt-security-poc:
     name: Mosquitto mTLS and ACL proof of concept
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - name: Install MQTT client tools
-        run: sudo apt-get update && sudo apt-get install -y mosquitto-clients openssl
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install MQTT and Django Registry test dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y mosquitto-clients openssl
+          python -m pip install "Django>=6.0.11,<6.1" "djangorestframework>=3.18.3,<3.19" "drf-spectacular>=0.30.0,<0.31" "cryptography>=51.0.1,<52" "psycopg[binary]>=3.3.9,<3.4" "PyJWT[crypto]>=2.15.1,<3"
+      - name: Test live Registry material renderer
+        run: python -m unittest discover -s infrastructure/mqtt/poc -p "test_render_live_registry_acl.py" -v
+      - name: Validate physical broker harness shell syntax
+        run: bash -n infrastructure/mqtt/poc/physical.sh
       - name: Run isolated mTLS, topic ACL, CRL, and live-reload tests
         run: bash infrastructure/mqtt/poc/run.sh
+
+  step-ca-poc:
+    name: Isolated step-ca adapter proof of concept
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install pinned step CLI
+        run: |
+          curl -fsSL -o /tmp/step.tgz https://github.com/smallstep/cli/releases/download/v0.30.2/step_linux_0.30.2_amd64.tar.gz
+          echo "abf5ffe9a39c01c7b4e777d50a96f30f33f5bd8eeafa2dfeef22b8a4abeee14a  /tmp/step.tgz" | sha256sum -c -
+          tar -xzf /tmp/step.tgz -C /tmp
+          sudo install -m 0755 /tmp/step_0.30.2/bin/step /usr/local/bin/step
+      - name: Install adapter exercise dependencies
+        run: python -m pip install "Django>=6.0.11,<6.1" "djangorestframework>=3.18.3,<3.19" "drf-spectacular>=0.30.0,<0.31" "cryptography>=51.0.1,<52" "psycopg[binary]>=3.3.9,<3.4" "PyJWT[crypto]>=2.15.1,<3"
+      - name: Start isolated step-ca and wait for health
+        run: bash infrastructure/pki/step-ca/poc/setup.sh
+      - name: Exercise issuer adapter against the isolated CA
+        run: python3 infrastructure/pki/step-ca/poc/exercise_adapter.py --step-cli "$(command -v step)"
+      - name: Stop isolated step-ca
+        if: always()
+        run: docker compose -f infrastructure/pki/step-ca/poc/compose.yaml down --remove-orphans
+
+  esp32-firmware-poc:
+    name: ESP-IDF 5.5.2 ${{ matrix.profile }} firmware profile
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [production-security, lab-safe, ble-provisioning-lab]
+    container:
+      image: espressif/idf:v5.5.2
+    env:
+      IDF_PATH: /opt/esp/idf
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Build and validate explicit firmware profile
+        working-directory: firmware/m5_2_1_phase_a
+        run: |
+          . "$IDF_PATH/export.sh"
+          python tools/build_profile.py --profile "${{ matrix.profile }}" build
+          case "${{ matrix.profile }}" in
+            lab-safe) PARTITIONS="profiles/lab-safe/partitions.csv" ;;
+            ble-provisioning-lab) PARTITIONS="profiles/ble-provisioning-lab/partitions.csv" ;;
+            *) PARTITIONS="partitions.csv" ;;
+          esac
+          python tools/check_bootloader_margin.py \
+            --build-dir "build/${{ matrix.profile }}" \
+            --sdkconfig "build/${{ matrix.profile }}/sdkconfig" \
+            --partition-csv "$PARTITIONS"
+      - name: Package Lab-safe firmware with provenance
+        if: matrix.profile == 'lab-safe'
+        working-directory: firmware/m5_2_1_phase_a
+        shell: bash
+        run: |
+          set -eu
+          . "$IDF_PATH/export.sh"
+          OUT="$RUNNER_TEMP/supa-lab-safe-firmware"
+          mkdir -p "$OUT"
+          find build/lab-safe -type f \
+            \( -name '*.bin' -o -name '*.elf' \) \
+            -exec cp --parents {} "$OUT" \;
+          test -n "$(find "$OUT" -type f -name '*.bin' -print -quit)"
+          {
+            printf 'profile=lab-safe\n'
+            printf 'commit=%s\n' "$GITHUB_SHA"
+            printf 'ref=%s\n' "$GITHUB_REF"
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            printf 'run_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
+            printf 'idf_version=%s\n' "$(idf.py --version)"
+          } > "$OUT/BUILD-METADATA.txt"
+          (
+            cd "$OUT"
+            find . -type f ! -name SHA256SUMS -print0 \
+              | sort -z | xargs -0 sha256sum > SHA256SUMS
+          )
+      - name: Upload Lab-safe firmware artifact
+        if: matrix.profile == 'lab-safe'
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: supa-m521-lab-safe-firmware-${{ github.sha }}
+          path: ${{ runner.temp }}/supa-lab-safe-firmware/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Run profile and host-side security tests
+        working-directory: firmware/m5_2_1_phase_a/tools
+        run: |
+          . "$IDF_PATH/export.sh"
+          python -m pip install "cryptography==51.0.1" "pyserial==3.5"
+          python -m py_compile send_lab_wifi.py validate_lab_certificate.py
+          python -m unittest -v test_csr_profile.py test_sec2_lab.py test_size_guard.py test_sec2_lab_integration.py test_validate_profile.py test_lab_safe_source.py test_lab_uart_frame.py test_send_lab_wifi.py test_send_lab_time.py test_validate_lab_certificate.py test_a3_protocol.py test_send_a3_live_session.py
 
   android:
     name: Android native build and unit tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: "17"
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6.4.1
         with:
-          gradle-version: "8.11.1"
+          gradle-version: "9.9.3"
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4.0.4
         with:
           packages: "platform-tools"
+      - name: Install Android CLI
+        run: |
+          curl -fsSL https://dl.google.com/android/cli/latest/linux_x86_64/android -o "$RUNNER_TEMP/android"
+          chmod 0755 "$RUNNER_TEMP/android"
+          sudo install -m 0755 "$RUNNER_TEMP/android" /usr/local/bin/android
+          android --version
+      - name: Inspect available Android preview SDK packages
+        run: android sdk list --all
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+        run: android sdk install platforms/android-37.2 build-tools/37.0.0 platform-tools
       - name: Run Android unit tests and assemble debug APK
         working-directory: android
         run: gradle testDebugUnitTest assembleDebug --no-daemon

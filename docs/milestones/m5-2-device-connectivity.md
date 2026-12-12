@@ -1,6 +1,6 @@
 # M5.2 — Device Connectivity & MQTT Infrastructure
 
-**Status:** M5.2.0 complete (12/12 POC assertions and all five CI jobs passed); M5.2.1 onward has not started.  
+**Status:** M5.2.0 complete (12/12 POC assertions); M5.2.1 Phase A isolated software POC is in progress with hardware acceptance blocked. M5.2.2 onward has not started.
 **Depends on:** M5.1 Device Identity & Registry and M2 persistence/integration foundations.
 
 ## Goal
@@ -38,6 +38,7 @@ See [MQTT Broker Architecture](../architecture/mqtt-broker.md) and [Device Certi
 ### M5.2.1 — PKI and device provisioning
 
 - Define enrollment authorization and bootstrap trust.
+- Keep the lab-only USB-UART/CRC32 Lab-safe experiment separate from the production-security BLE Unified Provisioning Security 2 path and its unique per-device PoP. UART CRC32 is neither encryption nor authentication; use only isolated lab networks and disposable credentials. See the [Phase A profile audit](m5-2-1-lab-safe-consistency-audit.md).
 - Generate private keys on device; submit CSR and proof of possession.
 - Implement certificate issuance/verification integration.
 - Attach certificate metadata through M5.1 trusted services.

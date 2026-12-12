@@ -2,6 +2,7 @@ from contextlib import contextmanager
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.views import LoginView
 from django.db import connections
 from django.http import HttpResponseForbidden
 from django.shortcuts import redirect, render
@@ -16,6 +17,23 @@ from platform_core.models import (
     Tenant,
     TenantStatus,
 )
+
+from .forms import SUPALoginForm
+
+
+class PortalLoginView(LoginView):
+    """Login view that sends platform administrators to the Platform Admin Portal."""
+
+    authentication_form = SUPALoginForm
+    template_name = "webapp/login.html"
+
+    def get_success_url(self):
+        redirect_to = self.get_redirect_url()
+        if redirect_to:
+            return redirect_to
+        if is_platform_admin(self.request.user):
+            return reverse("webapp:platform-console")
+        return super().get_success_url()
 
 
 @contextmanager
@@ -37,11 +55,13 @@ def _own_membership_scope():
 
 
 def home(request):
-    if not request.user.is_authenticated:
-        return redirect("webapp:login")
-    if request.tenant is None:
-        return redirect("webapp:switch-tenant")
-    return redirect("webapp:dashboard")
+    if request.user.is_authenticated:
+        if is_platform_admin(request.user):
+            return redirect("webapp:platform-console")
+        if request.tenant is None:
+            return redirect("webapp:switch-tenant")
+        return redirect("webapp:dashboard")
+    return render(request, "webapp/landing.html")
 
 
 @login_required

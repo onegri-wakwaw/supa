@@ -5,6 +5,7 @@ from .api import (
     DeviceAssignmentReleaseView,
     DeviceCapabilityListView,
     DeviceCapabilityUpdateView,
+    DeviceCredentialActivateView,
     DeviceCredentialListCreateView,
     DeviceCredentialRevokeView,
     DeviceDetailView,
@@ -14,8 +15,36 @@ from .api import (
     PlatformDeviceReassignmentView,
     PlatformTenantDeviceListCreateView,
 )
+from .enrollment_api import (
+    DeviceEnrollmentCertificateView,
+    DeviceEnrollmentSubmissionView,
+    EnrollmentAuthorizationView,
+    EnrollmentCertificateChainView,
+    EnrollmentIntentStatusView,
+)
 
 urlpatterns = [
+    path("device-enrollment/submissions/", DeviceEnrollmentSubmissionView.as_view(), name="device-enrollment-submit"),
+    path(
+        "device-enrollment/submissions/<uuid:intent_id>/certificate-chain/",
+        DeviceEnrollmentCertificateView.as_view(),
+        name="device-enrollment-certificate-chain-by-token",
+    ),
+    path(
+        "platform/tenants/<uuid:tenant_id>/device-issuance-intents/<uuid:intent_id>/",
+        EnrollmentIntentStatusView.as_view(),
+        name="device-enrollment-intent-status",
+    ),
+    path(
+        "platform/tenants/<uuid:tenant_id>/device-issuance-intents/<uuid:intent_id>/certificate-chain/",
+        EnrollmentCertificateChainView.as_view(),
+        name="device-enrollment-certificate-chain",
+    ),
+    path(
+        "platform/tenants/<uuid:tenant_id>/devices/<uuid:device_id>/enrollment-authorizations/",
+        EnrollmentAuthorizationView.as_view(),
+        name="device-enrollment-authorization-create",
+    ),
     path("devices/", DeviceListCreateView.as_view(), name="device-list-create"),
     path("devices/<uuid:device_id>/", DeviceDetailView.as_view(), name="device-detail"),
     path(
@@ -37,6 +66,11 @@ urlpatterns = [
         "devices/<uuid:device_id>/credentials/",
         DeviceCredentialListCreateView.as_view(),
         name="device-credential-list-create",
+    ),
+    path(
+        "devices/<uuid:device_id>/credentials/<uuid:credential_id>/activate/",
+        DeviceCredentialActivateView.as_view(),
+        name="device-credential-activate",
     ),
     path(
         "devices/<uuid:device_id>/credentials/<uuid:credential_id>/revoke/",

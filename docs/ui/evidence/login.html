@@ -1,0 +1,64 @@
+
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Masuk · SUPA</title>
+  <link rel="stylesheet" href="/static/webapp/app.css">
+  
+</head>
+<body>
+<a class="skip-link" href="#main-content">Lewati ke konten utama</a>
+
+  
+  
+<main class="auth-layout">
+  <section class="auth-brand">
+    <a class="brand brand-light" href="/"><span class="brand-mark">S</span><span>SUPA<small>Platform</small></span></a>
+    <div class="auth-brand-copy">
+      <p class="eyebrow">SATU PLATFORM, BANYAK KEMUNGKINAN</p>
+      <h1>Kelola operasional<br>lebih terarah.</h1>
+      <p class="auth-description">Ruang kerja terpadu untuk tenant, identitas perangkat, dan visibilitas operasional — aman dan dapat ditelusuri.</p>
+      <ul class="auth-points"><li>Isolasi tenant berlapis</li><li>Audit tindakan sensitif</li><li>Registry perangkat &amp; sertifikat</li></ul>
+    </div>
+    <span class="auth-footnote">SUPA · Multi-tenant operations platform</span>
+  </section>
+  <section class="auth-form-side">
+    <div class="auth-form-wrap">
+      <div class="auth-mobile-brand"><a class="brand" href="/"><span class="brand-mark">S</span><span>SUPA</span></a></div>
+      <form class="auth-card" method="post" novalidate data-login-form>
+        <input type="hidden" name="csrfmiddlewaretoken" value="7FsqCr3tIUmKDfdnVdbjPBtwrpAWAa9LphV0EatUNXGqHtsBspUUSx6G5cH4fyo0">
+        <p class="eyebrow">SELAMAT DATANG KEMBALI</p>
+        <h2>Masuk ke SUPA</h2>
+        <p class="muted">Gunakan akun yang terdaftar untuk melanjutkan.</p>
+
+        
+
+        <label for="id_username">Email</label>
+        <input type="email" name="username" autocomplete="username" class="input" autofocus maxlength="254" required id="id_username">
+        
+
+        <label for="id_password">Kata sandi</label>
+        <div class="password-field">
+          <input type="password" name="password" autocomplete="current-password" class="input" required id="id_password">
+          <button type="button" class="password-toggle" data-password-toggle aria-label="Tampilkan kata sandi" aria-pressed="false">Lihat</button>
+        </div>
+        
+
+        
+        <button class="button button-primary button-wide" type="submit" data-submit-button>
+          <span data-submit-label>Masuk</span><span aria-hidden="true">→</span>
+        </button>
+        <p class="form-note">Akses workspace dan portal ditentukan oleh peran akun Anda.</p>
+      </form>
+      <p class="auth-back"><a href="/">← Kembali ke halaman utama</a></p>
+    </div>
+  </section>
+</main>
+<script src="/static/webapp/platform.js" defer></script>
+
+
+</body>
+</html>

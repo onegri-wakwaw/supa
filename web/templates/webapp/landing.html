@@ -1,0 +1,151 @@
+{% load static %}
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="SUPA — platform operasional multi-tenant untuk budidaya dan jaringan usaha jamur tiram.">
+  <title>SUPA — Platform Operasional Multi-Tenant</title>
+  <link rel="stylesheet" href="{% static 'webapp/app.css' %}">
+</head>
+<body class="lp-body">
+<a class="skip-link" href="#lp-main">Lewati ke konten utama</a>
+<header class="lp-nav">
+  <a class="brand lp-brand" href="{% url 'home' %}"><span class="brand-mark">S</span><span>SUPA</span></a>
+  <nav class="lp-links" aria-label="Navigasi halaman">
+    <a href="#kapabilitas">Kapabilitas</a>
+    <a href="#arsitektur">Arsitektur</a>
+    <a href="#fitur">Fitur</a>
+  </nav>
+  <div class="lp-actions"><a class="button button-secondary" href="{% url 'webapp:register' %}">Daftar Tenant</a><a class="button button-primary lp-nav-cta" href="{% url 'webapp:login' %}">Masuk Platform</a></div>
+</header>
+
+<main id="lp-main">
+  <section class="lp-hero">
+    <div class="lp-hero-copy">
+      <p class="eyebrow">PLATFORM OPERASIONAL MULTI-TENANT</p>
+      <h1>Satu platform untuk operasional yang <span>terhubung, aman, dan terukur.</span></h1>
+      <p class="lp-lead">SUPA menyatukan pengelolaan tenant, identitas perangkat, dan visibilitas operasional dalam satu fondasi yang siap tumbuh bersama jaringan usaha Anda.</p>
+      <div class="lp-actions">
+        <a class="button button-primary" href="{% url 'webapp:register' %}">Daftar Tenant <span>→</span></a>
+        <a class="button button-secondary" href="#kapabilitas">Jelajahi kapabilitas</a>
+      </div>
+      <ul class="lp-points" aria-label="Nilai utama">
+        <li>Isolasi tenant berlapis</li>
+        <li>Registry perangkat &amp; sertifikat</li>
+        <li>Audit yang dapat ditelusuri</li>
+      </ul>
+    </div>
+    <div class="lp-hero-visual" aria-hidden="true">
+      <div class="lp-mock">
+        <div class="lp-mock-bar"><span></span><span></span><span></span></div>
+        <div class="lp-mock-body">
+          <div class="lp-mock-side"><i></i><i></i><i></i><i></i></div>
+          <div class="lp-mock-main">
+            <div class="lp-mock-stat"><b>12</b><small>Tenant</small></div>
+            <div class="lp-mock-stat"><b>48</b><small>Device</small></div>
+            <div class="lp-mock-stat"><b>99.9%</b><small>Uptime</small></div>
+            <div class="lp-mock-chart"><span style="height:38%"></span><span style="height:62%"></span><span style="height:48%"></span><span style="height:78%"></span><span style="height:58%"></span><span style="height:88%"></span><span style="height:70%"></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="lp-float-card"><span class="dot"></span> Perangkat terverifikasi mTLS</div>
+    </div>
+  </section>
+
+  <section class="lp-strip" aria-label="Pilar platform">
+    <div><strong>Multi-tenant</strong><span>Isolasi data &amp; otorisasi</span></div>
+    <div><strong>Device Identity</strong><span>Enrollment &amp; sertifikat</span></div>
+    <div><strong>Auditability</strong><span>Jejak tindakan sensitif</span></div>
+    <div><strong>Modular</strong><span>Fondasi yang dapat diperluas</span></div>
+  </section>
+
+  <section class="lp-section" id="kapabilitas">
+    <div class="lp-section-head">
+      <p class="eyebrow">KAPABILITAS</p>
+      <h2>Fondasi yang benar-benar tersedia hari ini</h2>
+      <p class="lp-lead">Kami membedakan apa yang sudah berjalan di platform dengan arah pengembangan berikutnya.</p>
+    </div>
+    <div class="lp-grid">
+      <article class="lp-card">
+        <span class="lp-badge available">Tersedia</span>
+        <h3>Platform multi-tenant</h3>
+        <p>Registri tenant, keanggotaan, peran platform, dan isolasi data melalui PostgreSQL RLS dan otorisasi aplikasi.</p>
+      </article>
+      <article class="lp-card">
+        <span class="lp-badge available">Tersedia</span>
+        <h3>Manajemen tenant</h3>
+        <p>Siklus hidup tenant dari pending, aktivasi, suspend, hingga penutupan, dengan pencatatan audit.</p>
+      </article>
+      <article class="lp-card">
+        <span class="lp-badge available">Tersedia</span>
+        <h3>Integrasi IoT &amp; perangkat</h3>
+        <p>Registry perangkat, assignment tenant, enrollment authorization, penerbitan sertifikat, dan verifikasi mTLS.</p>
+      </article>
+      <article class="lp-card">
+        <span class="lp-badge available">Tersedia</span>
+        <h3>Visibilitas operasional</h3>
+        <p>Ringkasan status tenant, perangkat, kredensial, issuance, dan audit event di satu konsol administrator.</p>
+      </article>
+      <article class="lp-card">
+        <span class="lp-badge roadmap">Roadmap</span>
+        <h3>Modul bisnis modular</h3>
+        <p>Produksi, persediaan, penjualan, dan modul operasional lain sebagai kapabilitas yang dapat diaktifkan per tenant.</p>
+      </article>
+      <article class="lp-card">
+        <span class="lp-badge roadmap">Roadmap</span>
+        <h3>Portal mitra</h3>
+        <p>Pengalaman khusus buyer dan supplier dengan batas akses berbasis relasi bisnis.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="lp-section lp-arch" id="arsitektur">
+    <div class="lp-section-head">
+      <p class="eyebrow">ARSITEKTUR</p>
+      <h2>Ekosistem yang tersusun dan terpisah dengan jelas</h2>
+    </div>
+    <div class="lp-arch-diagram" aria-hidden="true">
+      <div class="lp-arch-row"><span class="chip">Web &amp; Admin Portal</span></div>
+      <div class="lp-arch-arrow">↓ HTTPS</div>
+      <div class="lp-arch-row"><span class="chip strong">Django Modular Monolith</span><span class="chip">PostgreSQL + RLS</span><span class="chip">Audit</span></div>
+      <div class="lp-arch-arrow">↓ mTLS / MQTT</div>
+      <div class="lp-arch-row"><span class="chip">Device Registry</span><span class="chip">Certificate Lifecycle</span><span class="chip">IoT Devices</span></div>
+    </div>
+    <p class="lp-note">API dan lapisan layanan tetap menjadi satu-satunya jalur perubahan data. Antarmuka tidak pernah memuat logika bisnis sendiri.</p>
+  </section>
+
+  <section class="lp-section" id="fitur">
+    <div class="lp-section-head">
+      <p class="eyebrow">FITUR</p>
+      <h2>Dirancang untuk operator, bukan sekadar demo</h2>
+    </div>
+    <div class="lp-feature-row">
+      <div class="lp-feature-art"><div class="lp-art-panel"><i></i><i></i><i></i></div></div>
+      <div class="lp-feature-copy"><h3>Konsol Platform Admin</h3><p>Kelola tenant, perangkat, enrollment, kredensial, dan audit dari satu tempat. Setiap tindakan sensitif melewati otorisasi backend.</p></div>
+    </div>
+    <div class="lp-feature-row reverse">
+      <div class="lp-feature-copy"><h3>Identitas perangkat yang tepercaya</h3><p>Registry perangkat, assignment tenant, dan siklus kredensial sertifikat yang terpisah dari identitas manusia dan terlindungi mTLS.</p></div>
+      <div class="lp-feature-art"><div class="lp-art-ring"><span>mTLS</span></div></div>
+    </div>
+    <div class="lp-feature-row">
+      <div class="lp-feature-art"><div class="lp-art-lines"><span></span><span></span><span></span><span></span></div></div>
+      <div class="lp-feature-copy"><h3>Terukur dan dapat ditelusuri</h3><p>Ringkasan operasional diambil dari data aktual, sementara audit event merekam aktor, tindakan, dan target untuk tindakan penting.</p></div>
+    </div>
+  </section>
+
+  <section class="lp-cta">
+    <div><h2>Siap memulai?</h2><p>Masuk ke platform untuk mengelola tenant dan perangkat Anda.</p></div>
+    <a class="button button-primary" href="{% url 'webapp:login' %}">Masuk ke Platform <span>→</span></a>
+  </section>
+</main>
+
+<footer class="lp-footer">
+  <div class="lp-footer-brand"><span class="brand-mark">S</span><span>SUPA<small>Platform operasional jamur tiram</small></span></div>
+  <div class="lp-footer-links"><a href="#kapabilitas">Kapabilitas</a><a href="#arsitektur">Arsitektur</a><a href="{% url 'webapp:register' %}">Daftar tenant</a><a href="{% url 'webapp:login' %}">Masuk</a></div>
+  <p>© {% now "Y" %} SUPA. Semua akses divalidasi oleh server.</p>
+</footer>
+<script src="{% static 'webapp/platform.js' %}" defer></script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+{% extends "webapp/platform/base.html" %}
+{% block title %}Enrollment & Issuance · SUPA{% endblock %}
+{% block breadcrumb %}Enrollment &amp; Issuance{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">ENROLLMENT &amp; ISSUANCE</p><h1>Enrollment &amp; Issuance</h1><p class="muted">Authorization berlaku 15 menit dan token hanya ditampilkan sekali. Issuance dilakukan oleh worker resmi, bukan oleh halaman ini.</p></div>
+</div>
+
+<section class="panel">
+  <div class="panel-head"><h2>Perangkat eligible</h2><small class="muted">Lifecycle pending/provisioning/active dengan assignment aktif.</small></div>
+  <div class="data-table-wrap">
+    <table class="data-table"><thead><tr><th>Device</th><th>Tenant</th><th>Lifecycle</th><th></th></tr></thead><tbody>
+    {% for item in eligible %}
+      <tr><td><a href="{% url 'webapp:platform-device-detail' item.device.id %}"><strong>{{ item.device.device_identifier }}</strong></a></td>
+        <td>{{ item.tenant.name }}</td>
+        <td><span class="status-pill status-{{ item.device.lifecycle_status }}">{{ item.device.get_lifecycle_status_display }}</span></td>
+        <td><form method="post" action="{% url 'webapp:platform-enrollment-create' %}" data-confirm="Buat enrollment authorization untuk {{ item.device.device_identifier }}?">{% csrf_token %}<input type="hidden" name="tenant_id" value="{{ item.tenant.id }}"><input type="hidden" name="device_id" value="{{ item.device.id }}"><button class="button button-primary" type="submit">Buat authorization</button></form></td></tr>
+    {% empty %}<tr><td colspan="4" class="empty-row">Tidak ada perangkat eligible. Daftarkan perangkat aktif terlebih dahulu.</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</section>
+
+<div class="two-column">
+  <section class="panel">
+    <div class="panel-head"><h2>Authorization terbaru</h2></div>
+    <div class="data-table-wrap">
+      <table class="data-table"><thead><tr><th>Device</th><th>Kedaluwarsa</th><th>Status</th></tr></thead><tbody>
+      {% for item in authorizations %}
+        <tr><td>{{ item.auth.device.device_identifier }}<small>{{ item.tenant.name }}</small></td>
+          <td data-countdown="{{ item.auth.expires_at|date:'c' }}">{{ item.auth.expires_at|date:"d M Y H:i" }}</td>
+          <td>{% if item.auth.consumed_at %}<span class="status-pill status-closed">Terpakai</span>{% else %}<span class="status-pill status-pending">Aktif</span>{% endif %}</td></tr>
+      {% empty %}<tr><td colspan="3" class="empty-row">Belum ada authorization.</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Issuance intent</h2></div>
+    <div class="data-table-wrap">
+      <table class="data-table"><thead><tr><th>Device</th><th>Status</th><th>Dibuat</th></tr></thead><tbody>
+      {% for item in intents %}
+        <tr><td>{{ item.intent.device.device_identifier }}<small>{{ item.tenant.name }}</small></td><td><span class="status-pill">{{ item.intent.get_status_display }}</span></td><td>{{ item.intent.created_at|date:"d M Y H:i" }}</td></tr>
+      {% empty %}<tr><td colspan="3" class="empty-row">Belum ada issuance intent.</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+  </section>
+</div>
+{% endblock %}
