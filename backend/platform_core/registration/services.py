@@ -4,7 +4,8 @@ from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
 from django.core import signing
 from django.core.exceptions import ValidationError
-from django.core.mail import send_mail
+from django.core.mail import EmailMultiAlternatives
+from django.utils.html import format_html
 from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
@@ -85,11 +86,8 @@ def submit_registration(
         request=request,
         metadata={"business_name": business_name},
     )
-    token = _verification_token(application)
-    verify_path = reverse(
-        "webapp:registration-verify",
-        kwargs={"application_id": application.pk, "token": token},
-    )
+    token = signing.TimestampSigner(salt=_TOKEN_SALT).sign(str(application.pk))
+    verify_path = reverse("webapp:registration-verify-short", kwargs={"token": token})
     url = (
         f"{settings.SUPA_PUBLIC_BASE_URL}{verify_path}"
         if settings.SUPA_PUBLIC_BASE_URL
@@ -115,21 +113,37 @@ def submit_registration(
 
 
 @transaction.atomic
-def verify_registration_email(*, application_id, token):
-    try:
-        payload = signing.loads(token, salt=_TOKEN_SALT, max_age=_TOKEN_MAX_AGE)
-    except signing.SignatureExpired as exc:
-        raise ValidationError("Tautan verifikasi telah kedaluwarsa.") from exc
-    except signing.BadSignature as exc:
-        raise ValidationError("Tautan verifikasi tidak valid.") from exc
-    if payload.get("application_id") != str(application_id):
-        raise ValidationError("Tautan verifikasi tidak valid.")
+def verify_registration_email(*, token, application_id=None):
+    if application_id is None:
+        try:
+            signed_application_id = signing.TimestampSigner(salt=_TOKEN_SALT).unsign(
+                token, max_age=_TOKEN_MAX_AGE
+            )
+        except signing.SignatureExpired as exc:
+            raise ValidationError("Tautan verifikasi telah kedaluwarsa.") from exc
+        except signing.BadSignature as exc:
+            raise ValidationError("Tautan verifikasi tidak valid.") from exc
+        application_id = signed_application_id
+    else:
+        # Retain support for verification emails sent before the short-link change.
+        try:
+            payload = signing.loads(token, salt=_TOKEN_SALT, max_age=_TOKEN_MAX_AGE)
+        except signing.SignatureExpired as exc:
+            raise ValidationError("Tautan verifikasi telah kedaluwarsa.") from exc
+        except signing.BadSignature as exc:
+            raise ValidationError("Tautan verifikasi tidak valid.") from exc
+        if payload.get("application_id") != str(application_id):
+            raise ValidationError("Tautan verifikasi tidak valid.")
 
-    application = (
-        TenantRegistrationApplication.objects.select_for_update()
-        .select_related("applicant")
-        .get(pk=application_id)
-    )
+    try:
+        application = (
+            TenantRegistrationApplication.objects.select_for_update()
+            .select_related("applicant")
+            .get(pk=application_id)
+        )
+    except (ValueError, TypeError) as exc:
+        raise ValidationError("Tautan verifikasi tidak valid.") from exc
+
     if application.status == RegistrationStatus.PENDING_REVIEW:
         return application
     if application.status != RegistrationStatus.PENDING_VERIFICATION:
@@ -142,7 +156,6 @@ def verify_registration_email(*, application_id, token):
     application.save(update_fields=("status", "verified_at"))
     _event(application, "registration.email_verified")
     return application
-
 
 @transaction.atomic
 def approve_registration(*, application_id, actor, request=None):
