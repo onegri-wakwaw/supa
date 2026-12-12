@@ -1,0 +1,38 @@
+{% extends "webapp/platform/base.html" %}
+{% block title %}Permohonan tenant · SUPA{% endblock %}
+{% block breadcrumb %}Permohonan tenant{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">REGISTRATION REVIEW</p><h1>Permohonan tenant</h1><p class="muted">Tinjau data usaha dan riwayat pendaftaran. Hanya email terverifikasi yang dapat disetujui atau ditolak.</p></div>
+</div>
+<div class="data-table-wrap">
+  <table class="data-table">
+    <thead><tr><th>Usaha</th><th>Pemohon</th><th>Jenis usaha</th><th>Diajukan</th><th>Status</th><th>Riwayat</th><th>Keputusan</th></tr></thead>
+    <tbody>
+    {% for application in page_obj %}
+      <tr>
+        <td><strong>{{ application.business_name }}</strong><small>{{ application.contact_phone|default:"—" }}</small></td>
+        <td>{{ application.applicant.first_name }}<small>{{ application.applicant.email }}</small></td>
+        <td>{{ application.business_type }}</td>
+        <td>{{ application.created_at|date:"d M Y H:i" }}</td>
+        <td><span class="status-pill status-{{ application.status }}">{{ application.get_status_display }}</span></td>
+        <td>{% for event in application.events.all %}<small>{{ event.action }} · {{ event.occurred_at|date:"d M H:i" }}</small>{% empty %}<small>Belum ada riwayat.</small>{% endfor %}</td>
+        <td>
+          {% if application.status == "pending_review" %}
+            <form method="post" action="{% url 'webapp:platform-registration-approve' application.id %}">{% csrf_token %}<button class="button button-primary" type="submit">Setujui</button></form>
+            <form method="post" action="{% url 'webapp:platform-registration-reject' application.id %}" class="registration-reject">{% csrf_token %}<label class="sr-only" for="reason-{{ application.id }}">Alasan penolakan</label><input id="reason-{{ application.id }}" name="reason" required maxlength="2000" placeholder="Alasan penolakan"><button class="button button-secondary" type="submit">Tolak</button></form>
+          {% elif application.tenant %}
+            <a class="text-link" href="{% url 'webapp:platform-tenant-detail' application.tenant.id %}">Buka tenant →</a>
+          {% else %}
+            <span class="muted">Menunggu verifikasi pemohon</span>
+          {% endif %}
+        </td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="7" class="empty-row">Belum ada permohonan tenant.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% include "webapp/platform/_pagination.html" %}
+{% endblock %}
