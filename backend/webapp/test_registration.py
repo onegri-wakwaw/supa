@@ -56,7 +56,7 @@ def test_registration_email_delivery_failure_returns_503_and_rolls_back(
         raise OSError("SMTP server is unavailable")
 
     monkeypatch.setattr(
-        "platform_core.registration.services.send_mail", fail_to_send_email
+        "platform_core.registration.services.EmailMultiAlternatives.send", fail_to_send_email
     )
     response = client.post(reverse("webapp:register"), {
         "owner_name": "Pemilik",
