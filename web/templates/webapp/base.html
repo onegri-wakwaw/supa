@@ -4,16 +4,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <title>{% block title %}SUPA{% endblock %}</title>
+  {% include "webapp/_theme_init.html" %}
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{% static 'webapp/app.css' %}">
   {% block extra_head %}{% endblock %}
 </head>
-<body>
+<body class="bg-canvas text-text antialiased">
 <a class="skip-link" href="#main-content">Lewati ke konten utama</a>
 {% if request.user.is_authenticated %}
 <div class="app-shell" id="app-shell">
-  <aside class="sidebar" id="app-sidebar">
+  <aside class="dock" id="app-sidebar">
     <div class="sidebar-top">
       <a class="brand" href="{% url 'webapp:dashboard' %}">
         <span class="brand-mark">S</span><span>SUPA<small>Workspace</small></span>
@@ -23,48 +27,49 @@
     <div class="workspace-label">WORKSPACE</div>
     {% if current_tenant %}
       <div class="workspace-card">
-        <span class="workspace-avatar">{{ current_tenant.name|first|upper }}</span>
+        <span class="workspace-avatar" aria-hidden="true">{{ current_tenant.name|first|upper }}</span>
         <span class="workspace-name">{{ current_tenant.name }}<small>{{ current_membership.get_role_display|default:"Platform access" }}</small></span>
       </div>
     {% else %}
-      <a class="workspace-card workspace-empty" href="{% url 'webapp:switch-tenant' %}">Pilih workspace <span>›</span></a>
+      <a class="workspace-card workspace-empty" href="{% url 'webapp:switch-tenant' %}">Pilih workspace <span aria-hidden="true">›</span></a>
     {% endif %}
     <nav class="primary-nav" aria-label="Navigasi utama">
-      <a href="{% url 'webapp:dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}"><span>⌂</span> Ringkasan</a>
+      <a href="{% url 'webapp:dashboard' %}" aria-label="Ringkasan" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}"{% if request.resolver_match.url_name == 'dashboard' %} aria-current="page"{% endif %}><span aria-hidden="true">⌂</span><span class="nav-text">Ringkasan</span></a>
       {% for item in module_navigation %}
-        <a href="{{ item.url }}"><span>▦</span> {{ item.label }}</a>
+        <a href="{{ item.url }}" aria-label="{{ item.label }}"><span aria-hidden="true">▦</span><span class="nav-text">{{ item.label }}</span></a>
       {% endfor %}
       {% if current_tenant %}
-        <a href="{% url 'webapp:tenant-settings' %}" class="{% if request.resolver_match.url_name == 'tenant-settings' %}active{% endif %}"><span>⚙</span> Pengaturan</a>
+        <a href="{% url 'webapp:tenant-settings' %}" aria-label="Pengaturan" class="{% if request.resolver_match.url_name == 'tenant-settings' %}active{% endif %}"{% if request.resolver_match.url_name == 'tenant-settings' %} aria-current="page"{% endif %}><span aria-hidden="true">⚙</span><span class="nav-text">Pengaturan</span></a>
       {% endif %}
       {% if is_platform_admin %}
-        <div class="nav-divider"></div>
+        <div class="nav-divider" aria-hidden="true"></div>
         <div class="workspace-label">PLATFORM</div>
-        <a href="{% url 'webapp:platform-console' %}" class="{% if request.resolver_match.url_name == 'platform-console' %}active{% endif %}"><span>◇</span> Platform Admin</a>
+        <a href="{% url 'webapp:platform-console' %}" aria-label="Platform Admin" class="{% if request.resolver_match.url_name == 'platform-console' %}active{% endif %}"{% if request.resolver_match.url_name == 'platform-console' %} aria-current="page"{% endif %}><span aria-hidden="true">◇</span><span class="nav-text">Platform Admin</span></a>
       {% endif %}
     </nav>
     <div class="sidebar-bottom">
-      <a href="{% url 'webapp:switch-tenant' %}">⇄ Ganti workspace</a>
+      <a href="{% url 'webapp:switch-tenant' %}"><span aria-hidden="true">⇄</span> Ganti workspace</a>
       {% if current_tenant %}
-      <form method="post" action="{% url 'webapp:clear-tenant' %}">{% csrf_token %}<button class="nav-button" type="submit">Lepas workspace</button></form>
+      <form method="post" action="{% url 'webapp:clear-tenant' %}">{% csrf_token %}<button class="nav-button" type="submit"><span aria-hidden="true">↗</span> Lepas workspace</button></form>
       {% endif %}
     </div>
   </aside>
-  <main class="main-panel" id="main-content" tabindex="-1">
+  <div class="main-panel">
     <header class="topbar">
-      <div class="breadcrumb"><span>SUPA</span><b>/</b>{% block breadcrumb %}Workspace{% endblock %}</div>
+      <div class="breadcrumb"><span>SUPA</span><b aria-hidden="true">/</b>{% block breadcrumb %}Workspace{% endblock %}</div>
       <div class="account-menu">
-        <span class="account-avatar">{{ request.user.email|first|upper }}</span>
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Aktifkan tema gelap" aria-pressed="false">◐</button>
+        <span class="account-avatar" aria-hidden="true">{{ request.user.email|first|upper }}</span>
         <span class="account-email">{{ request.user.email }}</span>
         <form method="post" action="{% url 'webapp:logout' %}">{% csrf_token %}<button class="text-button" type="submit">Keluar</button></form>
       </div>
     </header>
-    <section class="page-content">
+    <main class="page-content" id="main-content" tabindex="-1">
       {% if messages %}<div class="message-stack" aria-live="polite">{% for message in messages %}<div class="message {{ message.tags }}">{{ message }}</div>{% endfor %}</div>{% endif %}
       {% block content %}{% endblock %}
-    </section>
+    </main>
     <footer class="page-footer">SUPA · Platform operasional budidaya jamur tiram</footer>
-  </main>
+  </div>
 </div>
 <script src="{% static 'webapp/platform.js' %}" defer></script>
 {% else %}

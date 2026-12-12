@@ -2,7 +2,7 @@
 {% load static %}
 {% block title %}Masuk · SUPA{% endblock %}
 {% block auth_content %}
-<main class="auth-layout">
+<main class="auth-layout" id="main-content" tabindex="-1">
   <section class="auth-brand">
     <a class="brand brand-light" href="{% url 'home' %}"><span class="brand-mark">S</span><span>SUPA<small>Platform</small></span></a>
     <div class="auth-brand-copy">
@@ -14,6 +14,7 @@
     <span class="auth-footnote">SUPA · Multi-tenant operations platform</span>
   </section>
   <section class="auth-form-side">
+    <button class="theme-toggle auth-theme-toggle" type="button" data-theme-toggle aria-label="Aktifkan tema gelap" aria-pressed="false">◐</button>
     <div class="auth-form-wrap">
       <div class="auth-mobile-brand"><a class="brand" href="{% url 'home' %}"><span class="brand-mark">S</span><span>SUPA</span></a></div>
       <form class="auth-card" method="post" novalidate data-login-form>

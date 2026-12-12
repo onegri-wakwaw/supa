@@ -4,9 +4,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <meta name="description" content="SUPA — platform operasional multi-tenant untuk budidaya dan jaringan usaha jamur tiram.">
   <title>SUPA — Platform Operasional Multi-Tenant</title>
+  {% include "webapp/_theme_init.html" %}
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{% static 'webapp/app.css' %}">
 </head>
 <body class="lp-body">
@@ -17,8 +21,12 @@
     <a href="#kapabilitas">Kapabilitas</a>
     <a href="#arsitektur">Arsitektur</a>
     <a href="#fitur">Fitur</a>
+    <a href="{% url 'webapp:platform-console' %}">Platform Admin</a>
   </nav>
-  <a class="button button-primary lp-nav-cta" href="{% url 'webapp:login' %}">Masuk Platform</a>
+  <div class="lp-nav-actions">
+    <button class="theme-toggle" type="button" data-theme-toggle aria-label="Aktifkan tema gelap" aria-pressed="false">◐</button>
+    <a class="button button-primary lp-nav-cta" href="{% url 'webapp:login' %}">Masuk Platform</a>
+  </div>
 </header>
 
 <main id="lp-main">
@@ -29,6 +37,7 @@
       <p class="lp-lead">SUPA menyatukan pengelolaan tenant, identitas perangkat, dan visibilitas operasional dalam satu fondasi yang siap tumbuh bersama jaringan usaha Anda.</p>
       <div class="lp-actions">
         <a class="button button-primary" href="{% url 'webapp:login' %}">Masuk ke Platform <span>→</span></a>
+    <a class="button button-secondary" href="{% url 'webapp:platform-tenant-new' %}">Buat tenant baru</a>
         <a class="button button-secondary" href="#kapabilitas">Jelajahi kapabilitas</a>
       </div>
       <ul class="lp-points" aria-label="Nilai utama">
@@ -76,7 +85,7 @@
       <article class="lp-card">
         <span class="lp-badge available">Tersedia</span>
         <h3>Manajemen tenant</h3>
-        <p>Siklus hidup tenant dari pending, aktivasi, suspend, hingga penutupan, dengan pencatatan audit.</p>
+        <p>Siklus hidup tenant dari pending, aktivasi, suspend, hingga penutupan, dengan pencatatan audit. Tenant baru didaftarkan melalui Platform Admin.</p>
       </article>
       <article class="lp-card">
         <span class="lp-badge available">Tersedia</span>
@@ -136,8 +145,9 @@
   </section>
 
   <section class="lp-cta">
-    <div><h2>Siap memulai?</h2><p>Masuk ke platform untuk mengelola tenant dan perangkat Anda.</p></div>
+    <div><h2>Siap memulai?</h2><p>Masuk ke platform untuk mengelola tenant dan perangkat Anda. Tenant baru didaftarkan melalui Platform Admin.</p></div>
     <a class="button button-primary" href="{% url 'webapp:login' %}">Masuk ke Platform <span>→</span></a>
+    <a class="button button-secondary" href="{% url 'webapp:platform-tenant-new' %}">Buat tenant baru</a>
   </section>
 </main>
 

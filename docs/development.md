@@ -4,17 +4,20 @@
 - Git
 - Python 3.12–3.14
 - Docker Engine with the Compose plugin
+- Node.js and npm for the build-time Tailwind CSS CLI (not a deployed runtime dependency)
 - Android Studio only when working on the Android client
 
 ## Bootstrap
 1. Copy `.env.example` to `.env`.
 2. Start local dependencies with `docker compose up -d` and load the environment in your shell: `set -a; . ./.env; set +a`.
-3. Create a virtual environment and install backend tooling:
+3. Create a virtual environment and install backend tooling, then build the static Tailwind stylesheet:
 
    ```bash
    python -m venv .venv
    . .venv/bin/activate
    python -m pip install -e ".[dev]"
+   npm --prefix web ci
+   npm --prefix web run build:css
    ```
 
 4. Run schema migrations with the trusted local database owner account. The application should use the restricted runtime account, not the owner:

@@ -2,6 +2,25 @@
 (function () {
   "use strict";
 
+  // Theme choice is shared across the public, login, tenant, and platform pages.
+  document.querySelectorAll("[data-theme-toggle]").forEach(function (button) {
+    function syncThemeControl() {
+      var isDark = document.documentElement.dataset.theme === "dark";
+      button.setAttribute("aria-pressed", isDark ? "true" : "false");
+      button.setAttribute("aria-label", isDark ? "Aktifkan tema terang" : "Aktifkan tema gelap");
+      button.textContent = isDark ? "☀" : "☾";
+    }
+    syncThemeControl();
+    button.addEventListener("click", function () {
+      var isDark = document.documentElement.dataset.theme !== "dark";
+      document.documentElement.dataset.theme = isDark ? "dark" : "light";
+      try {
+        window.localStorage.setItem("supa-theme", isDark ? "dark" : "light");
+      } catch (error) {}
+      syncThemeControl();
+    });
+  });
+
   // Collapsible sidebar (desktop). Preference stored locally; non-sensitive.
   var shell = document.getElementById("app-shell");
   var toggle = document.querySelector("[data-sidebar-toggle]");

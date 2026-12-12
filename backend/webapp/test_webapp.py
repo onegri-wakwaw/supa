@@ -193,3 +193,31 @@ def test_web_presentation_assets_are_loaded_from_root_web_tree():
     stylesheet = finders.find("webapp/app.css")
     assert stylesheet is not None
     assert "/web/static/webapp/app.css" in stylesheet.replace("\\", "/")
+
+
+@pytest.mark.django_db
+def test_workspace_layout_exposes_persisted_theme_control(client, user, tenant, active_member):
+    client.force_login(user)
+    session = client.session
+    session["supa_tenant_slug"] = tenant.slug
+    session.save()
+
+    response = client.get(reverse("webapp:dashboard"))
+
+    assert response.status_code == 200
+    assert 'data-theme-toggle' in response.content.decode()
+    assert 'id="main-content"' in response.content.decode()
+
+
+def test_lumafold_styles_define_semantic_light_and_dark_tokens():
+    from pathlib import Path
+
+    from django.contrib.staticfiles import finders
+
+    stylesheet = finders.find("webapp/app.css")
+    assert stylesheet is not None
+    css = Path(stylesheet).read_text(encoding="utf-8")
+    assert "#F3F0E8" in css
+    assert "#111519" in css
+    assert ".bg-canvas" in css
+    assert "background-color: var(--canvas)" in css

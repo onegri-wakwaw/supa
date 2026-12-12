@@ -8,7 +8,7 @@
     <h1>Dashboard</h1>
     <p class="muted">Selamat datang di {{ current_tenant.name }}. Pantau kesiapan workspace dan aktivitas terbaru dalam satu tampilan.</p>
   </div>
-  <span class="status-pill status-{{ current_tenant.status }}">{{ current_tenant.get_status_display }}</span>
+  <span class="signal-chip" data-signal="{{ current_tenant.status }}">{{ current_tenant.get_status_display }}</span>
 </div>
 
 <section class="metric-grid" aria-label="Ringkasan workspace">
@@ -38,7 +38,10 @@
       <a class="button button-primary" href="{% url 'webapp:tenant-settings' %}">Buka pengaturan</a>
     {% endif %}
   </div>
-  <ol class="setup-list">
+  <div class="progress-seam" role="img" aria-label="Progres penyiapan: {{ setup_checklist.completed_count }} dari {{ setup_checklist.total }} langkah selesai">
+    {% for item in setup_checklist.items %}<span class="step{% if item.done %} done{% elif forloop.counter == setup_checklist.completed_count|add:1 %} current{% endif %}" aria-hidden="true"></span>{% endfor %}
+  </div>
+  <ol class="setup-list" aria-label="Progres penyiapan">
     {% for item in setup_checklist.items %}
     <li class="setup-item{% if item.done %} is-done{% endif %}">
       <span class="setup-step" aria-hidden="true">{% if item.done %}✓{% else %}{{ item.step }}{% endif %}</span>
@@ -62,7 +65,7 @@
     <div class="module-list">
       {% for entitlement in enabled_modules %}
       <article class="module-row">
-        <div class="module-icon">{{ entitlement.module.name|first|upper }}</div>
+        <div class="module-icon" aria-hidden="true">{{ entitlement.module.name|first|upper }}</div>
         <div class="module-row-body">
           <div class="module-row-title"><h3>{{ entitlement.module.name }}</h3><span class="module-version">v{{ entitlement.module.version }}</span></div>
           <p>{{ entitlement.module.description|default:"Modul operasional workspace." }}</p>
@@ -72,14 +75,14 @@
     </div>
     {% else %}
     <div class="empty-state">
-      <div class="empty-icon">▦</div>
+      <div class="empty-icon" aria-hidden="true">▦</div>
       <h3>Belum ada modul aktif</h3>
       <p>Modul yang diaktifkan oleh administrator platform akan muncul di sini.</p>
     </div>
     {% endif %}
   </section>
 
-  <aside class="panel" aria-labelledby="quick-title">
+  <aside class="context-panel" aria-labelledby="quick-title">
     <div class="panel-head">
       <div><h2 id="quick-title">Aksi cepat</h2><small>Jalan pintas workspace.</small></div>
     </div>
@@ -100,7 +103,7 @@
   <div class="panel-head">
     <div><h2 id="activity-title">Aktivitas terbaru</h2><small>Jejak audit tenant yang tercatat di platform.</small></div>
   </div>
-  <form class="activity-toolbar" method="get">
+  <form class="activity-toolbar" method="get" role="search">
     <label class="sr-only" for="activity-query">Cari aktivitas</label>
     <input id="activity-query" name="q" value="{{ activity_query }}" placeholder="Cari aksi, aktor, atau sumber daya" type="search">
     <button class="button button-secondary" type="submit">Filter</button>

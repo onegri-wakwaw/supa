@@ -18,6 +18,9 @@ staticfiles/
 media/
 backend/db.sqlite3
 
+# Web tooling
+node_modules/
+
 # Android / Gradle
 .gradle/
 **/build/

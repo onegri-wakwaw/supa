@@ -2,7 +2,7 @@
 
 ## Scope delivered
 
-M3 adds a server-rendered Django web application without a Node.js frontend runtime or build toolchain.
+M3 adds a server-rendered Django web application. The original styling-only Bootstrap setup has since been migrated to a build-time Tailwind CSS toolchain under ADR-022; Node.js is not a runtime dependency.
 
 ### Authentication shell
 - Django session authentication provides the web login/logout flow.
@@ -32,9 +32,9 @@ M3 adds a server-rendered Django web application without a Node.js frontend runt
 - No production workflow or business module is rebuilt as part of M3.
 
 ### Desktop/mobile presentation
-- Django Templates, Bootstrap 5.3 CSS, and a SUPA-owned static stylesheet.
-- Desktop uses a persistent sidebar and top workspace bar.
-- Small screens use a compact horizontal navigation and single-column content.
+- Django Templates, Tailwind CSS v4 CLI (build-only), and the LumaFold design system.
+- Desktop uses a navigation rail and command strip; tablet reflows the workspace grid; small screens use a compact bottom dock and stacked content.
+- Light/dark themes use semantic CSS variables; user choice is persisted and the initial default follows system preference.
 - Forms use semantic HTML, labels, POST, and CSRF tokens; the shell does not require JavaScript for core navigation.
 
 ## Routes
@@ -86,4 +86,4 @@ CI runs the existing platform-core tests and the webapp view tests. Coverage inc
 - The settings index is an extension point; module-specific settings pages belong to their owning modules.
 - The platform console is a read-only summary; privileged lifecycle actions remain in the existing platform services/API until a dedicated administration workflow is scoped.
 - Business modules, production lifecycle, and cultivation workflows are outside M3.
-- Bootstrap CSS is pinned to 5.3.3; production deployments should serve a locally vendored copy under static assets if external CDN availability is not acceptable.
+- The original M3 Bootstrap CSS baseline is superseded by ADR-022 and the LumaFold/Tailwind CSS v4 migration; Node.js is build-only, not required in production runtime.

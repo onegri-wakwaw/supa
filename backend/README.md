@@ -12,7 +12,7 @@ PostgreSQL RLS, a restricted runtime role, tenant-scoped audit/idempotency/outbo
 
 ## M3 — Server-rendered web application
 
-The web client is built with Django Templates and Django authentication/session handling. Bootstrap 5.3 CSS provides the base styles; the SUPA design system is layered in the app's own static stylesheet. There is no Node.js frontend toolchain or JavaScript build step.
+The web client uses Django Templates and Django authentication/session handling. Tailwind CSS v4 is compiled with the CLI from `web/` at build time; Node.js is not part of the deployed runtime. LumaFold tokens and component patterns are in `web/static/webapp/custom.css`, with `styles.css` as the Tailwind entry and `app.css` as generated static output. Bootstrap is not present in web assets or dependencies.
 
 - `/` redirects to login or the active workspace.
 - `/app/login/` and `/app/logout/` provide session authentication.
@@ -32,6 +32,8 @@ From the repository root:
 python -m venv .venv
 . .venv/bin/activate
 python -m pip install -e '.[dev]'
+npm --prefix web ci
+npm --prefix web run build:css
 python backend/manage.py migrate
 python backend/manage.py createsuperuser
 python backend/manage.py runserver

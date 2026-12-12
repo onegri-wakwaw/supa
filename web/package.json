@@ -1,0 +1,13 @@
+{
+  "name": "supa-web",
+  "private": true,
+  "description": "SUPA web presentation sources and Tailwind build",
+  "scripts": {
+    "build:css": "tailwindcss -i static/webapp/styles.css -o static/webapp/app.css",
+    "watch:css": "tailwindcss -i static/webapp/styles.css -o static/webapp/app.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "4.3.5",
+    "@tailwindcss/cli": "4.3.5"
+  }
+}
