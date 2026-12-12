@@ -2,16 +2,9 @@
 {% block title %}Ringkasan · SUPA{% endblock %}
 {% block breadcrumb %}Ringkasan{% endblock %}
 {% block content %}
-<div class="page-heading"><div><p class="eyebrow">WORKSPACE</p><h1>Selamat datang, {{ request.user.first_name|default:request.user.email }}.</h1><p class="muted">Ini adalah ruang kerja {{ current_tenant.name }}.</p></div><a class="button button-secondary" href="{% url 'webapp:switch-tenant' %}">Ganti workspace</a></div>
-<div class="welcome-panel"><div><span class="panel-kicker">WORKSPACE AKTIF</span><h2>{{ current_tenant.name }}</h2><p>Anda masuk sebagai {{ current_membership.get_role_display|default:"Administrator platform" }}.</p></div><div class="panel-symbol">S</div></div>
-<div class="section-heading"><div><h2>Modul tersedia</h2><p class="muted">Modul yang telah diaktifkan untuk workspace ini.</p></div></div>
-{% if enabled_modules %}
-<div class="module-grid">
-  {% for entitlement in enabled_modules %}
-  <article class="module-card"><div class="module-icon">{{ entitlement.module.name|first|upper }}</div><div><h3>{{ entitlement.module.name }}</h3><p>{{ entitlement.module.description|default:"Modul operasional workspace." }}</p><span class="module-version">v{{ entitlement.module.version }}</span></div></article>
-  {% endfor %}
-</div>
-{% else %}
-<div class="empty-state"><div class="empty-icon">▦</div><h3>Belum ada modul aktif</h3><p>Modul yang diaktifkan oleh administrator platform akan muncul di sini.</p></div>
-{% endif %}
+<div class="page-heading"><div><p class="text-uppercase text-secondary small mb-1">Workspace</p><h1 class="h2">Selamat datang, {{ request.user.first_name|default:request.user.email }}.</h1><p class="text-secondary">Ruang kerja {{ current_tenant.name }}.</p></div><a class="btn btn-outline-secondary" href="{% url 'webapp:switch-tenant' %}">Ganti workspace</a></div>
+<div class="row g-3 mb-4">{% for metric in dashboard_metrics %}<div class="col-12 col-md-4"><div class="card h-100"><div class="card-body"><div class="text-secondary small">{{ metric.label }}</div><div class="h2 mt-2 mb-0">{{ metric.value }}</div></div></div></div>{% endfor %}</div>
+{% if setup_checklist %}<section class="card mb-4"><div class="card-header fw-semibold">Kesiapan workspace · {{ setup_checklist.completed_count }} dari {{ setup_checklist.total }} langkah selesai</div><ol class="list-group list-group-numbered list-group-flush">{% for item in setup_checklist.items %}<li class="list-group-item d-flex justify-content-between"><span>{{ item.label }} <small class="text-secondary d-block">{{ item.detail }}</small></span>{% if item.done %}<span class="badge text-bg-success">Selesai</span>{% else %}<span class="badge text-bg-secondary">Belum</span>{% endif %}</li>{% endfor %}</ol></section>{% endif %}
+<section class="card mb-4"><div class="card-header fw-semibold">Modul tersedia</div><div class="card-body">{% if enabled_modules %}<div class="row g-3">{% for entitlement in enabled_modules %}<div class="col-12 col-md-6"><div class="border rounded p-3"><strong>{{ entitlement.module.name }}</strong><p class="text-secondary small mb-0">{{ entitlement.module.description|default:"Modul operasional workspace." }}</p></div></div>{% endfor %}</div>{% else %}<p class="text-secondary mb-0">Belum ada modul aktif. Modul akan muncul setelah diaktifkan oleh Platform Admin.</p>{% endif %}</div></section>
+<section class="card"><div class="card-header fw-semibold">Aktivitas terbaru</div><div class="card-body"><form method="get" class="d-flex gap-2 mb-3"><input class="form-control" name="q" value="{{ activity_query }}" placeholder="Cari aktivitas, aktor, atau sumber daya"><button class="btn btn-outline-success">Cari</button></form><div class="table-responsive"><table class="table table-sm"><thead><tr><th>Waktu</th><th>Aksi</th><th>Aktor</th><th>Sumber daya</th></tr></thead><tbody>{% for event in activity_page %}<tr><td>{{ event.occurred_at|date:"d M Y H:i" }}</td><td>{{ event.action }}</td><td>{{ event.actor.email|default:"Sistem" }}</td><td>{{ event.resource_type|default:"—" }}</td></tr>{% empty %}<tr><td colspan="4" class="text-secondary">Belum ada aktivitas.</td></tr>{% endfor %}</tbody></table></div></div></section>
 {% endblock %}
