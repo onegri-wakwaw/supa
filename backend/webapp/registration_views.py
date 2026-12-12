@@ -1,5 +1,9 @@
+import hashlib
+
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.contrib.auth.decorators import login_required
+from django.http import HttpResponseTooManyRequests
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_http_methods
 
@@ -10,13 +14,51 @@ from platform_core.registration.services import (
 )
 from .forms import TenantRegistrationForm
 
+_REGISTRATION_WINDOW_SECONDS = 60 * 60
+_IP_REGISTRATION_LIMIT = 10
+_EMAIL_REGISTRATION_LIMIT = 5
+
+
+def _increment_rate_limit(key):
+    if cache.add(key, 1, timeout=_REGISTRATION_WINDOW_SECONDS):
+        return 1
+    try:
+        return cache.incr(key)
+    except ValueError:
+        cache.add(key, 1, timeout=_REGISTRATION_WINDOW_SECONDS)
+        return 1
+
+
+def _registration_rate_limited(request, email):
+    ip = request.META.get("REMOTE_ADDR", "unknown")
+    ip_digest = hashlib.sha256(ip.encode("utf-8")).hexdigest()
+    if _increment_rate_limit(f"supa:registration:ip:{ip_digest}") > _IP_REGISTRATION_LIMIT:
+        return True
+    normalized_email = str(email or "").strip().lower()
+    if normalized_email:
+        email_digest = hashlib.sha256(normalized_email.encode("utf-8")).hexdigest()
+        if _increment_rate_limit(f"supa:registration:email:{email_digest}") > _EMAIL_REGISTRATION_LIMIT:
+            return True
+    return False
+
+
+def _registration_submitted(request):
+    return render(request, "webapp/registration_submitted.html")
+
 
 @require_http_methods(["GET", "POST"])
 def register(request):
     if request.user.is_authenticated:
         return redirect("webapp:dashboard")
     form = TenantRegistrationForm(request.POST or None)
+    if request.method == "POST":
+        posted_email = request.POST.get("email", "")
+        if _registration_rate_limited(request, posted_email):
+            form.add_error(None, "Terlalu banyak percobaan. Silakan coba kembali nanti.")
+            return render(request, "webapp/register.html", {"form": form}, status=429)
     if request.method == "POST" and form.is_valid():
+        if form.cleaned_data.get("website"):
+            return _registration_submitted(request)
         try:
             submit_registration(
                 email=form.cleaned_data["email"],
@@ -30,7 +72,7 @@ def register(request):
         except ValidationError as exc:
             form.add_error(None, exc)
         else:
-            return render(request, "webapp/registration_submitted.html")
+            return _registration_submitted(request)
     return render(request, "webapp/register.html", {"form": form})
 
 
