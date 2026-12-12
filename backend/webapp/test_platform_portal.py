@@ -80,3 +80,42 @@ def test_platform_admin_login_redirects_to_platform_console(client, platform_adm
     })
     assert response.status_code == 302
     assert response.url == reverse("webapp:platform-console")
+
+
+@pytest.mark.django_db
+def test_public_landing_uses_lunafold_without_bootstrap(client):
+    response = client.get(reverse("home"))
+    body = response.content.decode()
+    assert response.status_code == 200
+    assert 'href="/static/webapp/app.css"' in body
+    assert "bootstrap" not in body.lower()
+    assert "lp-hero" in body
+    assert "button-primary" in body
+
+
+@pytest.mark.django_db
+def test_platform_pages_use_shared_lunafold_layout(client, platform_admin, tenant):
+    client.force_login(platform_admin)
+    for url_name in ("platform-console", "platform-tenants"):
+        response = client.get(reverse(f"webapp:{url_name}"))
+        body = response.content.decode()
+        assert response.status_code == 200
+        assert 'href="/static/webapp/app.css"' in body
+        assert "bootstrap" not in body.lower()
+        assert "portal-shell" in body
+        assert "button-primary" in body or "button-secondary" in body
+
+
+def test_compiled_lunafold_stylesheet_contains_required_design_tokens_and_components():
+    from django.contrib.staticfiles import finders
+    from pathlib import Path
+
+    stylesheet = finders.find("webapp/app.css")
+    assert stylesheet is not None
+    css = Path(stylesheet).read_text(encoding="utf-8")
+    for selector in (
+        "--canvas", "--surface", "--accent", "--font-heading",
+        ".lp-hero", ".dock", ".metric-card", ".panel",
+        ".data-table", ".button-primary",
+    ):
+        assert selector in css
