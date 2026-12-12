@@ -38,6 +38,13 @@ def _require_platform_admin(actor):
         raise PermissionError("Only a platform administrator may perform this operation.")
 
 
+def _activate_registration_memberships(tenant):
+    Membership.objects.filter(
+        tenant=tenant, user__tenant_application__tenant=tenant,
+        status=MembershipStatus.INVITED,
+    ).update(status=MembershipStatus.ACTIVE)
+
+
 @transaction.atomic
 def approve_tenant(*, tenant_id, actor):
     _require_platform_admin(actor)
@@ -48,10 +55,7 @@ def approve_tenant(*, tenant_id, actor):
     tenant.status = TenantStatus.ACTIVE
     tenant.save(update_fields=("status", "updated_at"))
     with tenant_database_scope(tenant.id):
-        Membership.objects.filter(
-            tenant=tenant, user__tenant_application__tenant=tenant,
-            status=MembershipStatus.INVITED,
-        ).update(status=MembershipStatus.ACTIVE)
+        _activate_registration_memberships(tenant)
         record_audit_event(
             action="tenant.activated",
             actor=actor,
@@ -105,6 +109,8 @@ def transition_tenant_status(*, actor, tenant_id, target_status):
     tenant.status = target
     tenant.save(update_fields=("status", "updated_at"))
     with tenant_database_scope(tenant.id):
+        if target == TenantStatus.ACTIVE:
+            _activate_registration_memberships(tenant)
         record_audit_event(
             action=f"tenant.{target}",
             actor=actor,
