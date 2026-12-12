@@ -9,6 +9,7 @@ dependencies = [
   "drf-spectacular>=0.28,<1",
   "psycopg[binary]>=3.2,<4",
   "PyJWT[crypto]>=2.10,<3",
+  "python-dotenv>=1,<2",
   "redis>=5,<7",
 ]
 

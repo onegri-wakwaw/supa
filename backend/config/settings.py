@@ -1,7 +1,11 @@
 import os
 from pathlib import Path
 
+from config.environment import load_project_environment
+
 BASE_DIR = Path(__file__).resolve().parent.parent
+load_project_environment(BASE_DIR.parent)
+
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "unsafe-local-development-key-change-me")
 DEBUG = os.getenv("DJANGO_DEBUG", "false").lower() == "true"
 SUPA_PUBLIC_BASE_URL = os.getenv("SUPA_PUBLIC_BASE_URL", "").strip().rstrip("/")
