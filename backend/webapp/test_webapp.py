@@ -55,7 +55,9 @@ def test_login_and_dashboard_for_selected_tenant(client, user, tenant, active_me
 
     response = client.get(reverse("webapp:dashboard"))
     assert response.status_code == 200
-    assert "Jamur Sejahtera" in response.content.decode()
+    body = response.content.decode()
+    assert "Jamur Sejahtera" in body
+    assert 'href="/static/webapp/app.css"' in body
 
 
 @pytest.mark.django_db
