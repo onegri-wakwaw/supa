@@ -5,6 +5,16 @@ from platform_core.authorization import is_platform_admin
 from platform_core.models import TenantRole
 
 
+def _manifest_entries(manifest, key):
+    """Return only well-formed list entries from untrusted manifest metadata."""
+    if not isinstance(manifest, dict):
+        return ()
+    entries = manifest.get(key, ())
+    if not isinstance(entries, list):
+        return ()
+    return tuple(item for item in entries if isinstance(item, dict))
+
+
 def application_context(request):
     """Expose only tenant/module data already authorized and loaded by middleware."""
     tenant = getattr(request, "tenant", None)
@@ -13,24 +23,34 @@ def application_context(request):
 
     navigation = []
     for entitlement in modules:
-        manifest = entitlement.module.manifest or {}
-        for item in manifest.get("navigation", []):
-            if not isinstance(item, dict):
-                continue
+        module = getattr(entitlement, "module", None)
+        if module is None:
+            continue
+        for item in _manifest_entries(getattr(module, "manifest", None), "navigation"):
+            label = item.get("label")
+            url_name = item.get("url_name")
             allowed_roles = item.get("roles", [])
-            if not isinstance(allowed_roles, list):
+            if not isinstance(label, str) or not label.strip():
                 continue
-            if allowed_roles and (membership is None or membership.role not in allowed_roles):
+            if not isinstance(url_name, str) or not url_name.strip():
+                continue
+            if not isinstance(allowed_roles, list) or any(
+                not isinstance(role, str) for role in allowed_roles
+            ):
+                continue
+            if allowed_roles and (
+                membership is None or membership.role not in allowed_roles
+            ):
                 continue
             try:
-                url = reverse(item["url_name"])
-            except (KeyError, NoReverseMatch):
+                url = reverse(url_name)
+            except NoReverseMatch:
                 continue
             navigation.append(
                 {
-                    "label": str(item.get("label") or entitlement.module.name),
+                    "label": label.strip(),
                     "url": url,
-                    "module_key": entitlement.module.key,
+                    "module_key": module.key,
                 }
             )
 
