@@ -1,7 +1,11 @@
+from urllib.parse import urlparse
+
 import pytest
 from django.core import mail, signing
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import override_settings
 from django.urls import reverse
 
@@ -391,3 +395,47 @@ def test_approved_applicant_waits_for_tenant_activation(client, application, pla
     assert response.status_code == 200
     assert "menunggu aktivasi" in response.content.decode().lower()
     assert approved.tenant.status == TenantStatus.PENDING
+
+
+@pytest.mark.django_db
+def test_verification_link_command_prints_link_that_verifies_application(
+    capsys, client, application
+):
+    with override_settings(DEBUG=True, SUPA_PUBLIC_BASE_URL=""):
+        call_command("registration_verification_link", application.applicant.email)
+    url = capsys.readouterr().out.strip()
+
+    assert url.startswith("http://127.0.0.1:8765/app/register/verify/")
+    response = client.post(urlparse(url).path)
+    assert response.status_code == 200
+    application.refresh_from_db()
+    assert application.status == RegistrationStatus.PENDING_REVIEW
+    assert application.applicant.is_active is True
+
+
+@pytest.mark.django_db
+def test_verification_link_command_prefers_public_base_url(capsys, application):
+    with override_settings(DEBUG=True, SUPA_PUBLIC_BASE_URL="https://supa.example.test"):
+        call_command(
+            "registration_verification_link", application.applicant.email.upper()
+        )
+
+    url = capsys.readouterr().out.strip()
+    assert url.startswith("https://supa.example.test/app/register/verify/")
+
+
+@pytest.mark.django_db
+def test_verification_link_command_is_disabled_outside_debug(application):
+    with override_settings(DEBUG=False), pytest.raises(CommandError, match="DEBUG"):
+        call_command("registration_verification_link", application.applicant.email)
+
+
+@pytest.mark.django_db
+def test_verification_link_command_rejects_missing_or_already_verified_email(application):
+    with override_settings(DEBUG=True):
+        with pytest.raises(CommandError, match="No registration awaiting"):
+            call_command("registration_verification_link", "missing@example.test")
+
+        verify(application)
+        with pytest.raises(CommandError, match="No registration awaiting"):
+            call_command("registration_verification_link", application.applicant.email)

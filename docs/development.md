@@ -44,7 +44,8 @@
    the `runserver` command, even when `DJANGO_DEBUG=false`. This does not change
    `DEBUG` or production static-file serving. Use `--nostatic` to disable the
    development handler explicitly. Do not expose Django's development server to
-   untrusted networks.
+   untrusted networks. Outbound email is captured by Mailpit; see
+   [Email in development](#email-in-development).
 
 6. Run checks:
 
@@ -64,8 +65,24 @@ Do not use the migration/owner account as the deployed application account. The 
 - PostgreSQL: `localhost:5432`
 - Redis: `localhost:6379`
 - MQTT: `localhost:1883`
+- Mailpit SMTP: `127.0.0.1:1025`
+- Mailpit web inbox: `http://127.0.0.1:8025`
 
 The Compose MQTT listener permits anonymous connections for local development only. Do not expose it to an untrusted network. Production must use TLS, authentication, and per-device topic ACLs.
+
+## Email in development
+
+Compose runs Mailpit as a local SMTP sink. Django sends with the `.env` defaults (`DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend`, `DJANGO_EMAIL_HOST=127.0.0.1`, `DJANGO_EMAIL_PORT=1025`, TLS/SSL disabled), so verification emails appear in the web inbox at `http://127.0.0.1:8025` with rendered HTML and clickable links. No email leaves the machine.
+
+If the inbox is unavailable or the link was lost, print a fresh link for a registration that is still awaiting verification:
+
+```bash
+python backend/manage.py registration_verification_link owner@example.com
+```
+
+The command refuses to run when `DEBUG` is false, because a verification link activates the applicant account. Use `--base-url` to override the origin; otherwise it takes `SUPA_PUBLIC_BASE_URL` and falls back to `http://127.0.0.1:8765`.
+
+Deployed environments must not use Mailpit: provide a real SMTP relay and credentials through deployment secrets.
 
 The PostgreSQL init script runs only when the data directory is initialized for the first time. If a persistent volume predates the runtime-role setup, create the role and grants manually; do not delete a volume containing data you need.
 

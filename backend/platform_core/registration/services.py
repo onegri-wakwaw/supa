@@ -49,8 +49,17 @@ def _event(application, action, *, actor=None, request=None, metadata=None):
     )
 
 
-def _verification_token(application):
-    return signing.dumps({"application_id": str(application.pk)}, salt=_TOKEN_SALT)
+def verification_path(application):
+    """Return the short email-verification path for a registration application."""
+    token = signing.TimestampSigner(salt=_TOKEN_SALT).sign(str(application.pk))
+    return reverse("webapp:registration-verify-short", kwargs={"token": token})
+
+
+def verification_url(application, *, base_url=""):
+    """Return the absolute verification URL, or a root-relative path without a base."""
+    path = verification_path(application)
+    base = (base_url or settings.SUPA_PUBLIC_BASE_URL).strip().rstrip("/")
+    return f"{base}{path}" if base else path
 
 
 @transaction.atomic
@@ -86,8 +95,7 @@ def submit_registration(
         request=request,
         metadata={"business_name": business_name},
     )
-    token = signing.TimestampSigner(salt=_TOKEN_SALT).sign(str(application.pk))
-    verify_path = reverse("webapp:registration-verify-short", kwargs={"token": token})
+    verify_path = verification_path(application)
     url = (
         f"{settings.SUPA_PUBLIC_BASE_URL}{verify_path}"
         if settings.SUPA_PUBLIC_BASE_URL
